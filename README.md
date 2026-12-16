@@ -11,6 +11,9 @@
   <img src="./screenshots/jiohome-os-thumbnail.jpg" alt="JioHOME OS — Consumer Router UI for OpenWrt" width="100%">
 </p>
 
+> **Educational Purpose & Non-Affiliation Notice:**
+> This project is an independent, non-commercial OpenWrt Web UI created strictly for **educational, learning, and personal home-network use**. It is **not** affiliated with, endorsed by, sponsored by, or an official firmware of Reliance Jio Infocomm Limited / Jio Platforms Limited. **"Jio"**, **"JioHome"**, **"JioFiber"**, **"JioAirFiber"**, and related logos or product names are trademarks of their respective owners and are referenced solely to describe hardware compatibility (such as routers running OpenWrt like JIDU6801). No official company consent or partnership is implied. Use at your own discretion on hardware you own.
+
 ---
 
 ## 💡 Why This Project Exists
@@ -176,5 +179,6 @@ No real router IPs, MAC addresses, WireGuard keys, NextDNS profile IDs, or passw
 
 Original **JioHOME OS** web UI, backends, installers, and automation scripts are Copyright (c) 2026 **[@smazumdar261-IN](https://github.com/smazumdar261-IN)** under [`LICENSE`](./LICENSE):
 - **Free to use & enhance:** you may use, modify, and build enhancements on top of JioHOME OS.
-- **Mandatory visible tribute:** every fork, website, or modified Web UI **must** display visible attribution crediting **JioHOME OS by [@smazumdar261-IN](https://github.com/smazumdar261-IN)** (`https://github.com/smazumdar261-IN/jiohome-os`) on both its project page and in the web interface, and must mark modifications clearly.
+- **Mandatory visible tribute:** every fork, website, or modified Web UI **must** display visible attribution crediting **[@smazumdar261-IN](https://github.com/smazumdar261-IN)** (`https://github.com/smazumdar261-IN/jiohome-os`) on both its project page and in the web interface, and must mark modifications clearly.
+- **Educational & non-commercial:** provided strictly for educational/personal OpenWrt learning without any brand endorsement.
 - Upstream OpenWrt / LuCI helpers (`restore_luci_mods` and `luci-backups/view/*`) remain under their respective **Apache-2.0 / GPL-2.0** licenses.
