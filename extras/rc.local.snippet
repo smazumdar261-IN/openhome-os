@@ -1,0 +1,15 @@
+# Put your custom commands here that should be executed once
+# the system init finished. By default this file does nothing.
+
+[ -f /overlay/swapfile ] && swapon /overlay/swapfile 2>/dev/null
+
+# Re-apply hardware Wi-Fi bans for blocked devices on boot
+(sleep 10 && for mac in $(grep -oE "([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}" /etc/clientmonitor_blocked.json 2>/dev/null); do
+    for ap in $(ubus list "hostapd.*"); do
+        ubus call $ap del_client "{\"addr\":\"$mac\",\"reason\":5,\"deauth\":true,\"ban_time\":86400000}" >/dev/null 2>&1
+    done
+done) &
+
+[ -x /etc/init.d/restore_luci_mods ] && /etc/init.d/restore_luci_mods start
+
+exit 0

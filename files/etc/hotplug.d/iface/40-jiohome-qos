@@ -1,0 +1,5 @@
+#!/bin/sh
+# Re-apply per-device QoS when the LAN interface comes up.
+[ "$ACTION" = "ifup" ] || exit 0
+[ "$DEVICE" = "br-lan" ] || [ "$INTERFACE" = "lan" ] || exit 0
+/usr/sbin/jiohome-qos-apply

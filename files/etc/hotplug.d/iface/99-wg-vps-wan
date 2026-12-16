@@ -1,0 +1,11 @@
+#!/bin/sh
+[ "$INTERFACE" = "wan" ] || exit 0
+case "$ACTION" in
+    ifup|ifupdate)
+        logger -t wg-watchdog "WAN $ACTION detected; restarting wg_vps and syncing AdGuard LAN nftables"
+        [ -x /usr/libexec/adguard-lan-backend.lua ] && /usr/bin/lua /usr/libexec/adguard-lan-backend.lua sync >/dev/null 2>&1
+        ifdown wg_vps >/dev/null 2>&1
+        sleep 1
+        ifup wg_vps >/dev/null 2>&1
+        ;;
+esac

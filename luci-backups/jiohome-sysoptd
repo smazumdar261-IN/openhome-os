@@ -1,0 +1,340 @@
+#!/bin/sh
+# jiohome-sysoptd - low-CPU system optimizer daemon for JioHome routers.
+#
+# Samples CPU (idle %), RAM (MemAvailable vs MemTotal) and the hottest
+# valid thermal_zone temperature once per cycle, then paces cycles at
+# 30s normally and 15s only when warm (temperature at or above the
+# warm threshold) or under memory pressure.
+#
+# Rules implemented:
+#   * cache drops (vm.drop_caches=3) only under memory pressure
+#     (MemAvailable < 15% of MemTotal, 2 consecutive low samples,
+#     10-minute cooldown between drops);
+#   * vm.min_free_kbytes / vm.swappiness / vm.vfs_cache_pressure are
+#     tuned once at startup from the detected MemTotal (only the nodes
+#     that exist are touched);
+#   * CPU frequency governors are probed dynamically
+#     (/sys/devices/system/cpu/cpufreq/policy*) and switched between
+#     performance and powersave with hysteresis (enter/exit
+#     thresholds plus a minimum hold time); unsupported governors are
+#     never forced, and frequencies are never written;
+#   * temperature protection uses hysteresis (>=72 warm, >=82 hot,
+#     leaving warm only below 67, leaving hot only below 76) and never
+#     overrides kernel/hardware critical trip points;
+#   * live telemetry is written only to /tmp, atomically (temp file +
+#     mv); syslog logging happens only on startup and real transitions.
+
+TAG=jiohome-sysopt
+STATE=/tmp/jiohome-sysopt.state
+STATE_JSON=/tmp/jiohome-sysopt.state.json
+
+TEMP_WARM=72
+TEMP_HOT=82
+TEMP_WARM_EXIT=67
+TEMP_HOT_EXIT=76
+MEM_LOW_PCT=15
+LOW_SAMPLES=2
+DROP_COOLDOWN=600
+GOV_HOLD=60
+
+# Runtime state.
+tstate="cool"
+tstate_since=0
+low_run=0
+last_drop_epoch=0
+prev_total=0
+have_prev=0
+mem_total=0
+mem_avail=0
+max_temp=0
+load1=0
+cpu_idle=0
+cpu_gov=""
+mem_low=0
+
+logmsg() {
+	logger -t "$TAG" "$*"
+}
+
+now() {
+	date +%s
+}
+
+set_sysctl() {
+	node="$1"
+	val="$2"
+	path="/proc/sys/vm/$node"
+	[ -e "$path" ] || return 0
+	cur=""
+	if [ -r "$path" ]; then
+		read -r cur < "$path" || cur=""
+	fi
+	[ "$cur" = "$val" ] && return 0
+	if printf '%s\n' "$val" 2>/dev/null > "$path"; then
+		logmsg "vm.$node set to $val"
+	fi
+	return 0
+}
+
+tune_vm() {
+	m=0
+	while read -r k v; do
+		case "$k" in
+			"MemTotal:") m=${v%% *} ;;
+		esac
+	done < /proc/meminfo
+	case "$m" in
+		''|*[!0-9]*) return 0 ;;
+	esac
+	[ "$m" -gt 0 ] || return 0
+	v=$(( m / 8 ))
+	[ "$v" -ge 2048 ] || v=2048
+	set_sysctl min_free_kbytes "$v"
+	set_sysctl swappiness 10
+	set_sysctl vfs_cache_pressure 100
+}
+
+collect() {
+	mem_total=0
+	mem_avail=0
+	load1=0
+	max_temp=0
+	cpu_total=0
+
+	while read -r k v; do
+		case "$k" in
+			"MemTotal:")	mem_total=${v%% *} ;;
+			"MemAvailable:")	mem_avail=${v%% *} ;;
+		esac
+	done < /proc/meminfo
+	case "$mem_total" in
+		''|*[!0-9]*) mem_total=0 ;;
+	esac
+	case "$mem_avail" in
+		''|*[!0-9]*) mem_avail=0 ;;
+	esac
+
+	if [ -r /proc/loadavg ]; then
+		read -r load1 _ _ < /proc/loadavg || load1=0
+	else
+		load1=0
+	fi
+	case "$load1" in
+		''|*[!0-9.]*) load1=0 ;;
+	esac
+
+	# Single lightweight awk pass: total jiffies across all CPU lines.
+	cpu_total=$(awk '{ s = 0; for (i = 2; i <= NF; i++) s += $i } END { print s }' /proc/stat 2>/dev/null)
+	case "$cpu_total" in
+		''|*[!0-9]*) cpu_total=0 ;;
+	esac
+
+	max_temp=0
+	for z in /sys/class/thermal/thermal_zone*; do
+		[ -r "$z/temp" ] || continue
+		t=""
+		read -r t < "$z/temp" || t=""
+		case "$t" in
+			''|*[!0-9]*) continue ;;
+		esac
+		c=$(( t / 1000 ))
+		[ "$c" -gt "$max_temp" ] && max_temp=$c
+	done
+
+	# CPU idle percentage from consecutive /proc/stat totals.
+	if [ "$have_prev" -eq 1 ] && [ "$cpu_total" -gt 0 ]; then
+		used=$(( cpu_total - prev_total ))
+		[ "$used" -lt 0 ] && used=0
+		cpu_idle=$(( (cpu_total - used) * 100 / cpu_total ))
+	else
+		cpu_idle=0
+	fi
+	prev_total=$cpu_total
+	have_prev=1
+
+	# Current CPU governor (first policy that exposes one).
+	cpu_gov=""
+	for p in /sys/devices/system/cpu/cpufreq/policy*; do
+		if [ -r "$p/scaling_governor" ]; then
+			read -r cpu_gov < "$p/scaling_governor"
+			break
+		fi
+	done
+	case "$cpu_gov" in
+		''|*[!a-z]*) cpu_gov="" ;;
+	esac
+}
+
+next_temp_state() {
+	t="$max_temp"
+	case "$tstate" in
+	hot)
+		if [ "$t" -lt "$TEMP_HOT_EXIT" ]; then
+			if [ "$t" -lt "$TEMP_WARM_EXIT" ]; then
+				echo cool
+			else
+				echo warm
+			fi
+		else
+			echo hot
+		fi
+		;;
+	warm)
+		if [ "$t" -lt "$TEMP_WARM_EXIT" ]; then
+			echo cool
+		else
+			echo warm
+		fi
+		;;
+	cool)
+		if [ "$t" -ge "$TEMP_HOT" ]; then
+			echo hot
+		elif [ "$t" -ge "$TEMP_WARM" ]; then
+			echo warm
+		else
+			echo cool
+		fi
+		;;
+esac
+}
+
+gov_cur() {
+	p="$1"
+	[ -r "$p/scaling_governor" ] || { echo ""; return 0; }
+	g=""
+	read -r g < "$p/scaling_governor"
+	echo "$g"
+}
+
+gov_avail() {
+	p="$1"
+	avail=""
+	[ -r "$p/scaling_available_governors" ] || { echo ""; return 0; }
+	read -r avail < "$p/scaling_available_governors"
+	echo "$avail"
+}
+
+apply_governors() {
+	target="$1"
+	for p in /sys/devices/system/cpu/cpufreq/policy*; do
+		[ -r "$p/scaling_governor" ] || continue
+		case "$target" in
+		hot) want="performance" ;;
+		cool) want="powersave" ;;
+		*) continue ;;
+		esac
+		avail=$(gov_avail "$p")
+		case " $avail " in
+		*" $want "*) ;;
+		*) continue ;;
+		esac
+		cur=$(gov_cur "$p")
+		[ "$cur" = "$want" ] && continue
+		if echo "$want" 2>/dev/null > "$p/scaling_governor"; then
+			logmsg "CPU governor changed for $p: $cur -> $want"
+		fi
+	done
+	return 0
+}
+
+write_state() {
+	tmp="$STATE.tmp"
+	{
+		printf 'mem_total_kb=%s\n' "$mem_total"
+		printf 'mem_avail_kb=%s\n' "$mem_avail"
+		printf 'load_1min=%s\n' "$load1"
+		printf 'max_temp_c=%s\n' "$max_temp"
+		printf 'cpu_idle_pct=%s\n' "$cpu_idle"
+		printf 'cpu_governor=%s\n' "$cpu_gov"
+		printf 'sysopt_state=%s\n' "$tstate"
+		printf 'mem_pressure=%s\n' "$mem_low"
+	} > "$tmp" && mv -f "$tmp" "$STATE"
+
+	tmpj="$STATE_JSON.tmp"
+	{
+		printf '{\n'
+		printf '  "mem_total_kb": %s,\n' "$mem_total"
+		printf '  "mem_avail_kb": %s,\n' "$mem_avail"
+		printf '  "load_1min": "%s",\n' "$load1"
+		printf '  "max_temp_c": %s,\n' "$max_temp"
+		printf '  "cpu_idle_pct": %s,\n' "$cpu_idle"
+		printf '  "cpu_governor": "%s",\n' "$cpu_gov"
+		printf '  "sysopt_state": "%s",\n' "$tstate"
+		printf '  "mem_pressure": %s\n' "$mem_low"
+		printf '}\n'
+	} > "$tmpj" && mv -f "$tmpj" "$STATE_JSON"
+	return 0
+}
+
+startup() {
+	tune_vm
+	collect
+	mem_low=0
+	tstate="cool"
+	tstate_since=$(now)
+	logmsg "jiohome-sysoptd started (pid $$)"
+	write_state
+}
+
+startup
+
+while true; do
+	collect
+
+	# Memory pressure detection.
+	mem_low=0
+	if [ "$mem_total" -gt 0 ]; then
+		limit=$(( mem_total * MEM_LOW_PCT / 100 ))
+		if [ "$mem_avail" -lt "$limit" ]; then
+			mem_low=1
+		fi
+	fi
+	if [ "$mem_low" -eq 1 ]; then
+		low_run=$((low_run + 1))
+	else
+		low_run=0
+	fi
+
+	# Temperature state with hysteresis and minimum hold time.
+	newstate=$(next_temp_state)
+	if [ "$newstate" != "$tstate" ]; then
+		since_now=$(now)
+		if [ $(( since_now - tstate_since )) -ge "$GOV_HOLD" ]; then
+			tstate=$newstate
+			tstate_since=$since_now
+			case "$tstate" in
+			hot)
+				apply_governors hot
+				logmsg "sysopt: temperature state -> hot (max ${max_temp}C)"
+				;;
+			cool)
+				apply_governors cool
+				logmsg "sysopt: temperature state -> cool (max ${max_temp}C)"
+				;;
+			warm)
+				logmsg "sysopt: temperature state -> warm (max ${max_temp}C)"
+				;;
+			esac
+		fi
+	fi
+
+	# Cache drop only under sustained memory pressure.
+	if [ "$low_run" -ge "$LOW_SAMPLES" ]; then
+		since_now=$(now)
+		if [ $(( since_now - last_drop_epoch )) -ge "$DROP_COOLDOWN" ]; then
+			if echo 3 2>/dev/null > /proc/sys/vm/drop_caches; then
+				last_drop_epoch=$since_now
+				logmsg "sysopt: memory pressure - dropped page cache (drop_caches=3)"
+			fi
+		fi
+	fi
+
+	# Cycle pacing: 15s only when warm or under memory pressure.
+	interval=30
+	if [ "$tstate" = "warm" ] || [ "$tstate" = "hot" ] || [ "$mem_low" -eq 1 ]; then
+		interval=15
+	fi
+
+	write_state
+	sleep "$interval"
+done

@@ -1,0 +1,54 @@
+#!/bin/sh
+. /usr/share/libubox/jshn.sh
+
+case "$1" in
+    list)
+        echo '{ "getStatus": {}, "toggleDevice": { "mac": "str", "ip": "str", "name": "str", "enable": "str" }, "enableBulk": { "devices": [] }, "disableAll": {}, "sync": {}, "nextdnsStatus": {}, "nextdnsSync": {}, "nextdnsToggle": { "mac": "str", "enable": "str" }, "nextdnsEnableBulk": { "devices": [] }, "nextdnsDisableAll": {} }'
+        ;;
+    call)
+        case "$2" in
+            getStatus)
+                exec /usr/bin/lua /usr/libexec/adguard-lan-backend.lua status
+                ;;
+            toggleDevice)
+                read -r input
+                json_init
+                json_load "$input"
+                json_get_var mac mac
+                json_get_var ip ip
+                json_get_var name name
+                json_get_var enable enable
+                exec /usr/bin/lua /usr/libexec/adguard-lan-backend.lua toggle "$mac" "$ip" "$name" "$enable"
+                ;;
+            enableBulk)
+                exec /usr/bin/lua /usr/libexec/adguard-lan-backend.lua enable_bulk
+                ;;
+            disableAll)
+                exec /usr/bin/lua /usr/libexec/adguard-lan-backend.lua disable_all
+                ;;
+            sync)
+                exec /usr/bin/lua /usr/libexec/adguard-lan-backend.lua sync
+                ;;
+            nextdnsStatus)
+                exec /usr/bin/lua /usr/libexec/adguard-lan-backend.lua nextdns_status
+                ;;
+            nextdnsSync)
+                exec /usr/bin/lua /usr/libexec/adguard-lan-backend.lua nextdns_sync
+                ;;
+            nextdnsToggle)
+                read -r input
+                json_init
+                json_load "$input"
+                json_get_var mac mac
+                json_get_var enable enable
+                exec /usr/bin/lua /usr/libexec/adguard-lan-backend.lua nextdns_toggle "$mac" "$enable"
+                ;;
+            nextdnsEnableBulk)
+                exec /usr/bin/lua /usr/libexec/adguard-lan-backend.lua nextdns_enable_bulk
+                ;;
+            nextdnsDisableAll)
+                exec /usr/bin/lua /usr/libexec/adguard-lan-backend.lua nextdns_disable_all
+                ;;
+        esac
+        ;;
+esac

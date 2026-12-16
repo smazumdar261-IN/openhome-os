@@ -1,0 +1,86 @@
+#!/bin/sh /etc/rc.common
+
+START=18
+
+boot() {
+	start
+}
+
+start() {
+	PRESET=$(uci -q get jiohome_dns.settings.preset 2>/dev/null || echo "")
+	case "$PRESET" in
+		nextdns|cloudflare|quad9)
+			if [ ! -f /tmp/dnsmasq.servers ]; then
+				printf "server=127.0.0.1#5053\n" > /tmp/dnsmasq.servers
+				chmod 644 /tmp/dnsmasq.servers
+			fi
+			return 0
+			;;
+	esac
+
+	ADGUARD_IP=""
+	ADGUARD_PORT="53"
+	ADGUARD_MODE=$(uci -q get jiohome_dns.settings.adguard_mode 2>/dev/null || echo "")
+	if [ -z "$ADGUARD_MODE" ] && [ -r /etc/jiohome_adguard.json ]; then
+		ADGUARD_MODE=$(jsonfilter -i /etc/jiohome_adguard.json -e '@.mode' 2>/dev/null || echo "")
+	fi
+	if [ "$PRESET" = "adguard-home" ] && [ "$ADGUARD_MODE" = "local" ]; then
+		P=$(uci -q get jiohome_dns.settings.adguard_port 2>/dev/null || echo "")
+		[ -z "$P" ] && [ -r /etc/jiohome_adguard.json ] && P=$(jsonfilter -i /etc/jiohome_adguard.json -e '@.port' 2>/dev/null || echo "")
+		case "$P" in ''|*[!0-9]*) P="5335" ;; esac
+		[ "$P" -ge 1 ] && [ "$P" -le 65535 ] || P="5335"
+		if [ ! -f /tmp/dnsmasq.servers ]; then
+			printf "server=127.0.0.1#%s\n" "$P" > /tmp/dnsmasq.servers
+			chmod 644 /tmp/dnsmasq.servers
+		fi
+		return 0
+	fi
+
+	USE_JSON=0
+	if [ -r /etc/jiohome_adguard.json ]; then
+		MODE=$(jsonfilter -i /etc/jiohome_adguard.json -e '@.mode' 2>/dev/null)
+		EN=$(jsonfilter -i /etc/jiohome_adguard.json -e '@.enabled' 2>/dev/null)
+		case "$MODE" in
+			vps) USE_JSON=1 ;;
+			local) USE_JSON=0 ;;
+			*) [ "$EN" = "false" ] || USE_JSON=1 ;;
+		esac
+		if [ "$USE_JSON" = "1" ]; then
+			V=$(jsonfilter -i /etc/jiohome_adguard.json -e '@.dns_ip' 2>/dev/null)
+			case "$V" in
+				''|*'<'*) ;;
+				*) ADGUARD_IP="$V" ;;
+			esac
+			P=$(jsonfilter -i /etc/jiohome_adguard.json -e '@.port' 2>/dev/null)
+			case "$P" in
+				''|*[!0-9]*) ;;
+				*) [ "$P" -ge 1 ] && [ "$P" -le 65535 ] && ADGUARD_PORT="$P" ;;
+			esac
+		fi
+	fi
+	if [ -z "$ADGUARD_IP" ]; then
+		if [ "$ADGUARD_MODE" != "local" ]; then
+			V=$(uci -q get jiohome_dns.settings.adguard_host 2>/dev/null)
+			case "$V" in
+				''|*'<'*) ;;
+				*) ADGUARD_IP="$V" ;;
+			esac
+			P=$(uci -q get jiohome_dns.settings.adguard_port 2>/dev/null)
+			case "$P" in
+				''|*[!0-9]*) ;;
+				*) [ "$P" -ge 1 ] && [ "$P" -le 65535 ] && ADGUARD_PORT="$P" ;;
+			esac
+		fi
+	fi
+	case "$ADGUARD_IP" in
+		''|*'<'*|*[!A-Za-z0-9.:-]*) return 0 ;;
+	esac
+	if [ ! -f /tmp/dnsmasq.servers ]; then
+		if [ "$ADGUARD_PORT" = "53" ]; then
+			printf "server=%s\n" "$ADGUARD_IP" > /tmp/dnsmasq.servers
+		else
+			printf "server=%s#%s\n" "$ADGUARD_IP" "$ADGUARD_PORT" > /tmp/dnsmasq.servers
+		fi
+		chmod 644 /tmp/dnsmasq.servers
+	fi
+}

@@ -1,0 +1,4 @@
+# Sample AdGuard Home API credential for the "adguard-overview" rpcd helper.
+# Format is a single line:  username:password
+# Change this before you rely on the AdGuard LAN overview numbers.
+<YOUR_ADGUARD_USER>:<YOUR_ADGUARD_PASSWORD>

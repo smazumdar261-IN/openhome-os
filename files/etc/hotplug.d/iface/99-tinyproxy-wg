@@ -1,0 +1,4 @@
+#!/bin/sh
+[ "$INTERFACE" = "wg_vps" ] || exit 0
+[ "$ACTION" = "ifup" ] || exit 0
+/etc/init.d/tinyproxy enabled && /etc/init.d/tinyproxy restart >/dev/null 2>&1

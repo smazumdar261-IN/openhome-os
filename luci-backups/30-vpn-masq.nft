@@ -1,0 +1,4 @@
+chain srcnat_vpn_to_lan {
+	type nat hook postrouting priority srcnat + 1; policy accept;
+	oifname "br-lan" ip saddr <YOUR_WG_SUBNET> counter masquerade comment "Masquerade VPN client traffic to LAN hosts"
+}

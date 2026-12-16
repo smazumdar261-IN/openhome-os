@@ -1,0 +1,15 @@
+{
+	"luci-app-easy-network": {
+		"description": "Grant access to Easy WAN & LAN Setup wizard",
+		"read": {
+			"ubus": {
+				"luci.easy_network": [ "getConfig" ]
+			}
+		},
+		"write": {
+			"ubus": {
+				"luci.easy_network": [ "applyConfig" ]
+			}
+		}
+	}
+}

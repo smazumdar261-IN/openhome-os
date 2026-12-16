@@ -1,0 +1,1017 @@
+#!/bin/sh
+# jiohome-os-smazumdar261-IN.sh
+# JioHOME OS installer for OpenWrt routers over SSH.
+# Project: https://github.com/smazumdar261-IN/jiohome-os
+# Supports both apk (OpenWrt 24.10+/25.12+) and opkg (older releases).
+#
+# Usage:
+#   sh jiohome-os-smazumdar261-IN.sh [options]
+#
+#   --no-packages        never install packages
+#   --dry-run            print every action, change nothing
+#   --destdir DIR        install under DIR instead of / (staged test, no root needed)
+#   --features LIST      comma-separated feature IDs (or "all", default: default-on set)
+#   --list-features      print machine/human-readable feature catalog and exit
+#   -h, --help           show this help
+#
+# Optional environment / deploy.conf variables:
+#   JIO_FEATURES=<comma-separated feature IDs, overridden by --features>
+#   JIO_WG_IP=<your WireGuard/AdGuard tunnel IP, e.g. the wg peer address>
+#   JIO_WG_SUBNET=<optional WireGuard subnet CIDR, defaults to <JIO_WG_IP /24>>
+#   JIO_ONT_IP=<your ISP/ONT gateway IP>
+#   JIO_ISP_IP=<example static ISP IP placeholder, optional>
+#   JIO_DEVICE_IP=<example device IP placeholder, optional>
+#   JIO_MAC=<example device MAC placeholder, optional>
+# Any value you leave empty stays as its <YOUR_...> placeholder (except jiohome_qos,
+# which stays empty when JIO_MAC is unset so jiohome-qos-apply emits no warning).
+#
+# Feature registry (parsed by install_jiohome_router.py and --list-features):
+# Format: # @FEATURE <id>|<default:on|off>|<required:0|1>|<label>|<packages>|<description>
+# @FEATURE core_ui|on|1|Core Router Web Interface|rpcd rpcd-mod-file rpcd-mod-luci rpcd-mod-ucode rpcd-mod-iwinfo rpcd-mod-rpcsys ucode ucode-mod-fs lua libuci-lua libubus-lua luci-lib-jsonc curl jsonfilter luci-base uhttpd uhttpd-mod-ubus ca-bundle iwinfo iw wifi-scripts irqbalance rpcd-mod-rrdns luci-light|Main JioHome web dashboard (/jiohomeos & root /), 6h Wi-Fi channel optimizer, jiohome-sysopt optimizer, and LuCI fallback.
+# @FEATURE client_monitor|on|0|Connected Devices & Parental Controls|conntrack|Shows phones/PCs with friendly names and brands, lets you pause/block devices, and tracks live speed.
+# @FEATURE smart_connect|on|0|Smart Wi-Fi Band Steering (usteer)|usteer luci-app-usteer|Helps devices roam smoothly between 2.4 GHz and 5 GHz (Wi-Fi channel optimizer stays active either way).
+# @FEATURE wifi_schedule|on|0|Scheduled Wi-Fi Off / On Timer||Lets you automatically turn Wi-Fi off overnight or while away and back on at set times.
+# @FEATURE dns_filtering|on|0|Ad Blocking & Encrypted DNS (NextDNS)|https-dns-proxy adblock-fast luci-app-adblock-fast|One-click safe DNS presets, encrypted NextDNS protection, and network-wide ad blocking.
+# @FEATURE adguard_lan|on|0|Per-Device AdGuard Filtering||Lets you route chosen home devices through AdGuard Home and view filtering stats.
+# @FEATURE qos_sqm|on|0|Smart Speed Fairness & Priority (QoS)|sqm-scripts kmod-sched-cake|Keeps video calls and gaming smooth when someone else downloads large files.
+# @FEATURE traffic_monitor|on|0|Monthly Data & Usage History|nlbwmon luci-app-nlbwmon|Records daily and monthly data usage per device so you can see who uses the most data.
+# @FEATURE wireguard_vps|on|0|VPN Tunnel & Backup DNS Failover|wireguard-tools kmod-wireguard tinyproxy|Adds WireGuard VPN tools, proxy helper, and automatic backup DNS if the tunnel drops.
+# @FEATURE network_tools|on|0|Dual WAN Backup, DDNS, WOL & Terminal|mwan3 ddns-scripts watchcat etherwake ttyd|Backup internet failover, dynamic domain updates, auto connection recovery, Wake-on-LAN, and web terminal.
+# @FEATURE protection_upnp_dlna|on|0|Intrusion Blocker, UPnP & USB Media|banip miniupnpd-nftables minidlna|Blocks malicious IPs, enables gaming UPnP, and shares USB storage over DLNA.
+# @FEATURE restore_guard|on|0|Settings Protection & Memory Cleanup|zram-swap|Keeps custom UI pages intact after reboots/updates, runs daily backups, and cleans memory every 6 hours.
+# @FEATURE auto_updater|on|0|Automatic Dashboard Updates & Rollback||Checks daily for JioHome dashboard updates and keeps a quick rollback copy if needed.
+# @FEATURE extra_optional|off|0|Extra File Sharing & OpenVPN (Optional)|openvpn-openssl ksmbd-server|Optional SMB file server and OpenVPN; safely skipped if your firmware feed lacks kernel drivers.
+
+set -u
+
+say()  { printf '\033[1;36m>>\033[0m %s\n' "$*"; }
+warn() { printf '\033[1;33m!!\033[0m %s\n' "$*"; }
+die()  { printf '\033[1;31mxx\033[0m %s\n' "$*" >&2; exit 1; }
+
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+FILES="$SCRIPT_DIR/files"
+LBU="$SCRIPT_DIR/luci-backups"
+TPL="$SCRIPT_DIR/templates"
+EXTRA="$SCRIPT_DIR/extras"
+
+# ---- feature registry helpers ---------------------------------------------
+list_feature_defs() {
+    sed -n 's/^# @FEATURE //p' "$0"
+}
+
+default_features_csv() {
+    list_feature_defs | awk -F'|' '$2=="on" || $3=="1" { if (out!="") out=out","; out=out $1 } END { print out }'
+}
+
+all_features_csv() {
+    list_feature_defs | awk -F'|' '{ if (out!="") out=out","; out=out $1 } END { print out }'
+}
+
+# ---- load optional config -------------------------------------------------
+: "${JIO_WG_IP:=}" "${JIO_WG_SUBNET:=}" "${JIO_ONT_IP:=}" "${JIO_ISP_IP:=}" "${JIO_DEVICE_IP:=}" "${JIO_MAC:=}" "${JIO_FEATURES:=}"
+if [ -f "$SCRIPT_DIR/deploy.conf" ]; then
+    # shellcheck disable=SC1090
+    . "$SCRIPT_DIR/deploy.conf"
+fi
+if [ -z "$JIO_WG_SUBNET" ]; then
+    case "$JIO_WG_IP" in
+        *.*.*.*) JIO_WG_SUBNET="${JIO_WG_IP%.*}.0/24" ;;
+    esac
+fi
+
+# ---- options --------------------------------------------------------------
+NO_PKGS=0
+DRY_RUN=0
+DESTDIR=""
+CLI_FEATURES=""
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --no-packages)   NO_PKGS=1 ;;
+        --dry-run)       DRY_RUN=1 ;;
+        --destdir)
+            shift
+            DESTDIR="${1:-}"
+            [ -n "$DESTDIR" ] || die "--destdir needs a directory"
+            ;;
+        --destdir=*)     DESTDIR="${1#--destdir=}" ;;
+        --features)
+            shift
+            CLI_FEATURES="${1:-}"
+            [ -n "$CLI_FEATURES" ] || die "--features needs a comma-separated list"
+            ;;
+        --features=*)    CLI_FEATURES="${1#--features=}" ;;
+        --list-features)
+            list_feature_defs
+            exit 0
+            ;;
+        -h|--help)       sed -n '2,25p' "$0"; exit 0 ;;
+        *)               die "Unknown option: $1" ;;
+    esac
+    shift
+done
+DESTDIR=${DESTDIR%/}
+
+SEL_FEATURES="${CLI_FEATURES:-$JIO_FEATURES}"
+if [ -z "$SEL_FEATURES" ]; then
+    SEL_FEATURES=$(default_features_csv)
+elif [ "$SEL_FEATURES" = "all" ]; then
+    SEL_FEATURES=$(all_features_csv)
+fi
+# Always include required features (core_ui)
+SEL_FEATURES_NORM=",$SEL_FEATURES,"
+for req_f in $(list_feature_defs | awk -F'|' '$3=="1" {print $1}'); do
+    case "$SEL_FEATURES_NORM" in
+        *",$req_f,"*) ;;
+        *) SEL_FEATURES_NORM="${SEL_FEATURES_NORM}${req_f}," ;;
+    esac
+done
+
+feature_enabled() {
+    case "$SEL_FEATURES_NORM" in
+        *",$1,"*) return 0 ;;
+        *)        return 1 ;;
+    esac
+}
+
+if [ "$(id -u)" != 0 ] && [ -z "$DESTDIR" ] && [ "$DRY_RUN" -eq 0 ]; then
+    die "Run this as root on the router (or use --destdir for a staged test)."
+fi
+[ -d "$FILES" ] || die "Bundle folder 'files/' not found next to the installer."
+
+target() { printf '%s%s' "$DESTDIR" "$1"; }
+
+say "Enabled features: $(printf '%s' "$SEL_FEATURES_NORM" | sed 's/^,//; s/,$//')"
+
+# ---- package manager ------------------------------------------------------
+if command -v apk >/dev/null 2>&1; then
+    PKG="apk"
+elif command -v opkg >/dev/null 2>&1; then
+    PKG="opkg"
+else
+    PKG=""
+fi
+say "Package manager: ${PKG:-none found}"
+
+PKG_LOG="${TMPDIR:-/tmp}/jiohome-pkg-install.log"
+
+pkg_present() {
+    p="$1"
+    # On OpenWrt 25.12 (apk), /usr/bin/iwinfo is often owned by wifi-scripts,
+    # and on some builds iw is provided by iw-full. Avoid false-missing errors.
+    if [ "$p" = "iwinfo" ] && command -v iwinfo >/dev/null 2>&1; then
+        return 0
+    fi
+    if [ "$p" = "iw" ] && command -v iw >/dev/null 2>&1; then
+        return 0
+    fi
+    case "$PKG" in
+        apk)  apk info -e "$p" >/dev/null 2>&1 ;;
+        opkg) opkg status "$p" 2>/dev/null | grep -q "Status:.*installed" ;;
+        *)    return 1 ;;
+    esac
+}
+
+pkg_install_one() {
+    p="$1"
+    out=""
+    rc=1
+    case "$PKG" in
+        apk)  out=$(apk add "$p" 2>&1); rc=$? ;;
+        opkg) out=$(opkg install "$p" 2>&1); rc=$? ;;
+        *)    return 1 ;;
+    esac
+    printf '=== %s add %s (rc=%s) ===\n%s\n' "$PKG" "$p" "$rc" "$out" >> "$PKG_LOG" 2>/dev/null || true
+    if [ "$rc" -ne 0 ]; then
+        printf '%s\n' "$out" | tail -n 5 >&2
+        return 1
+    fi
+    pkg_present "$p" || return 1
+    return 0
+}
+
+pkg_install() {
+    p="$1"
+    if pkg_present "$p"; then
+        say "   already installed: $p"
+        return 0
+    fi
+    if pkg_install_one "$p"; then
+        return 0
+    fi
+    # Cross-target / OpenWrt release fallbacks (e.g., JIDU 6401 / 6411 / older feeds)
+    case "$p" in
+        iw)
+            warn "Retrying iw via iw-full fallback"
+            pkg_install_one iw-full && return 0
+            ;;
+        miniupnpd-nftables)
+            warn "Retrying miniupnpd-nftables via miniupnpd fallback"
+            pkg_install_one miniupnpd && return 0
+            ;;
+    esac
+    return 1
+}
+
+pkg_update() {
+    out=""
+    rc=1
+    case "$PKG" in
+        apk)  out=$(apk update 2>&1); rc=$? ;;
+        opkg) out=$(opkg update 2>&1); rc=$? ;;
+        *)    return 1 ;;
+    esac
+    printf '=== %s update (rc=%s) ===\n%s\n' "$PKG" "$rc" "$out" >> "$PKG_LOG" 2>/dev/null || true
+    if [ "$rc" -ne 0 ]; then
+        printf '%s\n' "$out" | tail -n 5 >&2
+        return 1
+    fi
+    return 0
+}
+
+route_check() {
+    if command -v ip >/dev/null 2>&1; then
+        ip route show default 2>/dev/null | grep -q '^default' && return 0
+    elif [ -r /proc/net/route ]; then
+        grep -q '^[^[:space:]]*[[:space:]]00000000[[:space:]]' /proc/net/route && return 0
+    fi
+    return 1
+}
+
+pkg_update_retry() {
+    i=1
+    while [ "$i" -le 3 ]; do
+        pkg_update && return 0
+        if [ "$i" -lt 3 ]; then
+            warn "Package list update failed (try $i/3). Retrying in 5 seconds."
+            sleep 5
+        fi
+        i=$((i + 1))
+    done
+    return 1
+}
+
+# Build package lists dynamically from the selected features.
+REQUIRED="rpcd rpcd-mod-file rpcd-mod-luci rpcd-mod-ucode rpcd-mod-iwinfo rpcd-mod-rpcsys ucode ucode-mod-fs lua libuci-lua libubus-lua luci-lib-jsonc curl jsonfilter luci-base uhttpd uhttpd-mod-ubus ca-bundle iwinfo iw wifi-scripts"
+SERVICE_PKGS="irqbalance rpcd-mod-rrdns luci-light"
+OPTIONAL_PKGS=""
+
+feature_enabled smart_connect && REQUIRED="$REQUIRED usteer" && SERVICE_PKGS="$SERVICE_PKGS luci-app-usteer"
+feature_enabled client_monitor && SERVICE_PKGS="$SERVICE_PKGS conntrack"
+feature_enabled dns_filtering && SERVICE_PKGS="$SERVICE_PKGS https-dns-proxy adblock-fast luci-app-adblock-fast"
+feature_enabled qos_sqm && SERVICE_PKGS="$SERVICE_PKGS sqm-scripts kmod-sched-cake"
+feature_enabled traffic_monitor && SERVICE_PKGS="$SERVICE_PKGS nlbwmon luci-app-nlbwmon"
+feature_enabled wireguard_vps && SERVICE_PKGS="$SERVICE_PKGS wireguard-tools kmod-wireguard tinyproxy"
+feature_enabled network_tools && SERVICE_PKGS="$SERVICE_PKGS mwan3 ddns-scripts watchcat etherwake ttyd"
+feature_enabled protection_upnp_dlna && SERVICE_PKGS="$SERVICE_PKGS banip miniupnpd-nftables minidlna"
+feature_enabled restore_guard && SERVICE_PKGS="$SERVICE_PKGS zram-swap"
+feature_enabled extra_optional && OPTIONAL_PKGS="$OPTIONAL_PKGS openvpn-openssl ksmbd-server"
+
+PKG_FAILED=0
+if [ -n "$DESTDIR" ] || [ "$DRY_RUN" -eq 1 ]; then
+    say "Staged/dry run: skipping package installation."
+elif [ "$NO_PKGS" -eq 1 ]; then
+    say "Packages skipped (--no-packages)."
+elif [ -n "$PKG" ]; then
+    say "Package log: $PKG_LOG"
+    route_check || warn "No default route before package install. WAN may be down."
+    say "Refreshing package lists"
+    MISSING_REQUIRED=""; MISSING_SERVICE=""; MISSING_OPTIONAL=""
+    if pkg_update_retry; then
+        say "Installing required packages"
+        for p in $REQUIRED; do
+            pkg_install "$p" || { warn "Could not install required package: $p"; MISSING_REQUIRED="$MISSING_REQUIRED $p"; }
+        done
+        if [ -n "$SERVICE_PKGS" ]; then
+            say "Installing service and feature packages"
+            for p in $SERVICE_PKGS; do
+                pkg_install "$p" || { warn "Service package not installed: $p"; MISSING_SERVICE="$MISSING_SERVICE $p"; }
+            done
+        fi
+        if [ -n "$OPTIONAL_PKGS" ]; then
+            say "Installing optional feature packages"
+            for p in $OPTIONAL_PKGS; do
+                pkg_install "$p" || { warn "Optional package not installed: $p"; MISSING_OPTIONAL="$MISSING_OPTIONAL $p"; }
+            done
+        fi
+    else
+        PKG_FAILED=1
+        MISSING_REQUIRED="$REQUIRED"
+        MISSING_SERVICE="$SERVICE_PKGS"
+        warn "Package list update failed after 3 tries (see $PKG_LOG)."
+        route_check || warn "No default route. Connect WAN, then rerun this script."
+        warn "Skipped package installation because the package index is not available."
+    fi
+    [ -z "$MISSING_REQUIRED" ] || { warn "Required packages still missing:$MISSING_REQUIRED"; PKG_FAILED=1; }
+    [ -z "$MISSING_SERVICE" ]  || warn "Service packages still missing:$MISSING_SERVICE"
+    [ -z "$MISSING_OPTIONAL" ] || warn "Optional packages still missing:$MISSING_OPTIONAL"
+else
+    PKG_FAILED=1
+    warn "No apk/opkg found. Skipping package installation."
+fi
+
+# ---- placeholder substitution --------------------------------------------
+build_sed() {
+    S=""
+    [ -n "$JIO_WG_IP" ]     && S="$S s#<YOUR_WG_IP>#$JIO_WG_IP#g;"
+    [ -n "$JIO_WG_SUBNET" ] && S="$S s#<YOUR_WG_SUBNET>#$JIO_WG_SUBNET#g;"
+    [ -n "$JIO_ONT_IP" ]    && S="$S s#<YOUR_ONT_IP>#$JIO_ONT_IP#g;"
+    [ -n "$JIO_ISP_IP" ]    && S="$S s#<YOUR_ISP_IP>#$JIO_ISP_IP#g;"
+    [ -n "$JIO_DEVICE_IP" ] && S="$S s#<YOUR_DEVICE_IP>#$JIO_DEVICE_IP#g;"
+    [ -n "$JIO_MAC" ]       && S="$S s#<YOUR_MAC>#$JIO_MAC#g;"
+    printf '%s' "$S"
+}
+SED_RULES=$(build_sed)
+
+src_has_placeholder_after_sed() {
+    src="$1"
+    if [ -n "$SED_RULES" ]; then
+        sed "$SED_RULES" "$src" 2>/dev/null | grep -q '<YOUR_'
+    else
+        grep -q '<YOUR_' "$src" 2>/dev/null
+    fi
+}
+
+# Store backups in /etc/jiohome/backup/<relpath> instead of inline *.pre-jiohome.bak
+# inside /etc/init.d, /etc/hotplug.d, or /usr/libexec/rpcd where OpenWrt scans all files.
+BACKUP_ROOT=$(target /etc/jiohome/backup)
+
+backup_if_diff() {
+    dst="$1"
+    rel="${dst#"$DESTDIR"}"
+    bak="$BACKUP_ROOT$rel"
+    if [ "$DRY_RUN" -eq 1 ]; then
+        printf '   [dry-run] backup %s -> %s (if new)\n' "$dst" "$bak"
+        return 0
+    fi
+    if [ -f "$dst" ] && [ ! -f "$bak" ]; then
+        mkdir -p "$(dirname "$bak")"
+        cp -f "$dst" "$bak"
+    fi
+}
+
+deploy_file() {
+    src="$1"; dst="$2"
+    [ -f "$src" ] || { warn "Missing source: $src"; return 1; }
+    backup_if_diff "$dst"
+    if [ "$DRY_RUN" -eq 1 ]; then
+        printf '   [dry-run] install %s -> %s\n' "$src" "$dst"
+        return 0
+    fi
+    mkdir -p "$(dirname "$dst")"
+    case "$src" in
+        *.png|*.jpg|*.jpeg|*.gif)
+            cp -f "$src" "$dst"
+            ;;
+        *)
+            if [ -n "$SED_RULES" ]; then
+                sed "$SED_RULES" "$src" > "$dst.tmp" && mv -f "$dst.tmp" "$dst"
+            else
+                cp -f "$src" "$dst"
+            fi
+            ;;
+    esac
+    if [ -x "$src" ]; then
+        chmod 755 "$dst" 2>/dev/null || true
+    else
+        chmod 644 "$dst" 2>/dev/null || true
+    fi
+}
+
+deploy_tree_dir() {
+    src_dir="$1"; dst_dir="$2"
+    [ -d "$src_dir" ] || return 0
+    find "$src_dir" -type f | while read -r src; do
+        rel=${src#"$src_dir"/}
+        deploy_file "$src" "$dst_dir/$rel"
+    done
+}
+
+# Deploy a file from luci-backups/ to both its live target and /etc/luci-backups/
+deploy_lbu_pair() {
+    lbu_rel="$1"; live_abs="$2"
+    src="$LBU/$lbu_rel"
+    [ -f "$src" ] || { warn "Missing luci-backup source: $src"; return 0; }
+    deploy_file "$src" "$(target "$live_abs")"
+    deploy_file "$src" "$(target "/etc/luci-backups/$lbu_rel")"
+}
+
+# Mirror an already-deployed file under files/ into /etc/luci-backups/
+sync_lbu_only() {
+    lbu_rel="$1"
+    src="$LBU/$lbu_rel"
+    [ -f "$src" ] || return 0
+    deploy_file "$src" "$(target "/etc/luci-backups/$lbu_rel")"
+}
+
+# ---- deploy frontend, backend, scripts and hotplug hooks by feature -------
+say "Deploying Core JioHome Web UI & backends"
+deploy_tree_dir "$FILES/www/claudejioidu" "$(target /www/claudejioidu)"
+deploy_tree_dir "$LBU/claudejioidu" "$(target /etc/luci-backups/claudejioidu)"
+deploy_file "$FILES/www/index.html" "$(target /www/index.html)"
+sync_lbu_only root-index.html
+if [ "$DRY_RUN" -eq 1 ]; then
+    printf '   [dry-run] symlink %s -> claudejioidu\n' "$(target /www/jiohomeos)"
+else
+    mkdir -p "$(target /www)"
+    if [ -d "$(target /www/jiohomeos)" ] && [ ! -L "$(target /www/jiohomeos)" ]; then
+        rm -rf "$(target /www/jiohomeos)"
+    fi
+    ln -sfn claudejioidu "$(target /www/jiohomeos)" || warn "Could not create /www/jiohomeos symlink"
+fi
+
+for f in \
+    /usr/libexec/jiohome-backend.lua \
+    /usr/libexec/rpcd/jiohome \
+    /usr/share/rpcd/acl.d/jiohome.json \
+    /usr/libexec/jiohome-monitor.sh \
+    /etc/init.d/jiohome-monitor \
+    /etc/init.d/jiohome-perf \
+    /etc/init.d/jiohome-sysopt \
+    /etc/sysctl.d/99-performance-buffers.conf \
+    /usr/sbin/jiohome-check \
+    /usr/sbin/jiohome-netcheck \
+    /usr/sbin/jiohome-version-check \
+    /usr/sbin/jiohome-sysoptd
+do
+    deploy_file "$FILES$f" "$(target "$f")"
+done
+for l in \
+    jiohome-backend.lua rpcd/jiohome acl/jiohome.json \
+    jiohome-check jiohome-netcheck jiohome-version-check \
+    jiohome-sysopt jiohome-sysoptd
+do
+    sync_lbu_only "$l"
+done
+
+# Core LuCI status + easy-network + openwrt.services backends (used by UI pages)
+deploy_lbu_pair easy-network-backend.lua /usr/libexec/easy-network-backend.lua
+deploy_lbu_pair rpcd/luci.easy_network /usr/libexec/rpcd/luci.easy_network
+deploy_lbu_pair acl/luci-app-easy-network.json /usr/share/rpcd/acl.d/luci-app-easy-network.json
+deploy_lbu_pair menu/luci-app-easy-network.json /usr/share/luci/menu.d/luci-app-easy-network.json
+deploy_lbu_pair view/network/easy-setup.js /www/luci-static/resources/view/network/easy-setup.js
+
+deploy_lbu_pair openwrt-services-backend.lua /usr/libexec/openwrt-services-backend.lua
+deploy_lbu_pair rpcd/openwrt.services /usr/libexec/rpcd/openwrt.services
+deploy_lbu_pair acl/openwrt-services.json /usr/share/rpcd/acl.d/openwrt-services.json
+
+deploy_lbu_pair menu/luci-mod-status.json /usr/share/luci/menu.d/luci-mod-status.json
+deploy_lbu_pair view/status/firewall.js /www/luci-static/resources/view/status/firewall.js
+deploy_lbu_pair view/status/nftables.js /www/luci-static/resources/view/status/nftables.js
+deploy_lbu_pair view/status/index.js /www/luci-static/resources/view/status/index.js
+deploy_lbu_pair view/status/include/20_memory.js /www/luci-static/resources/view/status/include/20_memory.js
+deploy_lbu_pair view/status/include/25_storage.js /www/luci-static/resources/view/status/include/25_storage.js
+
+if feature_enabled client_monitor; then
+    say "Deploying Client Monitor & Quarantine"
+    deploy_lbu_pair clientmonitor-backend.lua /usr/libexec/clientmonitor-backend.lua
+    deploy_lbu_pair rpcd/luci.clientmonitor /usr/libexec/rpcd/luci.clientmonitor
+    deploy_lbu_pair acl/clientmonitor.json /usr/share/rpcd/acl.d/clientmonitor.json
+    deploy_lbu_pair menu/luci-app-clientmonitor.json /usr/share/luci/menu.d/luci-app-clientmonitor.json
+    deploy_lbu_pair clientmonitor.js /www/luci-static/resources/view/clientmonitor.js
+    deploy_lbu_pair 20-clientmonitor-block.nft /etc/nftables.d/20-clientmonitor-block.nft
+    deploy_lbu_pair 20-clientmonitor-vendor /etc/hotplug.d/dhcp/20-clientmonitor-vendor
+    deploy_lbu_pair 10-clientmonitor-quarantine /etc/hotplug.d/dhcp/10-clientmonitor-quarantine
+fi
+
+# Wi-Fi Channel Optimizer runs every 6h regardless of whether Smart Connect (usteer) is enabled.
+say "Deploying 6-hour Wi-Fi Channel Optimizer"
+deploy_file "$FILES/usr/sbin/wifi-channel-optimizer" "$(target /usr/sbin/wifi-channel-optimizer)"
+sync_lbu_only wifi-channel-optimizer
+if [ "$DRY_RUN" -eq 0 ]; then
+    mkdir -p "$(target /usr/sbin)"
+    ln -sf wifi-channel-optimizer "$(target /usr/sbin/wifi-scan-adjust)" 2>/dev/null || true
+fi
+
+if feature_enabled smart_connect; then
+    say "Deploying Wi-Fi Smart Connect (usteer) LuCI view"
+    deploy_lbu_pair view/usteer/usteer.js /www/luci-static/resources/view/usteer/usteer.js
+fi
+
+if feature_enabled wifi_schedule; then
+    say "Deploying Wi-Fi Schedule"
+    deploy_file "$FILES/usr/bin/wifi_schedule.sh" "$(target /usr/bin/wifi_schedule.sh)"
+    deploy_file "$FILES/etc/init.d/wifi_schedule" "$(target /etc/init.d/wifi_schedule)"
+fi
+
+if feature_enabled adguard_lan; then
+    say "Deploying AdGuard LAN Filter & Overview"
+    deploy_lbu_pair adguard-lan-backend.lua /usr/libexec/adguard-lan-backend.lua
+    deploy_lbu_pair rpcd/luci.adguard_lan /usr/libexec/rpcd/luci.adguard_lan
+    deploy_lbu_pair acl/luci-app-adguard-lan.json /usr/share/rpcd/acl.d/luci-app-adguard-lan.json
+    deploy_lbu_pair menu/luci-app-adguard-lan.json /usr/share/luci/menu.d/luci-app-adguard-lan.json
+    deploy_lbu_pair view/services/adguard-lan.js /www/luci-static/resources/view/services/adguard-lan.js
+    deploy_lbu_pair rpcd/adguard-overview /usr/libexec/rpcd/adguard-overview
+    deploy_lbu_pair acl/adguard-overview.json /usr/share/rpcd/acl.d/adguard-overview.json
+    if src_has_placeholder_after_sed "$LBU/25-adguard-lan.nft"; then
+        warn "Skipped 25-adguard-lan.nft: placeholder values remain until deploy.conf is configured."
+    else
+        deploy_lbu_pair 25-adguard-lan.nft /etc/nftables.d/25-adguard-lan.nft
+    fi
+fi
+
+if feature_enabled qos_sqm; then
+    say "Deploying Per-Device QoS"
+    for f in \
+        /etc/init.d/jiohome-qos \
+        /usr/sbin/jiohome-qos-apply \
+        /etc/hotplug.d/iface/40-jiohome-qos \
+        /etc/hotplug.d/iface/99-jiohome-qos \
+        /etc/hotplug.d/dhcp/99-jiohome-qos
+    do
+        deploy_file "$FILES$f" "$(target "$f")"
+    done
+    sync_lbu_only jiohome-qos
+    sync_lbu_only jiohome-qos-apply
+    sync_lbu_only 40-jiohome-qos
+fi
+
+if feature_enabled wireguard_vps || feature_enabled dns_filtering || feature_enabled adguard_lan; then
+    say "Deploying DNS Failover Watchdog"
+    for f in /etc/init.d/wg-dns-init /etc/init.d/wg-watchdog /usr/sbin/wg-watchdog.sh; do
+        deploy_file "$FILES$f" "$(target "$f")"
+    done
+    for l in wg-dns-init wg-watchdog wg-watchdog.sh; do
+        sync_lbu_only "$l"
+    done
+fi
+
+if feature_enabled wireguard_vps; then
+    say "Deploying WireGuard & VPN Failover Hotplugs"
+    for f in \
+        /etc/hotplug.d/iface/99-wg-dns-failover \
+        /etc/hotplug.d/iface/99-wg-vps-wan \
+        /etc/hotplug.d/iface/99-tinyproxy-wg
+    do
+        deploy_file "$FILES$f" "$(target "$f")"
+    done
+    sync_lbu_only 99-wg-dns-failover
+    if src_has_placeholder_after_sed "$LBU/30-vpn-masq.nft"; then
+        warn "Skipped 30-vpn-masq.nft: placeholder values remain until deploy.conf is configured."
+    else
+        deploy_lbu_pair 30-vpn-masq.nft /etc/nftables.d/30-vpn-masq.nft
+    fi
+fi
+
+if feature_enabled restore_guard; then
+    say "Deploying restore_luci_mods persistence service"
+    deploy_file "$FILES/etc/init.d/restore_luci_mods" "$(target /etc/init.d/restore_luci_mods)"
+    sync_lbu_only restore_luci_mods
+fi
+
+if feature_enabled auto_updater; then
+    say "Deploying JioHome updater & rollback helpers"
+    deploy_tree_dir "$FILES/usr/local/sbin" "$(target /usr/local/sbin)"
+    UPD_CONF=$(target /etc/jiohome_update.conf)
+    VER_SHARE=$(target /usr/local/share/jiohome/version)
+    VER_SHA=$(target /etc/jiohome_version)
+    if [ "$DRY_RUN" -eq 1 ]; then
+        [ -f "$UPD_CONF" ] || printf '   [dry-run] create %s (auto_update=1)\n' "$UPD_CONF"
+        printf '   [dry-run] write build version to %s\n' "$VER_SHARE"
+    else
+        if [ ! -f "$UPD_CONF" ]; then
+            mkdir -p "$(dirname "$UPD_CONF")"
+            printf 'auto_update=1\nrepo=smazumdar261-IN/jiohome-os\nbranch=main\n' > "$UPD_CONF"
+            chmod 644 "$UPD_CONF" 2>/dev/null || true
+        fi
+        mkdir -p "$(dirname "$VER_SHARE")"
+        if [ -f "$SCRIPT_DIR/VERSION" ]; then
+            cp "$SCRIPT_DIR/VERSION" "$VER_SHARE"
+        else
+            date +%Y.%m.%d > "$VER_SHARE"
+        fi
+        chmod 644 "$VER_SHARE" 2>/dev/null || true
+        if [ -n "${JIOHOME_TARGET_SHA:-}" ]; then
+            printf '%s\n' "$JIOHOME_TARGET_SHA" > "$VER_SHA"
+        elif [ ! -s "$VER_SHA" ]; then
+            printf 'local\n' > "$VER_SHA"
+        fi
+        chmod 644 "$VER_SHA" 2>/dev/null || true
+    fi
+fi
+
+# ---- config: only create when missing (never overwrite a live config) -----
+say "Installing config templates (only if absent)"
+install_cfg_if_absent() {
+    name="$1"
+    src="$FILES/etc/config/$name"
+    dst=$(target "/etc/config/$name")
+    [ -f "$src" ] || return 0
+    if [ ! -f "$dst" ]; then
+        deploy_file "$src" "$dst"
+    else
+        warn "Kept existing $dst"
+    fi
+}
+install_cfg_if_absent jiohome
+feature_enabled dns_filtering && install_cfg_if_absent jiohome_dns
+feature_enabled wifi_schedule && install_cfg_if_absent wifi_schedule
+if feature_enabled qos_sqm; then
+    QOS_DST=$(target /etc/config/jiohome_qos)
+    if [ ! -f "$QOS_DST" ]; then
+        if [ -n "$JIO_MAC" ]; then
+            deploy_file "$FILES/etc/config/jiohome_qos" "$QOS_DST"
+        elif [ "$DRY_RUN" -eq 1 ]; then
+            printf '   [dry-run] create clean empty %s (no placeholder MAC)\n' "$QOS_DST"
+        else
+            mkdir -p "$(dirname "$QOS_DST")"
+            printf '# Per-device QoS rules (managed by Jio Home OS)\n' > "$QOS_DST"
+            chmod 644 "$QOS_DST" 2>/dev/null || true
+        fi
+    else
+        warn "Kept existing $QOS_DST"
+    fi
+fi
+
+# ---- credentials: create from template only when missing -----------------
+if feature_enabled adguard_lan || feature_enabled dns_filtering; then
+    say "Preparing credential templates"
+    CRED_ADG=$(target /etc/adguard-overview.cred)
+    CRED_NXT=$(target /etc/nextdns-overview.cred)
+    if feature_enabled adguard_lan && [ ! -f "$CRED_ADG" ]; then
+        if [ "$DRY_RUN" -eq 1 ]; then
+            printf '   [dry-run] create %s from template (mode 600)\n' "$CRED_ADG"
+        else
+            mkdir -p "$(dirname "$CRED_ADG")"
+            grep -v '^#' "$TPL/adguard-overview.cred.example" | sed '/^$/d' > "$CRED_ADG"
+            chmod 600 "$CRED_ADG"
+        fi
+        warn "Created $CRED_ADG from template. Edit it with your AdGuard user:pass."
+    fi
+    if feature_enabled dns_filtering && [ ! -f "$CRED_NXT" ]; then
+        if [ "$DRY_RUN" -eq 1 ]; then
+            printf '   [dry-run] create %s from template (mode 600)\n' "$CRED_NXT"
+        else
+            mkdir -p "$(dirname "$CRED_NXT")"
+            cp "$TPL/nextdns-overview.cred.example" "$CRED_NXT"
+            chmod 600 "$CRED_NXT"
+        fi
+        warn "Created $CRED_NXT from template. Add your NextDNS profile/API key."
+    fi
+fi
+
+# ---- AdGuard Home VPS seed (from deploy.conf) ----------------------------
+ADG_CFG=$(target /etc/jiohome_adguard.json)
+if feature_enabled adguard_lan && [ -n "$JIO_WG_IP" ] && [ ! -f "$ADG_CFG" ]; then
+    if [ "$DRY_RUN" -eq 1 ]; then
+        printf '   [dry-run] seed %s with the AdGuard VPS DNS from deploy.conf\n' "$ADG_CFG"
+    else
+        mkdir -p "$(dirname "$ADG_CFG")"
+        printf '{"mode":"vps","enabled":true,"dns_ip":"%s","port":53,"wg_iface":"wg_vps"}\n' "$JIO_WG_IP" > "$ADG_CFG"
+        chmod 644 "$ADG_CFG" 2>/dev/null || true
+    fi
+fi
+
+# ---- nftables placeholder guard ------------------------------------------
+NFT_REMOVED=0
+for LIVE_NFT in "$(target /etc/nftables.d/25-adguard-lan.nft)" "$(target /etc/nftables.d/30-vpn-masq.nft)"; do
+    if [ -f "$LIVE_NFT" ] && grep -q '<YOUR_' "$LIVE_NFT" 2>/dev/null; then
+        if [ "$DRY_RUN" -eq 1 ]; then
+            printf '   [dry-run] remove unconfigured placeholder %s\n' "$LIVE_NFT"
+        else
+            rm -f "$LIVE_NFT"
+            warn "Removed unconfigured placeholder: $LIVE_NFT (fw4 cannot load it until real IPs are set)."
+            NFT_REMOVED=1
+        fi
+    fi
+done
+for LBU_NFT in "$(target /etc/luci-backups/25-adguard-lan.nft)" "$(target /etc/luci-backups/30-vpn-masq.nft)"; do
+    if [ -f "$LBU_NFT" ] && grep -q '<YOUR_' "$LBU_NFT" 2>/dev/null; then
+        [ "$DRY_RUN" -eq 1 ] || rm -f "$LBU_NFT"
+    fi
+done
+
+# ---- /etc/sysupgrade.conf entries ----------------------------------------
+say "Updating /etc/sysupgrade.conf"
+SYSUP=$(target /etc/sysupgrade.conf)
+if [ "$DRY_RUN" -eq 1 ]; then
+    printf '   [dry-run] append missing entries to %s\n' "$SYSUP"
+else
+    mkdir -p "$(dirname "$SYSUP")"
+    touch "$SYSUP"
+    while IFS= read -r line; do
+        case "$line" in ''|\#*) continue ;; esac
+        grep -qxF "$line" "$SYSUP" || printf '%s\n' "$line" >> "$SYSUP"
+    done < "$EXTRA/sysupgrade.conf.reference"
+fi
+
+# ---- crontab entries (filtered by enabled features) ----------------------
+say "Merging cron entries"
+CRON=$(target /etc/crontabs/root)
+if [ "$DRY_RUN" -eq 1 ]; then
+    printf '   [dry-run] append feature-enabled cron entries to %s\n' "$CRON"
+else
+    mkdir -p "$(dirname "$CRON")"
+    touch "$CRON"
+    while IFS= read -r line; do
+        case "$line" in ''|\#*) continue ;; esac
+        case "$line" in
+            *wifi-channel-optimizer*) ;;
+            *restore_luci_mods*)      feature_enabled restore_guard || continue ;;
+            *zram*)                   feature_enabled restore_guard || continue ;;
+            *jiohome-daily-update*)
+                feature_enabled auto_updater || continue
+                if grep -qxF '0 12 * * * /usr/local/sbin/jiohome-daily-update.sh' "$CRON" 2>/dev/null; then
+                    grep -vxF '0 12 * * * /usr/local/sbin/jiohome-daily-update.sh' "$CRON" > "$CRON.tmp" && mv -f "$CRON.tmp" "$CRON"
+                fi
+                grep -q 'jiohome-daily-update\.sh' "$CRON" 2>/dev/null && continue
+                ;;
+        esac
+        grep -qxF "$line" "$CRON" || printf '%s\n' "$line" >> "$CRON"
+    done < "$EXTRA/crontab.snippet"
+    if [ -z "$DESTDIR" ] && [ -x /etc/init.d/cron ]; then
+        /etc/init.d/cron restart >/dev/null 2>&1 || true
+    fi
+fi
+
+# ---- rc.local merge -------------------------------------------------------
+if feature_enabled client_monitor || feature_enabled restore_guard; then
+    say "Merging /etc/rc.local"
+    RCLOCAL=$(target /etc/rc.local)
+    if [ "$DRY_RUN" -eq 1 ]; then
+        printf '   [dry-run] merge rc.local snippet into %s\n' "$RCLOCAL"
+    else
+        mkdir -p "$(dirname "$RCLOCAL")"
+        if [ ! -f "$RCLOCAL" ]; then
+            printf '# Put your custom commands here\n' > "$RCLOCAL"
+        else
+            backup_if_diff "$RCLOCAL"
+        fi
+        grep -v '^[[:space:]]*exit 0[[:space:]]*$' "$RCLOCAL" > "$RCLOCAL.new" 2>/dev/null || : > "$RCLOCAL.new"
+        if ! grep -q 'swapon /overlay/swapfile' "$RCLOCAL.new" 2>/dev/null; then
+            printf '[ -f /overlay/swapfile ] && swapon /overlay/swapfile 2>/dev/null\n' >> "$RCLOCAL.new"
+        fi
+        if feature_enabled client_monitor && ! grep -q 'clientmonitor_blocked.json' "$RCLOCAL.new" 2>/dev/null; then
+            cat >> "$RCLOCAL.new" <<'RCEOF'
+# Re-apply hardware Wi-Fi bans for blocked devices on boot
+(sleep 10 && for mac in $(grep -oE "([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}" /etc/clientmonitor_blocked.json 2>/dev/null); do
+    for ap in $(ubus list "hostapd.*"); do
+        ubus call $ap del_client "{\"addr\":\"$mac\",\"reason\":5,\"deauth\":true,\"ban_time\":86400000}" >/dev/null 2>&1
+    done
+done) &
+RCEOF
+        fi
+        if feature_enabled restore_guard && ! grep -q 'restore_luci_mods start' "$RCLOCAL.new" 2>/dev/null; then
+            printf '[ -x /etc/init.d/restore_luci_mods ] && /etc/init.d/restore_luci_mods start\n' >> "$RCLOCAL.new"
+        fi
+        printf 'exit 0\n' >> "$RCLOCAL.new"
+        mv -f "$RCLOCAL.new" "$RCLOCAL"
+        chmod 755 "$RCLOCAL" 2>/dev/null || true
+    fi
+fi
+
+# ---- wireless macfilter guard (fresh OpenWrt) ------------------------------
+say "Checking wireless MAC filter values"
+MACF_FIXED=0
+if [ -n "$DESTDIR" ] || [ "$DRY_RUN" -eq 1 ]; then
+    printf '   [staged] would remove invalid wireless macfilter values (anything but allow/deny), commit wireless, wifi reload\n'
+else
+    if command -v uci >/dev/null 2>&1; then
+        for line in $(uci show wireless 2>/dev/null | grep '\.macfilter=' || true); do
+            sec=$(printf '%s' "$line" | cut -d= -f1 | sed 's/\.macfilter$//')
+            val=$(printf '%s' "$line" | cut -d= -f2- | tr -d "'\"")
+            case "$val" in
+                allow|deny) ;;
+                *)
+                    uci delete "$sec.macfilter" 2>/dev/null || true
+                    say "   removed invalid macfilter from $sec (was '$val')"
+                    MACF_FIXED=1
+                    ;;
+            esac
+        done
+        if [ "$MACF_FIXED" -eq 1 ]; then
+            uci commit wireless 2>/dev/null || true
+            if command -v wifi >/dev/null 2>&1; then
+                wifi reload >/dev/null 2>&1 || warn "wifi reload failed; radios may still be down"
+            fi
+        else
+            say "   wireless macfilter values OK (none, allow, or deny)"
+        fi
+    fi
+fi
+
+# ---- helper, lock and Wi-Fi tool checks -----------------------------------
+say "Checking helper scripts, lock utilities and Wi-Fi survey tools"
+HAVE_LOCK_CMD=1
+if [ -n "$DESTDIR" ] || [ "$DRY_RUN" -eq 1 ]; then
+    printf '   [staged] check helpers, lock, iw and sysctl on target\n'
+else
+    if command -v lock >/dev/null 2>&1; then
+        say "   lock utility: $(command -v lock)"
+    else
+        HAVE_LOCK_CMD=0
+        feature_enabled wifi_schedule && warn "lock command is missing. /usr/bin/wifi_schedule.sh needs it."
+    fi
+    if command -v iw >/dev/null 2>&1; then
+        say "   iw utility: $(command -v iw)"
+    else
+        warn "iw is missing. Wi-Fi channel scan and survey will skip cleanly."
+    fi
+    if [ -f /etc/sysctl.d/99-performance-buffers.conf ] && command -v sysctl >/dev/null 2>&1; then
+        sysctl -p /etc/sysctl.d/99-performance-buffers.conf >/dev/null 2>&1 || true
+        say "   sysctl buffers applied: /etc/sysctl.d/99-performance-buffers.conf"
+    fi
+fi
+
+svc_purpose() {
+    case "$1" in
+        jiohome-monitor)       echo "monitors router CPU & temperature every 30s" ;;
+        jiohome-perf)          echo "applies kernel/network buffer tuning at boot" ;;
+        jiohome-sysopt)        echo "low-CPU RAM/cache & thermal optimizer daemon" ;;
+        jiohome-qos)           echo "applies per-device QoS bandwidth limits & DSCP" ;;
+        wg-dns-init)           echo "seeds /tmp/dnsmasq.servers early at boot" ;;
+        wg-watchdog)           echo "auto DNS failover to ISP DNS & loop-free recovery" ;;
+        restore_luci_mods)     echo "keeps custom JioHOME UI/RPCD/ACL files intact" ;;
+        wifi_schedule)         echo "turns Wi-Fi off/on on your saved schedule" ;;
+        cron)                  echo "runs scheduled optimizer, backup, zram & update jobs" ;;
+        firewall)              echo "enforces nftables firewall & block rules" ;;
+        dnsmasq)               echo "local DNS forwarder & DHCP server" ;;
+        network)               echo "manages LAN, WAN & tunnel interfaces" ;;
+        odhcpd)                echo "IPv6 DHCPv6 & router advertisements" ;;
+        rpcd)                  echo "handles ubus RPC calls for the JioHOME web UI" ;;
+        uhttpd)                echo "serves /jiohomeos, root / redirect & /cgi-bin/luci/" ;;
+        wpad)                  echo "runs Wi-Fi AP & WPA2/WPA3 security" ;;
+        sysntpd)               echo "keeps router clock synced for schedules & logs" ;;
+        packet_steering)       echo "spreads network packet handling across CPU cores" ;;
+        zram)                  echo "compressed RAM swap to prevent out-of-memory" ;;
+        irqbalance)            echo "balances hardware interrupts across CPU cores" ;;
+        usteer)                echo "Smart Connect 2.4/5 GHz band steering" ;;
+        nlbwmon)               echo "records per-device daily/monthly data usage" ;;
+        etherwake)             echo "Wake-on-LAN magic packet helper" ;;
+        watchcat)              echo "auto-recovers WAN or reboots if offline" ;;
+        https-dns-proxy)       echo "encrypted DoH proxy for NextDNS/Cloudflare/Quad9" ;;
+        mwan3)                 echo "multi-WAN / dual-internet failover" ;;
+        miniupnpd)             echo "automatic UPnP / NAT-PMP port mapping" ;;
+        sqm)                   echo "CAKE Smart Queue Management against bufferbloat" ;;
+        tinyproxy)             echo "lightweight HTTP/HTTPS proxy helper" ;;
+        wifi-channel-optimizer) echo "checks every 6h for less-crowded Wi-Fi channels" ;;
+        jiohome-daily-update)  echo "checks GitHub every 6h for JioHOME OS updates" ;;
+        *)                     echo "system service" ;;
+    esac
+}
+
+# ---- enable and start custom services ------------------------------------
+say "Enabling and starting custom services"
+CUSTOM_SVCS="jiohome-monitor jiohome-perf jiohome-sysopt"
+feature_enabled qos_sqm && CUSTOM_SVCS="$CUSTOM_SVCS jiohome-qos"
+if feature_enabled wireguard_vps || feature_enabled dns_filtering || feature_enabled adguard_lan; then
+    CUSTOM_SVCS="$CUSTOM_SVCS wg-dns-init wg-watchdog"
+fi
+feature_enabled restore_guard && CUSTOM_SVCS="$CUSTOM_SVCS restore_luci_mods"
+feature_enabled wifi_schedule && CUSTOM_SVCS="$CUSTOM_SVCS wifi_schedule"
+ACTIVE_SUMMARY=""
+
+for svc in $CUSTOM_SVCS; do
+    _purp=$(svc_purpose "$svc")
+    if [ -n "$DESTDIR" ] || [ "$DRY_RUN" -eq 1 ]; then
+        printf '   [staged] would enable and start /etc/init.d/%s (%s)\n' "$svc" "$_purp"
+        continue
+    fi
+    case "$svc" in
+        jiohome-monitor)
+            [ -x /usr/libexec/jiohome-monitor.sh ] || { warn "Skipped $svc: /usr/libexec/jiohome-monitor.sh is missing"; continue; }
+            ;;
+        jiohome-sysopt)
+            [ -x /usr/sbin/jiohome-sysoptd ] || { warn "Skipped $svc: /usr/sbin/jiohome-sysoptd is missing"; continue; }
+            ;;
+        wifi_schedule)
+            [ -x /usr/bin/wifi_schedule.sh ] || { warn "Skipped $svc: /usr/bin/wifi_schedule.sh is missing"; continue; }
+            [ "$HAVE_LOCK_CMD" -eq 1 ] || { warn "Skipped $svc: lock command is missing"; continue; }
+            ;;
+        wg-dns-init|wg-watchdog)
+            _jpreset=$(uci -q get jiohome_dns.settings.preset 2>/dev/null || echo "")
+            if [ -z "$JIO_WG_IP" ]; then
+                case "$_jpreset" in
+                    nextdns|cloudflare|quad9|adguard-home) ;;
+                    *)
+                        warn "Skipped $svc: auto-activates when NextDNS/DoH or AdGuard is enabled in UI ($_purp)"
+                        continue
+                        ;;
+                esac
+            fi
+            ;;
+    esac
+    if [ -x "/etc/init.d/$svc" ]; then
+        /etc/init.d/"$svc" enable >/dev/null 2>&1 || true
+        if [ "$svc" = "jiohome-monitor" ] || [ "$svc" = "jiohome-sysopt" ] || [ "$svc" = "jiohome-qos" ] || [ "$svc" = "wg-watchdog" ]; then
+            /etc/init.d/"$svc" restart >/dev/null 2>&1 || /etc/init.d/"$svc" start >/dev/null 2>&1 || warn "Could not start $svc (check logs)"
+        else
+            /etc/init.d/"$svc" start >/dev/null 2>&1 || warn "Could not start $svc (check logs)"
+        fi
+        say "   active: $svc — $_purp"
+        ACTIVE_SUMMARY="${ACTIVE_SUMMARY}${svc}|${_purp}
+"
+    else
+        warn "Init script missing: /etc/init.d/$svc"
+    fi
+done
+
+# ---- enable stock boot services (guarded; never overwrite UCI) ------------
+say "Enabling stock boot services (guarded)"
+BOOT_SVCS="cron firewall dnsmasq network odhcpd rpcd uhttpd wpad sysntpd packet_steering zram irqbalance"
+feature_enabled smart_connect && BOOT_SVCS="$BOOT_SVCS usteer"
+feature_enabled traffic_monitor && BOOT_SVCS="$BOOT_SVCS nlbwmon"
+feature_enabled network_tools && BOOT_SVCS="$BOOT_SVCS etherwake watchcat"
+
+for svc in $BOOT_SVCS; do
+    _purp=$(svc_purpose "$svc")
+    if [ -n "$DESTDIR" ] || [ "$DRY_RUN" -eq 1 ]; then
+        printf '   [staged] would enable /etc/init.d/%s (boot only, %s)\n' "$svc" "$_purp"
+        continue
+    fi
+    if [ -x "/etc/init.d/$svc" ]; then
+        if "/etc/init.d/$svc" enabled >/dev/null 2>&1; then
+            say "   already boot-enabled: $svc — $_purp"
+        else
+            "/etc/init.d/$svc" enable >/dev/null 2>&1 && say "   boot-enabled: $svc — $_purp" || warn "Could not enable $svc"
+        fi
+        ACTIVE_SUMMARY="${ACTIVE_SUMMARY}${svc}|${_purp}
+"
+    else
+        warn "Stock service not present, skipped: $svc"
+    fi
+done
+
+for pair in "https-dns-proxy https-dns-proxy.@https-dns-proxy[0].enabled" \
+            "mwan3 mwan3.@interface[0].enabled" \
+            "miniupnpd miniupnpd.config.enabled" \
+            "sqm sqm.@queue[0].enabled" \
+            "tinyproxy tinyproxy.@tinyproxy[0].enabled"; do
+    svc=${pair%% *}; ucikey=${pair#* }
+    _purp=$(svc_purpose "$svc")
+    if [ -n "$DESTDIR" ] || [ "$DRY_RUN" -eq 1 ]; then
+        printf '   [staged] would boot-enable %s only if %s=1 (%s)\n' "$svc" "$ucikey" "$_purp"
+        continue
+    fi
+    [ -x "/etc/init.d/$svc" ] || continue
+    uval=$(uci -q get "$ucikey" 2>/dev/null || echo "")
+    if [ "$uval" = "1" ]; then
+        "/etc/init.d/$svc" enable >/dev/null 2>&1 && say "   boot-enabled (UCI on): $svc — $_purp" || warn "Could not enable $svc"
+        ACTIVE_SUMMARY="${ACTIVE_SUMMARY}${svc}|${_purp}
+"
+    else
+        say "   left boot state unchanged (UCI off or unset): $svc"
+    fi
+done
+
+# ---- restart core daemons -------------------------------------------------
+if [ -n "$DESTDIR" ] || [ "$DRY_RUN" -eq 1 ]; then
+    say "Staged/dry run: skipped uhttpd UCI check, rpcd and uhttpd restart"
+else
+    if command -v uci >/dev/null 2>&1; then
+        _uh_dirty=0
+        _uh_home=$(uci -q get uhttpd.main.home 2>/dev/null || echo "")
+        if [ -z "$_uh_home" ]; then
+            uci set uhttpd.main.home='/www' 2>/dev/null || true
+            _uh_dirty=1
+        fi
+        _uh_idx=$(uci -q get uhttpd.main.index_page 2>/dev/null || echo "")
+        if [ -n "$_uh_idx" ]; then
+            case " $_uh_idx " in
+                *" index.html "*) ;;
+                *)
+                    uci delete uhttpd.main.index_page 2>/dev/null || true
+                    uci add_list uhttpd.main.index_page='index.html' 2>/dev/null || true
+                    _uh_dirty=1
+                    ;;
+            esac
+        fi
+        [ "$_uh_dirty" -eq 1 ] && uci commit uhttpd 2>/dev/null || true
+    fi
+    say "Restarting rpcd and uhttpd"
+    rm -f /tmp/luci-indexcache* /tmp/luci-modulecache/* /tmp/nextdns-analytics-*.json 2>/dev/null || true
+    rm -f /tmp/jiohome-net.state 2>/dev/null || true
+    /etc/init.d/rpcd restart   >/dev/null 2>&1 || warn "rpcd restart failed"
+    /etc/init.d/uhttpd restart >/dev/null 2>&1 || warn "uhttpd restart failed"
+fi
+
+if [ "$NFT_REMOVED" -eq 1 ] && [ -z "$DESTDIR" ] && [ "$DRY_RUN" -eq 0 ]; then
+    say "Reloading firewall after removing placeholder nft file"
+    /etc/init.d/firewall reload >/dev/null 2>&1 || warn "firewall reload failed"
+fi
+
+# ---- summary --------------------------------------------------------------
+echo
+if [ "$PKG_FAILED" -eq 1 ]; then
+    warn "Install finished with required package errors. See $PKG_LOG."
+    warn "Fix WAN or feed errors, then rerun this script."
+    exit 1
+fi
+say "Install complete."
+if [ -n "$ACTIVE_SUMMARY" ]; then
+    say "Active startup services & autoscripts:"
+    printf '%s' "$ACTIVE_SUMMARY" | while IFS='|' read -r _sn _sp; do
+        [ -n "$_sn" ] && printf '   * %-22s -> %s\n' "$_sn" "$_sp"
+    done
+fi
+if [ -z "$DESTDIR" ] && [ "$DRY_RUN" -eq 0 ]; then
+    printf '   * %-22s -> %s\n' "wifi-channel-optimizer" "$(svc_purpose wifi-channel-optimizer)"
+    feature_enabled auto_updater && printf '   * %-22s -> %s\n' "jiohome-daily-update" "$(svc_purpose jiohome-daily-update)"
+    if feature_enabled wireguard_vps || feature_enabled dns_filtering || feature_enabled adguard_lan; then
+        printf '   * %-22s -> %s\n' "wg-watchdog (auto)" "auto-starts on NextDNS / DoH / AdGuard Home enable"
+    fi
+fi
+echo "Open:  http://<ROUTER_LAN_IP>/jiohomeos   (or http://<ROUTER_LAN_IP>/)"
+echo "LuCI:  http://<ROUTER_LAN_IP>/cgi-bin/luci/ (fallback)"
+echo "Check: ubus -v list jiohome   (should list the jiohome methods)"
+echo "If a placeholder is still present, edit the file or rerun with deploy.conf."

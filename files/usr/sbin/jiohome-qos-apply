@@ -1,0 +1,216 @@
+#!/bin/sh
+# jiohome-qos-apply - apply per-device QoS from /etc/config/jiohome_qos
+#
+# Download: HTB tree on br-lan egress, filtered by destination IP.
+# Upload:   br-lan ingress redirected (mirred) to ifb4brlan, HTB tree
+#           there filtered by source IP. Shaping upload on the WAN egress
+#           would be too late (already SNATted), and shaping it on br-lan
+#           egress would never see it.
+#
+# Caps (down/up) are in Mbps. 0 means uncapped up to the parent ceiling;
+# a capped device gets rate=cap, ceil=parent. An uncapped device gets a
+# guaranteed minimum share of parent/10 with ceil=parent, so HTB prio
+# (high=1, medium=2, low=3) controls borrowing under congestion.
+#
+# Parent ceiling: SQM download/upload (kbit) when SQM is enabled,
+# otherwise 1000000 kbit (1 Gbit).
+#
+# Priority is also emitted as nftables DSCP marks in prerouting
+# (high=CS5, medium=CS0, low=CS1) so CAKE diffserv classification can
+# honour it for traffic that is not in a per-device class.
+#
+# Exits non-zero on tc/ip/nft errors. A configured device whose IP cannot
+# be resolved (offline) is skipped with a warning; the DHCP hotplug
+# trigger re-applies when its lease appears.
+set -u
+
+QDEV="br-lan"
+IFB="ifb4brlan"
+TC="/sbin/tc"
+CONFIG="/etc/config/jiohome_qos"
+LEASES="/tmp/dhcp.leases"
+
+fail() {
+	echo "jiohome-qos-apply: $*" >&2
+	exit 1
+}
+
+warn() {
+	echo "jiohome-qos-apply: $*" >&2
+}
+
+cleanup_all() {
+	$TC qdisc del dev "$QDEV" root 2>/dev/null || true
+	$TC qdisc del dev "$QDEV" ingress 2>/dev/null || true
+	$TC qdisc del dev "$IFB" root 2>/dev/null || true
+	ip link set dev "$IFB" down 2>/dev/null || true
+	ip link del dev "$IFB" 2>/dev/null || true
+	nft delete table inet jiohome_qos 2>/dev/null || true
+}
+
+[ -f "$CONFIG" ] || fail "missing $CONFIG"
+
+# Parent ceiling (kbit) for one direction, if SQM is enabled with a
+# usable rate for it; otherwise fall back to 1000000.
+sqm_parent() {
+	local dir="$1" sec enabled val
+	sec=$(uci -q show sqm 2>/dev/null | grep '=queue$' | head -n 1 | cut -d. -f2 | cut -d= -f1)
+	[ -n "$sec" ] || return 1
+	enabled=$(uci -q get "sqm.$sec.enabled" 2>/dev/null)
+	[ "$enabled" = "1" ] || return 1
+	val=$(uci -q get "sqm.$sec.$dir" 2>/dev/null)
+	case "$val" in
+		''|*[!0-9]*) return 1 ;;
+	esac
+	[ "$val" -gt 0 ] || return 1
+	echo "$val"
+}
+
+DOWN_PARENT=$(sqm_parent download) || DOWN_PARENT=1000000
+UP_PARENT=$(sqm_parent upload) || UP_PARENT=1000000
+
+# Collect raw device blocks: mac down up prio
+devices=$(awk '
+	BEGIN { inblock = 0 }
+	/^config qos / {
+		if (inblock) print mac, down, up, prio
+		inblock = 1; mac = ""; down = "0"; up = "0"; prio = "medium"
+		next
+	}
+	inblock && /option mac / { mac = $3; gsub(/\047/, "", mac); next }
+	inblock && /option down / { down = $3; gsub(/\047/, "", down); next }
+	inblock && /option up / { up = $3; gsub(/\047/, "", up); next }
+	inblock && /option prio / { prio = $3; gsub(/\047/, "", prio); next }
+	END { if (inblock) print mac, down, up, prio }
+' "$CONFIG") || fail "failed to parse $CONFIG"
+
+if [ -z "$devices" ]; then
+	cleanup_all
+	exit 0
+fi
+
+# Case-insensitive IP resolution: ip neigh first, then DHCP leases.
+resolve_ip() {
+	local mac_lc ip
+	mac_lc=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
+	ip=$(ip neigh show </dev/null 2>/dev/null | awk -v m="$mac_lc" \
+		'$1 ~ /\./ && tolower($5) == m { print $1; exit }')
+	if [ -z "$ip" ] && [ -f "$LEASES" ]; then
+		ip=$(awk -v m="$mac_lc" 'tolower($2) == m { print $3; exit }' "$LEASES" </dev/null 2>/dev/null)
+	fi
+	printf '%s' "$ip"
+}
+
+# Guaranteed rate (kbit) for a device in one direction.
+guaranteed_rate() {
+	local cap_mbps="$1" parent="$2" rate
+	if [ "$cap_mbps" -gt 0 ]; then
+		rate=$((cap_mbps * 1000))
+		[ "$rate" -gt "$parent" ] && rate="$parent"
+	else
+		rate=$((parent / 10))
+	fi
+	[ "$rate" -gt 0 ] || rate=1
+	echo "$rate"
+}
+
+# First pass: validate and resolve every device into a temp file of
+# mac ip down up prio prio_num dscp lines, before touching any qdisc.
+tmp="/tmp/jiohome-qos.$$"
+trap 'rm -f "$tmp" "$tmp.raw"' 0 1 2 15
+: > "$tmp" || fail "cannot create temp file $tmp"
+printf '%s\n' "$devices" > "$tmp.raw"
+while read -r mac down up prio; do
+	[ -n "$mac" ] || continue
+	mac=$(printf '%s' "$mac" | tr '[:upper:]' '[:lower:]')
+	case "$down" in
+		''|*[!0-9]*) fail "invalid down rate '$down' for $mac" ;;
+	esac
+	case "$up" in
+		''|*[!0-9]*) fail "invalid up rate '$up' for $mac" ;;
+	esac
+	prio=$(printf '%s' "$prio" | tr '[:upper:]' '[:lower:]')
+	case "$prio" in
+		high)	 p=1; dscp=cs5 ;;
+		medium)	 p=2; dscp=cs0 ;;
+		low)	 p=3; dscp=cs1 ;;
+		*)	 p=2; dscp=cs0 ;;
+	esac
+	ip=$(resolve_ip "$mac")
+	if [ -z "$ip" ]; then
+		warn "no IP resolved for $mac, skipping (will re-apply on DHCP lease)"
+		continue
+	fi
+	printf '%s %s %s %s %s %s %s\n' "$mac" "$ip" "$down" "$up" "$prio" "$p" "$dscp" >> "$tmp"
+done < "$tmp.raw"
+rm -f "$tmp.raw"
+
+if [ ! -s "$tmp" ]; then
+	cleanup_all
+	fail "no configured device IP could be resolved"
+fi
+
+# ifb device for the upload (ingress) tree.
+ip link add name "$IFB" type ifb 2>/dev/null || true
+ip link show "$IFB" >/dev/null 2>&1 || fail "cannot create $IFB (ifb module unavailable?)"
+ip link set dev "$IFB" up || fail "cannot bring $IFB up"
+
+# Download tree: HTB on br-lan egress, default class 1:90.
+$TC qdisc del dev "$QDEV" root 2>/dev/null || true
+$TC qdisc replace dev "$QDEV" root handle 1: htb default 90 \
+	|| fail "cannot add HTB root qdisc on $QDEV"
+$TC class add dev "$QDEV" parent 1: classid 1:90 htb \
+	rate "${DOWN_PARENT}kbit" ceil "${DOWN_PARENT}kbit" prio 3 \
+	|| fail "cannot add default download class on $QDEV"
+
+# Upload tree: HTB on ifb egress, fed by br-lan ingress redirect.
+$TC qdisc del dev "$IFB" root 2>/dev/null || true
+$TC qdisc replace dev "$IFB" root handle 1: htb default 90 \
+	|| fail "cannot add HTB root qdisc on $IFB"
+$TC class add dev "$IFB" parent 1: classid 1:90 htb \
+	rate "${UP_PARENT}kbit" ceil "${UP_PARENT}kbit" prio 3 \
+	|| fail "cannot add default upload class on $IFB"
+$TC qdisc del dev "$QDEV" ingress 2>/dev/null || true
+$TC qdisc add dev "$QDEV" handle ffff: ingress \
+	|| fail "cannot add ingress qdisc on $QDEV"
+$TC filter add dev "$QDEV" parent ffff: protocol ip prio 10 u32 \
+	match u32 0 0 action mirred egress redirect dev "$IFB" \
+	|| fail "cannot add ingress redirect $QDEV -> $IFB"
+
+# DSCP marks (rebuilt from scratch each apply).
+nft delete table inet jiohome_qos 2>/dev/null || true
+nft add table inet jiohome_qos || fail "cannot create nft table inet jiohome_qos"
+nft add chain inet jiohome_qos prerouting \
+	'{ type filter hook prerouting priority -150; policy accept; }' \
+	|| fail "cannot create nft chain jiohome_qos prerouting"
+
+# Per-device classes, filters and DSCP rules.
+id=100
+while read -r mac ip down up prio p dscp; do
+	[ -n "$mac" ] || continue
+
+	down_rate=$(guaranteed_rate "$down" "$DOWN_PARENT")
+	$TC class add dev "$QDEV" parent 1: classid "1:$id" htb \
+		rate "${down_rate}kbit" ceil "${DOWN_PARENT}kbit" prio "$p" \
+		|| fail "cannot add download class for $mac"
+	$TC filter add dev "$QDEV" protocol ip parent 1:0 prio 10 u32 \
+		match ip dst "${ip}/32" flowid "1:$id" \
+		|| fail "cannot add download filter for $mac"
+
+	up_rate=$(guaranteed_rate "$up" "$UP_PARENT")
+	$TC class add dev "$IFB" parent 1: classid "1:$id" htb \
+		rate "${up_rate}kbit" ceil "${UP_PARENT}kbit" prio "$p" \
+		|| fail "cannot add upload class for $mac"
+	$TC filter add dev "$IFB" protocol ip parent 1:0 prio 10 u32 \
+		match ip src "${ip}/32" flowid "1:$id" \
+		|| fail "cannot add upload filter for $mac"
+
+	nft add rule inet jiohome_qos prerouting ip daddr "$ip" ip dscp set "$dscp" \
+		|| fail "cannot add DSCP rule (download) for $mac"
+	nft add rule inet jiohome_qos prerouting ip saddr "$ip" ip dscp set "$dscp" \
+		|| fail "cannot add DSCP rule (upload) for $mac"
+
+	id=$((id + 1))
+done < "$tmp"
+
+exit 0

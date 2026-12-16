@@ -1,0 +1,60 @@
+{
+  "jiohome": {
+    "description": "Jio Home OS simple presets: QoS, speed test, offloading, DNS presets, WireGuard import and CPU hardware monitor",
+    "read": {
+      "ubus": {
+        "jiohome": [
+          "net_status",
+          "sqm_status",
+          "offload_status",
+          "dns_status",
+          "adguard_home_status",
+          "nextdns_accounts",
+          "nextdns_analytics",
+          "wg_list",
+          "wg_vps_status",
+          "hw_status",
+          "perf_defaults",
+          "qos_devices",
+          "qos_get",
+          "extra_pkgs_status",
+          "ota_status"
+        ]
+      }
+    },
+    "write": {
+      "ubus": {
+        "jiohome": [
+          "sqm_apply",
+          "speedtest",
+          "dns_apply",
+          "adguard_home_save",
+          "dns_disable",
+          "dns_pause_adguard",
+          "dns_resume_adguard",
+          "dns_nextdns",
+          "nextdns_save_account",
+          "nextdns_delete_account",
+          "nextdns_set_active",
+          "nextdns_apply",
+          "wg_import",
+          "wg_toggle",
+          "wg_vps_save",
+          "wg_vps_import",
+          "hw_set_irqbalance",
+          "hw_set_steering",
+          "hw_apply_advanced",
+          "perf_defaults",
+          "qos_apply",
+          "qos_set_device",
+          "qos_remove_device",
+          "extra_pkgs_toggle",
+          "ota_check",
+          "ota_apply",
+          "ota_config",
+          "ota_rollback"
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,286 @@
+#!/bin/sh
+# Jio Home OS: real outbound internet reachability check.
+# Writes /tmp/jiohome-net.state so the web UI reads a cached result.
+# No ICMP ping: many ISPs drop ping while TCP still works.
+
+STATE=/tmp/jiohome-net.state
+LOCK=/tmp/jiohome-net.lock
+FAIL_THRESHOLD=2
+
+release_lock() { rm -f "$LOCK"; }
+trap release_lock EXIT INT TERM
+
+# Run a command with a time limit. Many OpenWrt images have no timeout applet.
+run_to() {
+    secs="$1"; shift
+    if command -v timeout >/dev/null 2>&1; then
+        timeout "$secs" "$@"
+        return $?
+    fi
+    "$@" &
+    _pid=$!
+    ( sleep "$secs"; kill "$_pid" 2>/dev/null ) &
+    _wpid=$!
+    wait "$_pid" 2>/dev/null
+    _rc=$?
+    kill "$_wpid" 2>/dev/null
+    wait "$_wpid" 2>/dev/null
+    return $_rc
+}
+
+# Only one probe at a time.
+if [ -r "$LOCK" ]; then
+    pid=$(cat "$LOCK" 2>/dev/null)
+    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+        exit 0
+    fi
+fi
+echo $$ > "$LOCK"
+
+prev_fails=0
+if [ -r "$STATE" ]; then
+    prev_fails=$(sed -n 's/^fails=//p' "$STATE" | head -n1)
+fi
+case "$prev_fails" in
+    ''|*[!0-9]*) prev_fails=0 ;;
+esac
+
+probe=""
+latency_ms=0
+
+# 1. HTTPS request to a public IP. This proves the full path: routing, TCP
+#    and a valid certificate, so a captive portal does not pass.
+t=$(curl -m 3 -s -o /dev/null -w '%{time_total}' https://1.1.1.1/ 2>/dev/null)
+if [ $? -eq 0 ] && [ -n "$t" ]; then
+    probe="https 1.1.1.1"
+    latency_ms=$(awk "BEGIN{printf \"%d\", $t*1000}")
+fi
+
+# 2. Plain TCP connect to public resolvers on 443.
+if [ -z "$probe" ]; then
+    for hp in "1.1.1.1:443" "8.8.8.8:443"; do
+        ip=${hp%%:*}
+        port=${hp##*:}
+        if run_to 2 nc "$ip" "$port" </dev/null >/dev/null 2>&1; then
+            probe="tcp $ip:$port"
+            break
+        fi
+    done
+fi
+
+# 3. Last try: HTTP status from a public IP.
+if [ -z "$probe" ]; then
+    code=$(curl -m 3 -s -o /dev/null -w '%{http_code}' http://1.1.1.1/ 2>/dev/null)
+    case "$code" in
+        2*|3*|4*) probe="http 1.1.1.1 ($code)" ;;
+    esac
+fi
+
+# DNS health is reported separately from internet reachability. A working TCP or
+# HTTPS path stays "Connected" even when dnsmasq is on a fallback resolver.
+# The active provider is discovered from whatever this router really runs
+# (NextDNS/https-dns-proxy, AdGuard Home, a listed public resolver, the ISP/WAN
+# resolvers or a custom UCI/dnsmasq upstream). No provider is hardcoded.
+SERVERS_FILE=/tmp/dnsmasq.servers
+RESOLV_AUTO=/tmp/resolv.conf.d/resolv.conf.auto
+RESOLV_MAIN=/etc/resolv.conf
+
+GW_IP=$(ip -4 route show default 2>/dev/null | awk '{print $3; exit}')
+dns_provider=""
+dns_tier=none
+dns_server=""
+dns_ok=0
+dns_ms=0
+
+uci_get() { command -v uci >/dev/null 2>&1 && uci -q get "$1" 2>/dev/null; }
+
+provider_for_ip() {
+    case "$1" in
+        1.1.1.1|1.0.0.1) echo "Cloudflare" ;;
+        8.8.8.8|8.8.4.4) echo "Google" ;;
+        9.9.9.9|149.112.112.112) echo "Quad9" ;;
+        94.140.14.14|94.140.15.15) echo "AdGuard DNS" ;;
+        208.67.222.222|208.67.220.220) echo "OpenDNS" ;;
+        76.76.2.0|76.76.10.0) echo "Control D" ;;
+        *) echo "" ;;
+    esac
+}
+
+# Any RFC1918 / CGNAT / loopback upstream is a local resolver, not a public one.
+is_private_ip() {
+    case "$1" in
+        10.*|192.168.*|127.*|169.254.*) return 0 ;;
+        172.1[6-9].*|172.2[0-9].*|172.3[01].*) return 0 ;;
+        100.6[4-9].*|100.[7-9][0-9].*|100.1[01][0-9].*|100.12[0-7].*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+# AdGuard Home is active when its process/config or its LAN-filter state exists.
+adguard_home_active() {
+    pidof AdGuardHome >/dev/null 2>&1 && return 0
+    pidof adguardhome >/dev/null 2>&1 && return 0
+    [ -f /etc/config/adguardhome ] && return 0
+    [ -r /etc/adguard_lan_clients.json ] && grep -q '"enabled"[[:space:]]*:[[:space:]]*true' /etc/adguard_lan_clients.json 2>/dev/null && return 0
+    pgrep -f '[/]etc/init.d/wg-watchdog' >/dev/null 2>&1 && return 0
+    return 1
+}
+
+
+# First real upstream configured for dnsmasq (state file, drop-ins, UCI list).
+first_upstream() {
+    for f in "$SERVERS_FILE" /tmp/dnsmasq.d/*.conf; do
+        [ -r "$f" ] || continue
+        v=$(sed -n 's/^[[:space:]]*server=//p' "$f" 2>/dev/null | tr -d ' \t' | grep -v '^/' | head -n1)
+        [ -n "$v" ] && { echo "$v"; return; }
+    done
+    for v in $(uci_get "dhcp.@dnsmasq[0].server"); do
+        case "$v" in /*) continue ;; esac
+        echo "$v"; return
+    done
+    sf=$(uci_get "dhcp.@dnsmasq[0].serversfile")
+    [ -n "$sf" ] && [ -r "$sf" ] && sed -n 's/^[[:space:]]*//p' "$sf" 2>/dev/null | head -n1
+}
+
+# 1. Encrypted DNS proxy (DoH). Report only the hostname: NextDNS profile IDs
+#    live in the URL path and must never reach the state file or the browser.
+doh_url=$(uci_get "https-dns-proxy.@https-dns-proxy[0].resolver_url")
+[ -z "$doh_url" ] && doh_url=$(uci_get "https-dns-proxy.@https-dns-proxy[0].url")
+if [ -n "$doh_url" ] && pidof https-dns-proxy >/dev/null 2>&1; then
+    doh_host=$(printf '%s' "$doh_url" | sed -e 's#^[A-Za-z][A-Za-z0-9+.-]*://##' -e 's#[/?#].*$##' -e 's#:.*$##')
+    dns_server=$doh_host
+    case "$doh_host" in
+        dns.nextdns.io) dns_provider="NextDNS"; dns_tier=nextdns ;;
+        dns.adguard-dns.com|dns.adguard.com|*.adguard-dns.io) dns_provider="AdGuard DNS"; dns_tier=public ;;
+        cloudflare-dns.com|one.one.one.one|*.cloudflare-dns.com) dns_provider="Cloudflare"; dns_tier=public ;;
+        dns.google|dns.google.com) dns_provider="Google"; dns_tier=public ;;
+        dns.quad9.net) dns_provider="Quad9"; dns_tier=public ;;
+        doh.opendns.com) dns_provider="OpenDNS"; dns_tier=public ;;
+        dns.controld.com|freedns.controld.com) dns_provider="Control D"; dns_tier=public ;;
+        *) dns_provider="DoH (custom)"; dns_tier=custom ;;
+    esac
+fi
+
+# 2. NextDNS package, local AdGuard Home or a local DoT resolver.
+if [ -z "$dns_provider" ]; then
+    if [ -f /etc/config/nextdns ] || pidof nextdns >/dev/null 2>&1; then
+        dns_provider="NextDNS"; dns_tier=nextdns
+    elif adguard_home_active; then
+        dns_provider="AdGuard Home"; dns_tier=adguard
+    elif pidof stubby >/dev/null 2>&1; then
+        dns_provider="DoT (custom)"; dns_tier=custom
+    fi
+fi
+
+# 3. Plain upstream from dnsmasq or the AdGuard/WireGuard or LAN resolver.
+upstream=$(first_upstream)
+if [ -n "$upstream" ]; then
+    case "$upstream" in
+        *"#"*) up_ip=${upstream%%#*} ;;
+        *) up_ip=$upstream ;;
+    esac
+    up_ip=$(printf '%s' "$up_ip" | tr -d ' \t')
+    up_label=$(provider_for_ip "$up_ip")
+    if [ -z "$dns_provider" ] && [ -n "$up_ip" ]; then
+        case "$up_ip" in
+            127.*) : ;;
+            *)
+                if [ -n "$up_label" ]; then
+                    dns_provider=$up_label; dns_tier=public
+                elif [ -n "$GW_IP" ] && [ "$up_ip" = "$GW_IP" ]; then
+                    dns_provider="Gateway DNS"; dns_tier=gateway
+                elif is_private_ip "$up_ip"; then
+                    if adguard_home_active; then
+                        dns_provider="AdGuard Home"; dns_tier=adguard
+                    else
+                        dns_provider="Local DNS"; dns_tier=custom
+                    fi
+                elif [ -r "$RESOLV_AUTO" ] && awk -v ip="$up_ip" '$1=="nameserver" && $2==ip {f=1} END{exit !f}' "$RESOLV_AUTO" 2>/dev/null; then
+                    dns_provider="ISP DNS"; dns_tier=wan
+                else
+                    dns_provider="Custom DNS"; dns_tier=custom
+                fi
+                dns_server=$up_ip
+                ;;
+        esac
+    fi
+fi
+
+# 4. Fallback to the WAN/DHCP upstream resolvers, then /etc/resolv.conf.
+if [ -z "$dns_provider" ]; then
+    for f in "$RESOLV_AUTO" "$RESOLV_MAIN"; do
+        [ -r "$f" ] || continue
+        ip=$(awk '$1=="nameserver" && $2!="127.0.0.1" {print $2; exit}' "$f" 2>/dev/null)
+        [ -n "$ip" ] || continue
+        label=$(provider_for_ip "$ip")
+        if [ -n "$label" ]; then
+            dns_provider=$label; dns_tier=public
+        elif [ "$f" = "$RESOLV_AUTO" ]; then
+            dns_provider="ISP DNS"; dns_tier=wan
+        else
+            dns_provider="Custom DNS"; dns_tier=custom
+        fi
+        dns_server=$ip
+        break
+    done
+fi
+
+# A real lookup through the resolver clients actually use, not just "a server
+# is configured". dnsmasq on loopback is the router resolver; otherwise query
+# the configured server directly.
+probe_target=""
+if pidof dnsmasq >/dev/null 2>&1; then
+    probe_target=127.0.0.1
+elif [ -n "$dns_server" ]; then
+    case "$dns_server" in 127.*) : ;; *) probe_target=$dns_server ;; esac
+fi
+if [ -n "$probe_target" ]; then
+    t0=$(cut -d' ' -f1 /proc/uptime 2>/dev/null)
+    if command -v nslookup >/dev/null 2>&1; then
+        run_to 3 nslookup google.com "$probe_target" >/dev/null 2>&1 && dns_ok=1
+    else
+        run_to 3 ping -c 1 google.com >/dev/null 2>&1 && dns_ok=1
+    fi
+    if [ "$dns_ok" = 1 ]; then
+        t1=$(cut -d' ' -f1 /proc/uptime 2>/dev/null)
+        [ -n "$t0" ] && [ -n "$t1" ] && dns_ms=$(awk "BEGIN{printf \"%d\", ($t1-$t0)*1000}")
+    fi
+fi
+[ -z "$dns_provider" ] && [ "$dns_ok" = 1 ] && { dns_provider="Router DNS"; dns_tier=custom; }
+
+# Only a real failure is an issue. A non-AdGuard provider is not degraded.
+dns_degraded=0
+[ "$dns_ok" = 1 ] || dns_degraded=1
+
+if [ -n "$probe" ]; then
+    ok=1
+    fails=0
+    reachable=1
+else
+    ok=0
+    fails=$((prev_fails + 1))
+    if [ "$fails" -ge "$FAIL_THRESHOLD" ]; then
+        reachable=0
+    else
+        # One failed probe only: keep the last good state for a few seconds.
+        reachable=1
+    fi
+fi
+
+tmp="$STATE.new.$$"
+{
+    echo "ok=$ok"
+    echo "reachable=$reachable"
+    echo "fails=$fails"
+    # Fields below are written by the DNS block above the state write.
+    echo "probe=$probe"
+    echo "latency_ms=$latency_ms"
+    echo "dns_ok=$dns_ok"
+    echo "dns_tier=$dns_tier"
+    echo "dns_provider=$dns_provider"
+    echo "dns_server=$dns_server"
+    echo "dns_ms=$dns_ms"
+    echo "dns_degraded=$dns_degraded"
+    echo "checked_at=$(date +%s)"
+} > "$tmp" && mv -f "$tmp" "$STATE" 2>/dev/null
+rm -f "$tmp"

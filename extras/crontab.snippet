@@ -1,0 +1,5 @@
+15 */6 * * * /usr/sbin/wifi-channel-optimizer auto > /dev/null 2>&1
+*/15 * * * * /etc/init.d/restore_luci_mods start >/dev/null 2>&1
+0 3 * * * /etc/init.d/restore_luci_mods backup >/dev/null 2>&1
+0 */6 * * * /etc/init.d/zram compact >/dev/null 2>&1
+0 */6 * * * /usr/local/sbin/jiohome-daily-update.sh >/dev/null 2>&1

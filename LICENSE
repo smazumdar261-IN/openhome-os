@@ -1,0 +1,39 @@
+JioHOME OS Attribution & Enhancement License (Attribution-Preserving License)
+Copyright (c) 2026 smazumdar261-IN
+Author:  https://github.com/smazumdar261-IN
+Project: https://github.com/smazumdar261-IN/jiohome-os
+
+1. Permissions (Use, Modify, and Enhance)
+   You are free to use, copy, modify, enhance, and build upon JioHOME OS
+   for personal, community, or open-source OpenWrt projects, and to publish
+   or share your enhancements, subject to the mandatory attribution
+   conditions below.
+
+2. Mandatory Visible Tribute & Attribution
+   Every copy, fork, modified release, or enhanced version MUST provide clear,
+   visible tribute to the original author on BOTH:
+   (a) The project page / repository README (for example, GitHub README or
+       download page), AND
+   (b) A visible screen or footer within the router web interface itself.
+
+   The required attribution notice must include:
+     "Based on JioHOME OS by smazumdar261-IN (https://github.com/smazumdar261-IN/jiohome-os)"
+
+   You MUST NOT remove, obscure, or replace this LICENSE file, existing
+   copyright headers, or attribution links. If you rename a fork or build
+   an enhanced derivative, you must clearly state that it is modified and
+   not an official release by smazumdar261-IN.
+
+3. Upstream OpenWrt & Third-Party Components
+   Files adapted from OpenWrt / LuCI (such as restore_luci_mods and LuCI
+   view/rpcd shims under luci-backups/ or OpenWrt package hooks) remain
+   governed by their respective upstream OpenWrt licenses (Apache-2.0 /
+   GPL-2.0). Nothing in this license restricts rights granted by those
+   upstream licenses for upstream files.
+
+4. Disclaimer of Warranty
+   THIS SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+   OR IMPLIED, INCLUDING BUT NOT LIMITED TO WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE, AND NON-INFRINGEMENT. IN NO EVENT SHALL
+   THE AUTHOR OR COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER
+   LIABILITY ARISING FROM USE OR DISTRIBUTION OF THIS SOFTWARE.

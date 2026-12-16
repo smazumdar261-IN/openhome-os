@@ -1,0 +1,214 @@
+#!/bin/sh /etc/rc.common
+
+START=99
+USE_PROCD=0
+EXTRA_COMMANDS="backup check"
+
+BACKUP_DIR="/etc/luci-backups"
+
+restore_file() {
+    src="$1"
+    dst="$2"
+    chmod_val="$3"
+
+    if [ -f "$src" ]; then
+        if [ ! -f "$dst" ] || ! cmp -s "$src" "$dst" 2>/dev/null; then
+            mkdir -p "$(dirname "$dst")"
+            cp -f "$src" "$dst"
+            [ -n "$chmod_val" ] && chmod "$chmod_val" "$dst"
+            echo "Restored: $dst"
+            RESTORED=1
+        fi
+    fi
+}
+
+tree_differs() {
+    src="$1"
+    dst="$2"
+
+    [ -d "$dst" ] || return 0
+    for f in $(cd "$src" && find . -type f); do
+        cmp -s "$src/$f" "$dst/$f" || return 0
+    done
+    return 1
+}
+
+has_placeholder() {
+    grep -q '<YOUR_' "$1" 2>/dev/null
+}
+
+# The AdGuard LAN nft snippet needs real IPs. A placeholder in
+# /etc/nftables.d stops fw4 from loading, so skip it until configured.
+restore_nft_guarded() {
+    src="$1"
+    dst="$2"
+    if [ -f "$src" ] && has_placeholder "$src"; then
+        if [ -f "$dst" ] && has_placeholder "$dst"; then
+            rm -f "$dst"
+            echo "Removed placeholder: $dst"
+            RESTORED=1
+        fi
+        echo "Skipped placeholder: $dst (AdGuard LAN is not configured yet)"
+        return 0
+    fi
+    restore_file "$src" "$dst" 644
+}
+
+restore_tree() {
+    src="$1"
+    dst="$2"
+
+    [ -d "$src" ] || return 0
+    if tree_differs "$src" "$dst"; then
+        mkdir -p "$dst"
+        tar -cf - -C "$src" . 2>/dev/null | tar -xf - -C "$dst" 2>/dev/null
+        echo "Restored: $dst"
+        RESTORED=1
+    fi
+}
+
+do_restore() {
+    RESTORED=0
+
+    # Status views
+    restore_file "$BACKUP_DIR/view/status/firewall.js" "/www/luci-static/resources/view/status/firewall.js" 644
+    restore_file "$BACKUP_DIR/view/status/nftables.js" "/www/luci-static/resources/view/status/nftables.js" 644
+    restore_file "$BACKUP_DIR/view/status/index.js" "/www/luci-static/resources/view/status/index.js" 644
+    restore_file "$BACKUP_DIR/view/status/include/20_memory.js" "/www/luci-static/resources/view/status/include/20_memory.js" 644
+    restore_file "$BACKUP_DIR/view/status/include/25_storage.js" "/www/luci-static/resources/view/status/include/25_storage.js" 644
+    restore_file "$BACKUP_DIR/view/usteer/usteer.js" "/www/luci-static/resources/view/usteer/usteer.js" 644
+
+    # Client Monitor & Services / Network views
+    restore_file "$BACKUP_DIR/clientmonitor.js" "/www/luci-static/resources/view/clientmonitor.js" 644
+    restore_file "$BACKUP_DIR/view/services/adguard-lan.js" "/www/luci-static/resources/view/services/adguard-lan.js" 644
+    restore_file "$BACKUP_DIR/view/network/easy-setup.js" "/www/luci-static/resources/view/network/easy-setup.js" 644
+
+    # Menus
+    restore_file "$BACKUP_DIR/menu/luci-mod-status.json" "/usr/share/luci/menu.d/luci-mod-status.json" 644
+    restore_file "$BACKUP_DIR/menu/luci-app-clientmonitor.json" "/usr/share/luci/menu.d/luci-app-clientmonitor.json" 644
+    restore_file "$BACKUP_DIR/menu/luci-app-adguard-lan.json" "/usr/share/luci/menu.d/luci-app-adguard-lan.json" 644
+    restore_file "$BACKUP_DIR/menu/luci-app-easy-network.json" "/usr/share/luci/menu.d/luci-app-easy-network.json" 644
+
+    # RPCD backends & ACLs
+    # Client Monitor rpcd shim: the ubus object is "luci.clientmonitor", so the
+    # executable is /usr/libexec/rpcd/luci.clientmonitor and is stored under rpcd/.
+    restore_file "$BACKUP_DIR/rpcd/luci.clientmonitor" "/usr/libexec/rpcd/luci.clientmonitor" 755
+    # Backward compatibility: older backups kept the shim at the backup root.
+    restore_file "$BACKUP_DIR/luci.clientmonitor" "/usr/libexec/rpcd/luci.clientmonitor" 755
+    restore_file "$BACKUP_DIR/clientmonitor-backend.lua" "/usr/libexec/clientmonitor-backend.lua" 755
+    restore_file "$BACKUP_DIR/20-clientmonitor-block.nft" "/etc/nftables.d/20-clientmonitor-block.nft" 644
+    restore_file "$BACKUP_DIR/20-clientmonitor-vendor" "/etc/hotplug.d/dhcp/20-clientmonitor-vendor" 755
+    restore_file "$BACKUP_DIR/10-clientmonitor-quarantine" "/etc/hotplug.d/dhcp/10-clientmonitor-quarantine" 755
+    restore_file "$BACKUP_DIR/acl/clientmonitor.json" "/usr/share/rpcd/acl.d/clientmonitor.json" 644
+    restore_file "$BACKUP_DIR/rpcd/luci.adguard_lan" "/usr/libexec/rpcd/luci.adguard_lan" 755
+    restore_file "$BACKUP_DIR/adguard-lan-backend.lua" "/usr/libexec/adguard-lan-backend.lua" 755
+    restore_file "$BACKUP_DIR/acl/luci-app-adguard-lan.json" "/usr/share/rpcd/acl.d/luci-app-adguard-lan.json" 644
+    restore_nft_guarded "$BACKUP_DIR/25-adguard-lan.nft" "/etc/nftables.d/25-adguard-lan.nft"
+    restore_nft_guarded "$BACKUP_DIR/30-vpn-masq.nft" "/etc/nftables.d/30-vpn-masq.nft"
+    restore_file "$BACKUP_DIR/rpcd/luci.easy_network" "/usr/libexec/rpcd/luci.easy_network" 755
+    restore_file "$BACKUP_DIR/easy-network-backend.lua" "/usr/libexec/easy-network-backend.lua" 755
+    restore_file "$BACKUP_DIR/acl/luci-app-easy-network.json" "/usr/share/rpcd/acl.d/luci-app-easy-network.json" 644
+    restore_file "$BACKUP_DIR/rpcd/adguard-overview" "/usr/libexec/rpcd/adguard-overview" 755
+    restore_file "$BACKUP_DIR/acl/adguard-overview.json" "/usr/share/rpcd/acl.d/adguard-overview.json" 644
+    restore_file "$BACKUP_DIR/adguard-overview.cred" "/etc/adguard-overview.cred" 600
+    restore_file "$BACKUP_DIR/rpcd/openwrt.services" "/usr/libexec/rpcd/openwrt.services" 755
+    restore_file "$BACKUP_DIR/openwrt-services-backend.lua" "/usr/libexec/openwrt-services-backend.lua" 755
+    restore_file "$BACKUP_DIR/acl/openwrt-services.json" "/usr/share/rpcd/acl.d/openwrt-services.json" 644
+
+    # Jio Home OS web UI and jiohome backend
+    restore_tree "$BACKUP_DIR/claudejioidu" "/www/claudejioidu"
+    restore_file "$BACKUP_DIR/root-index.html" "/www/index.html" 644
+    if [ -d /www/claudejioidu ] && [ ! -L /www/jiohomeos ] && [ ! -e /www/jiohomeos ]; then
+        ln -s claudejioidu /www/jiohomeos 2>/dev/null || true
+        RESTORED=1
+    fi
+    restore_file "$BACKUP_DIR/jiohome-backend.lua" "/usr/libexec/jiohome-backend.lua" 755
+    restore_file "$BACKUP_DIR/rpcd/jiohome" "/usr/libexec/rpcd/jiohome" 755
+    restore_file "$BACKUP_DIR/acl/jiohome.json" "/usr/share/rpcd/acl.d/jiohome.json" 644
+
+    # DNS failover, watchdog and health checks
+    restore_file "$BACKUP_DIR/wg-watchdog.sh" "/usr/sbin/wg-watchdog.sh" 755
+    restore_file "$BACKUP_DIR/99-wg-dns-failover" "/etc/hotplug.d/iface/99-wg-dns-failover" 755
+    restore_file "$BACKUP_DIR/wg-watchdog" "/etc/init.d/wg-watchdog" 755
+    restore_file "$BACKUP_DIR/jiohome-qos-apply" "/usr/sbin/jiohome-qos-apply" 755
+    restore_file "$BACKUP_DIR/jiohome-qos" "/etc/init.d/jiohome-qos" 755
+    restore_file "$BACKUP_DIR/40-jiohome-qos" "/etc/hotplug.d/iface/40-jiohome-qos" 755
+    restore_file "$BACKUP_DIR/jiohome-check" "/usr/sbin/jiohome-check" 755
+    restore_file "$BACKUP_DIR/jiohome-version-check" "/usr/sbin/jiohome-version-check" 755
+    restore_file "$BACKUP_DIR/jiohome-netcheck" "/usr/sbin/jiohome-netcheck" 755
+    restore_file "$BACKUP_DIR/jiohome-sysopt" "/etc/init.d/jiohome-sysopt" 755
+    restore_file "$BACKUP_DIR/jiohome-sysoptd" "/usr/sbin/jiohome-sysoptd" 755
+
+    if [ "$RESTORED" -eq 1 ]; then
+        rm -f /tmp/luci-indexcache* /tmp/luci-modulecache/* /var/luci-* 2>/dev/null || true
+        /etc/init.d/rpcd restart 2>/dev/null || true
+        /etc/init.d/uhttpd restart 2>/dev/null || true
+        logger -t restore_luci_mods "Preserved custom LuCI page designs and configurations."
+    fi
+}
+
+start() {
+    do_restore
+}
+
+boot() {
+    do_restore
+}
+
+start_service() {
+    do_restore
+}
+
+check() {
+    do_restore
+}
+
+backup() {
+    mkdir -p "$BACKUP_DIR/view/status/include" "$BACKUP_DIR/view/usteer" "$BACKUP_DIR/view/services" "$BACKUP_DIR/view/network" "$BACKUP_DIR/menu" "$BACKUP_DIR/acl" "$BACKUP_DIR/rpcd" "$BACKUP_DIR/config"
+    [ -f /www/luci-static/resources/view/status/firewall.js ] && cp -f /www/luci-static/resources/view/status/firewall.js "$BACKUP_DIR/view/status/firewall.js"
+    [ -f /www/luci-static/resources/view/status/nftables.js ] && cp -f /www/luci-static/resources/view/status/nftables.js "$BACKUP_DIR/view/status/nftables.js"
+    [ -f /www/luci-static/resources/view/status/index.js ] && cp -f /www/luci-static/resources/view/status/index.js "$BACKUP_DIR/view/status/index.js"
+    [ -f /www/luci-static/resources/view/status/include/20_memory.js ] && cp -f /www/luci-static/resources/view/status/include/20_memory.js "$BACKUP_DIR/view/status/include/20_memory.js"
+    [ -f /www/luci-static/resources/view/status/include/25_storage.js ] && cp -f /www/luci-static/resources/view/status/include/25_storage.js "$BACKUP_DIR/view/status/include/25_storage.js"
+    [ -f /www/luci-static/resources/view/usteer/usteer.js ] && cp -f /www/luci-static/resources/view/usteer/usteer.js "$BACKUP_DIR/view/usteer/usteer.js"
+    [ -f /www/luci-static/resources/view/clientmonitor.js ] && cp -f /www/luci-static/resources/view/clientmonitor.js "$BACKUP_DIR/clientmonitor.js"
+    [ -f /www/luci-static/resources/view/services/adguard-lan.js ] && cp -f /www/luci-static/resources/view/services/adguard-lan.js "$BACKUP_DIR/view/services/adguard-lan.js"
+    [ -f /www/luci-static/resources/view/network/easy-setup.js ] && cp -f /www/luci-static/resources/view/network/easy-setup.js "$BACKUP_DIR/view/network/easy-setup.js"
+    [ -f /usr/share/luci/menu.d/luci-mod-status.json ] && cp -f /usr/share/luci/menu.d/luci-mod-status.json "$BACKUP_DIR/menu/luci-mod-status.json"
+    [ -f /usr/share/luci/menu.d/luci-app-clientmonitor.json ] && cp -f /usr/share/luci/menu.d/luci-app-clientmonitor.json "$BACKUP_DIR/menu/luci-app-clientmonitor.json"
+    [ -f /usr/share/luci/menu.d/luci-app-adguard-lan.json ] && cp -f /usr/share/luci/menu.d/luci-app-adguard-lan.json "$BACKUP_DIR/menu/luci-app-adguard-lan.json"
+    [ -f /usr/share/luci/menu.d/luci-app-easy-network.json ] && cp -f /usr/share/luci/menu.d/luci-app-easy-network.json "$BACKUP_DIR/menu/luci-app-easy-network.json"
+    [ -f /usr/libexec/rpcd/luci.clientmonitor ] && cp -f /usr/libexec/rpcd/luci.clientmonitor "$BACKUP_DIR/rpcd/luci.clientmonitor"
+    [ -f /usr/libexec/clientmonitor-backend.lua ] && cp -f /usr/libexec/clientmonitor-backend.lua "$BACKUP_DIR/clientmonitor-backend.lua"
+    [ -f /etc/nftables.d/20-clientmonitor-block.nft ] && cp -f /etc/nftables.d/20-clientmonitor-block.nft "$BACKUP_DIR/20-clientmonitor-block.nft"
+    [ -f /etc/hotplug.d/dhcp/20-clientmonitor-vendor ] && cp -f /etc/hotplug.d/dhcp/20-clientmonitor-vendor "$BACKUP_DIR/20-clientmonitor-vendor"
+    [ -f /etc/hotplug.d/dhcp/10-clientmonitor-quarantine ] && cp -f /etc/hotplug.d/dhcp/10-clientmonitor-quarantine "$BACKUP_DIR/10-clientmonitor-quarantine"
+    [ -f /usr/share/rpcd/acl.d/clientmonitor.json ] && cp -f /usr/share/rpcd/acl.d/clientmonitor.json "$BACKUP_DIR/acl/clientmonitor.json"
+    [ -f /usr/libexec/rpcd/luci.adguard_lan ] && cp -f /usr/libexec/rpcd/luci.adguard_lan "$BACKUP_DIR/rpcd/luci.adguard_lan"
+    [ -f /usr/libexec/adguard-lan-backend.lua ] && cp -f /usr/libexec/adguard-lan-backend.lua "$BACKUP_DIR/adguard-lan-backend.lua"
+    [ -f /usr/share/rpcd/acl.d/luci-app-adguard-lan.json ] && cp -f /usr/share/rpcd/acl.d/luci-app-adguard-lan.json "$BACKUP_DIR/acl/luci-app-adguard-lan.json"
+    [ -f /etc/nftables.d/25-adguard-lan.nft ] && cp -f /etc/nftables.d/25-adguard-lan.nft "$BACKUP_DIR/25-adguard-lan.nft"
+    [ -f /usr/libexec/rpcd/luci.easy_network ] && cp -f /usr/libexec/rpcd/luci.easy_network "$BACKUP_DIR/rpcd/luci.easy_network"
+    [ -f /usr/libexec/easy-network-backend.lua ] && cp -f /usr/libexec/easy-network-backend.lua "$BACKUP_DIR/easy-network-backend.lua"
+    [ -f /usr/share/rpcd/acl.d/luci-app-easy-network.json ] && cp -f /usr/share/rpcd/acl.d/luci-app-easy-network.json "$BACKUP_DIR/acl/luci-app-easy-network.json"
+    [ -f /usr/libexec/rpcd/adguard-overview ] && cp -f /usr/libexec/rpcd/adguard-overview "$BACKUP_DIR/rpcd/adguard-overview"
+    [ -f /usr/share/rpcd/acl.d/adguard-overview.json ] && cp -f /usr/share/rpcd/acl.d/adguard-overview.json "$BACKUP_DIR/acl/adguard-overview.json"
+    [ -f /etc/adguard-overview.cred ] && cp -f /etc/adguard-overview.cred "$BACKUP_DIR/adguard-overview.cred"
+    [ -f /usr/libexec/rpcd/openwrt.services ] && cp -f /usr/libexec/rpcd/openwrt.services "$BACKUP_DIR/rpcd/openwrt.services"
+    [ -f /usr/libexec/openwrt-services-backend.lua ] && cp -f /usr/libexec/openwrt-services-backend.lua "$BACKUP_DIR/openwrt-services-backend.lua"
+    [ -f /usr/share/rpcd/acl.d/openwrt-services.json ] && cp -f /usr/share/rpcd/acl.d/openwrt-services.json "$BACKUP_DIR/acl/openwrt-services.json"
+    # Jio Home OS web UI and jiohome backend
+    rm -rf "$BACKUP_DIR/claudejioidu"
+    mkdir -p "$BACKUP_DIR/claudejioidu"
+    [ -d /www/claudejioidu ] && tar -cf - -C /www/claudejioidu . 2>/dev/null | tar -xf - -C "$BACKUP_DIR/claudejioidu" 2>/dev/null
+    [ -f /www/index.html ] && cp -f /www/index.html "$BACKUP_DIR/root-index.html"
+    [ -f /usr/libexec/jiohome-backend.lua ] && cp -f /usr/libexec/jiohome-backend.lua "$BACKUP_DIR/jiohome-backend.lua"
+    [ -f /usr/libexec/rpcd/jiohome ] && cp -f /usr/libexec/rpcd/jiohome "$BACKUP_DIR/rpcd/jiohome"
+    [ -f /usr/share/rpcd/acl.d/jiohome.json ] && cp -f /usr/share/rpcd/acl.d/jiohome.json "$BACKUP_DIR/acl/jiohome.json"
+    # DNS failover, watchdog and health checks
+    for f in /usr/sbin/wg-watchdog.sh /etc/hotplug.d/iface/99-wg-dns-failover /etc/init.d/wg-watchdog /usr/sbin/jiohome-check /usr/sbin/jiohome-version-check /usr/sbin/jiohome-netcheck /usr/sbin/jiohome-qos-apply /etc/init.d/jiohome-qos /etc/hotplug.d/iface/40-jiohome-qos /etc/init.d/jiohome-sysopt /usr/sbin/jiohome-sysoptd; do
+        [ -f "$f" ] && cp -f "$f" "$BACKUP_DIR/$(basename "$f")"
+    done
+    cp -f /etc/config/* "$BACKUP_DIR/config/"
+    echo "Backup complete."
+}

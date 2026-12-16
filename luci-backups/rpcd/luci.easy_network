@@ -1,0 +1,16 @@
+#!/bin/sh
+case "$1" in
+    list)
+        echo '{ "getConfig": {}, "applyConfig": { "config": {} } }'
+        ;;
+    call)
+        case "$2" in
+            getConfig)
+                exec /usr/bin/lua /usr/libexec/easy-network-backend.lua get
+                ;;
+            applyConfig)
+                exec /usr/bin/lua /usr/libexec/easy-network-backend.lua apply
+                ;;
+        esac
+        ;;
+esac

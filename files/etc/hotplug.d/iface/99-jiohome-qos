@@ -1,0 +1,13 @@
+#!/bin/sh
+# Re-apply per-device QoS when a WAN interface comes up (the qdiscs and
+# DSCP rules are recreated after network/firewall rebuilds).
+# LAN ifup is already covered on the live router by 40-jiohome-qos;
+# this hook deliberately handles WAN only to avoid double application.
+[ "$ACTION" = "ifup" ] || exit 0
+case "$INTERFACE" in
+	wan|wan6) ;;
+	*) exit 0 ;;
+esac
+logger -t jiohome-qos "re-applying per-device QoS on WAN ifup ($INTERFACE)"
+/usr/sbin/jiohome-qos-apply || logger -t jiohome-qos "per-device QoS re-apply failed on WAN ifup"
+exit 0

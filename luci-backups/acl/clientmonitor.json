@@ -1,0 +1,1 @@
+{"luci-app-clientmonitor":{"description":"Grant access to Client Monitor procedures","read":{"ubus":{"luci.clientmonitor":["getClients","getLive"]}},"write":{"ubus":{"luci.clientmonitor":["toggleBlock","setName","setIcon","resetData","setSetting","approveClient","applyRules"]}}}}

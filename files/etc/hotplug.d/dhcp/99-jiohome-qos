@@ -1,0 +1,20 @@
+#!/bin/sh
+# dnsmasq DHCP lease hook (picked up by /etc/init.d/dnsmasq, which scans
+# /etc/hotplug.d/dhcp/* when generating its dhcp-script wrapper).
+# Environment: ACTION (add/tadd/old/del), MACADDR, IPADDR, HOSTNAME.
+# Re-applies per-device QoS when a configured MAC gets/changes/loses its
+# lease, so IP-keyed filters always match the current address.
+case "$ACTION" in
+	add|tadd|old|del) ;;
+	*) exit 0 ;;
+esac
+[ -n "$MACADDR" ] || exit 0
+
+mac_lc=$(printf '%s' "$MACADDR" | tr '[:upper:]' '[:lower:]')
+if ! grep -i "option mac" /etc/config/jiohome_qos 2>/dev/null | grep -qi "$mac_lc"; then
+	exit 0
+fi
+
+logger -t jiohome-qos "re-applying per-device QoS on DHCP $ACTION for $MACADDR ($IPADDR)"
+/usr/sbin/jiohome-qos-apply || logger -t jiohome-qos "per-device QoS re-apply failed on DHCP $ACTION"
+exit 0

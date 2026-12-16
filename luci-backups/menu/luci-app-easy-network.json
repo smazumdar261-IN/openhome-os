@@ -1,0 +1,13 @@
+{
+	"admin/network/easy-setup": {
+		"title": "Easy WAN & LAN Setup",
+		"order": 5,
+		"action": {
+			"type": "view",
+			"path": "network/easy-setup"
+		},
+		"depends": {
+			"acl": [ "luci-app-easy-network" ]
+		}
+	}
+}

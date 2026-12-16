@@ -1,0 +1,5 @@
+config qos 'device'
+	option mac '<YOUR_MAC>'
+	option down '0'
+	option up '0'
+	option prio 'high'

@@ -1,0 +1,10 @@
+{
+  "active": 1,
+  "accounts": [
+    { "label": "<YOUR_NEXTDNS_LABEL>", "profile": "<YOUR_NEXTDNS_PROFILE>", "api_key": "<YOUR_NEXTDNS_API_KEY>" },
+    { "label": "", "profile": "", "api_key": "" },
+    { "label": "", "profile": "", "api_key": "" },
+    { "label": "", "profile": "", "api_key": "" },
+    { "label": "", "profile": "", "api_key": "" }
+  ]
+}

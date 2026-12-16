@@ -1,0 +1,17 @@
+# Copy this file to deploy.conf and fill in your values before running the installer.
+# The installer replaces the <YOUR_...> placeholders in every deployed file.
+# Values you leave empty stay as their placeholders in the installed files.
+
+# WireGuard / AdGuard tunnel IP (the DNS server reachable over the wg iface).
+JIO_WG_IP=""
+
+# Optional WireGuard client subnet CIDR (defaults to <JIO_WG_IP /24> when JIO_WG_IP is set).
+JIO_WG_SUBNET=""
+
+# ISP / ONT gateway IP used by the DNS failover watchdog.
+JIO_ONT_IP=""
+
+# Optional example values that appear as form placeholders in the UI.
+JIO_ISP_IP=""
+JIO_DEVICE_IP=""
+JIO_MAC=""

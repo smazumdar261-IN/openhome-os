@@ -1,0 +1,28 @@
+#!/bin/sh
+# Read-only build check. Prints one JSON line. Never updates anything.
+#   local          = commit recorded at install time (/etc/jiohome_version)
+#   remote         = current commit on the upstream branch
+#   update_available = true when they differ
+
+REPO_SLUG="smazumdar261-IN/jiohome-os"
+REPO_BRANCH="main"
+VER_FILE="/etc/jiohome_version"
+
+LOCAL_SHA=""
+[ -r "$VER_FILE" ] && LOCAL_SHA=$(tr -d ' \t\r\n' < "$VER_FILE")
+
+REMOTE_SHA=""
+if command -v curl >/dev/null 2>&1; then
+    REMOTE_SHA=$(curl -fsSL -m 8 "https://github.com/${REPO_SLUG}.git/info/refs?service=git-upload-pack" 2>/dev/null \
+        | tr '\000' '\n' \
+        | sed -n "s/.*\([0-9a-f]\{40\}\) refs\/heads\/${REPO_BRANCH}.*/\1/p" \
+        | head -n 1)
+fi
+
+UP=false
+if [ -n "$REMOTE_SHA" ] && [ "$REMOTE_SHA" != "$LOCAL_SHA" ]; then
+    UP=true
+fi
+
+printf '{"local":"%s","remote":"%s","update_available":%s,"repo":"%s","branch":"%s"}\n' \
+    "$LOCAL_SHA" "$REMOTE_SHA" "$UP" "$REPO_SLUG" "$REPO_BRANCH"

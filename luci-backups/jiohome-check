@@ -1,0 +1,123 @@
+#!/bin/sh
+# Jio Home / Claude JioHome health check.
+#   jiohome-check        report only (no change)
+#   jiohome-check fix    install missing packages, fix file modes, start uhttpd
+#
+# It does NOT touch /www/index.html, uhttpd index_page, sysupgrade.conf or
+# any update cron job.
+
+DO_FIX=0
+[ "$1" = "fix" ] && DO_FIX=1
+
+WEB_ROOT="/www/claudejioidu"
+PROTECTED_FILES="
+/usr/sbin/wg-watchdog.sh
+/usr/sbin/jiohome-check
+/usr/sbin/jiohome-version-check
+/etc/hotplug.d/iface/99-wg-dns-failover
+/etc/init.d/wg-watchdog
+/etc/init.d/restore_luci_mods
+"
+
+if command -v apk >/dev/null 2>&1; then
+    PKG_MGR="apk"
+elif command -v opkg >/dev/null 2>&1; then
+    PKG_MGR="opkg"
+else
+    PKG_MGR=""
+fi
+
+say() { printf '%s\n' "$*"; }
+
+pkg_installed() {
+    case "$PKG_MGR" in
+        apk)  apk info -e "$1" >/dev/null 2>&1 ;;
+        opkg) opkg status "$1" 2>/dev/null | grep -q "Status:.*installed" ;;
+        *)    return 1 ;;
+    esac
+}
+
+pkg_install_any() {
+    for spec in "$@"; do
+        OLD_IFS="$IFS"; IFS='|'; set -- $spec; IFS="$OLD_IFS"
+        HAVE=0
+        for alt in "$@"; do
+            if pkg_installed "$alt"; then HAVE=1; break; fi
+        done
+        [ "$HAVE" -eq 1 ] && continue
+        say "  missing: $spec"
+        [ "$DO_FIX" -eq 1 ] || continue
+        for alt in "$@"; do
+            [ -n "$alt" ] || continue
+            if { [ "$PKG_MGR" = "apk" ] && apk add "$alt" >/dev/null 2>&1; } || \
+               { [ "$PKG_MGR" = "opkg" ] && opkg install "$alt" >/dev/null 2>&1; }; then
+                say "  installed: $alt"
+                break
+            fi
+        done
+    done
+}
+
+say "Package manager: ${PKG_MGR:-none}"
+if [ -n "$PKG_MGR" ]; then
+    if [ "$DO_FIX" -eq 1 ]; then
+        { [ "$PKG_MGR" = "apk" ] && apk update; } >/dev/null 2>&1
+        { [ "$PKG_MGR" = "opkg" ] && opkg update; } >/dev/null 2>&1
+    fi
+    pkg_install_any \
+        "uhttpd" "uhttpd-mod-ubus" "rpcd" "rpcd-mod-file" "rpcd-mod-luci" \
+        "rpcd-mod-ucode" "rpcd-mod-iwinfo" "rpcd-mod-rpcsys" \
+        "ucode" "ucode-mod-fs" "lua" "libuci-lua" "libubus-lua" \
+        "luci-lib-jsonc" "jsonfilter" "luci-base" \
+        "curl|uclient-fetch" "ca-bundle|ca-certificates" \
+        "wireguard-tools" "kmod-wireguard" "sqm-scripts" "kmod-sched-cake" \
+        "nlbwmon" "luci-app-nlbwmon" "usteer" "irqbalance" "etherwake" \
+        "https-dns-proxy" "adblock-fast" "luci-app-adblock-fast" "conntrack" \
+        "ddns-scripts" "watchcat" "mwan3"
+    say "Package check done."
+fi
+
+say "File modes:"
+for f in $PROTECTED_FILES; do
+    [ -e "$f" ] || continue
+    MODE=$(ls -l "$f" 2>/dev/null | awk '{print $1}')
+    BAD=0
+    case "$f" in
+        *.sh|*/init.d/*|*/jiohome-check|*/jiohome-version-check) [ -x "$f" ] || BAD=1 ;;
+        *) [ -r "$f" ] || BAD=1 ;;
+    esac
+    if [ "$BAD" -eq 1 ]; then
+        say "  bad:   $f ($MODE)"
+        if [ "$DO_FIX" -eq 1 ]; then
+            case "$f" in
+                *.sh|*/init.d/*|*/jiohome-check|*/jiohome-version-check) chmod 755 "$f" ;;
+                *) chmod 644 "$f" ;;
+            esac
+            say "  fixed: $f"
+        fi
+    else
+        say "  ok:    $f ($MODE)"
+    fi
+done
+
+say "Web UI:"
+if [ -f "$WEB_ROOT/index.html" ]; then
+    say "  ok:    $WEB_ROOT/index.html present"
+else
+    say "  bad:   $WEB_ROOT/index.html missing"
+fi
+
+if pidof uhttpd >/dev/null 2>&1; then
+    say "  ok:    uhttpd running"
+else
+    say "  bad:   uhttpd not running"
+    [ "$DO_FIX" -eq 1 ] && /etc/init.d/uhttpd restart >/dev/null 2>&1 && say "  fixed: uhttpd restarted"
+fi
+
+CODE=$(curl -s -m 3 -o /dev/null -w '%{http_code}' "http://127.0.0.1/claudejioidu/index.html" 2>/dev/null || echo "000")
+case "$CODE" in
+    200|301|302|307) say "  ok:    local web request returns $CODE" ;;
+    *) say "  warn:  local web request returns $CODE" ;;
+esac
+
+exit 0

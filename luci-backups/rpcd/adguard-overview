@@ -1,0 +1,56 @@
+#!/bin/sh
+CACHE_FILE="/tmp/adguard_overview_cache.json"
+CACHE_TTL=30
+
+case "$1" in
+    list)
+        echo '{ "get": {} }'
+        ;;
+    call)
+        case "$2" in
+            get)
+                if [ -f "$CACHE_FILE" ]; then
+                    file_time=$(stat -c %Y "$CACHE_FILE" 2>/dev/null || echo 0)
+                    now=$(date +%s)
+                    if [ $((now - file_time)) -lt $CACHE_TTL ]; then
+                        cat "$CACHE_FILE"
+                        exit 0
+                    fi
+                fi
+
+                CRED=""
+                if [ -f /etc/adguard-overview.cred ]; then
+                    CRED=$(cat /etc/adguard-overview.cred)
+                fi
+
+                status_json=$(curl -s -m 3 ${CRED:+-u "$CRED"} http://adguard.lan/control/status 2>/dev/null)
+                stats_json=$(curl -s -m 3 ${CRED:+-u "$CRED"} http://adguard.lan/control/stats 2>/dev/null)
+
+                if [ -z "$status_json" ] || [ -z "$stats_json" ]; then
+                    if [ -f "$CACHE_FILE" ]; then
+                        cat "$CACHE_FILE"
+                    else
+                        echo '{"error":"unreachable","protection_enabled":false}'
+                    fi
+                    exit 0
+                fi
+
+                /usr/bin/ucode -e '
+                    let fs = require("fs");
+                    let status = json(ARGV[0]);
+                    let stats = json(ARGV[1]);
+                    if (!status || !stats) {
+                        print(sprintf("%J\n", { error: "parse_error", protection_enabled: false }));
+                        exit(0);
+                    }
+                    stats.protection_enabled = (status.protection_enabled == true);
+                    stats.running = (status.running == true);
+                    stats.version = status.version;
+                    let out = sprintf("%J\n", stats);
+                    fs.writefile("/tmp/adguard_overview_cache.json", out);
+                    print(out);
+                ' "$status_json" "$stats_json"
+                ;;
+        esac
+        ;;
+esac

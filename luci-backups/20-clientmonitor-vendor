@@ -1,0 +1,12 @@
+#!/bin/sh
+# Client Monitor: remember the DHCP vendor class (option 60) each client sends.
+# The backend uses it, with the hostname and MAC OUI, to pick a device icon.
+# No output and no effect when dnsmasq did not supply a vendor class.
+[ -n "$MACADDR" ] || exit 0
+[ -n "$DNSMASQ_VENDOR_CLASS" ] || exit 0
+case "$ACTION" in
+	add|update|old) ;;
+	*) exit 0 ;;
+esac
+/usr/bin/lua /usr/libexec/clientmonitor-backend.lua record_vendor "$MACADDR" "$DNSMASQ_VENDOR_CLASS" >/dev/null 2>&1
+exit 0

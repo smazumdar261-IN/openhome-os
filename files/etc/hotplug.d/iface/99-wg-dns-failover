@@ -1,0 +1,98 @@
+#!/bin/sh
+# Instant DNS failover when the WireGuard interface drops.
+# Fallback order: WAN/ISP DNS first, then public resolvers, gateway last.
+
+[ "$INTERFACE" = "wg_vps" ] || exit 0
+[ "$ACTION" = "ifdown" ] || exit 0
+
+SERVERS_FILE="/tmp/dnsmasq.servers"
+
+# NextDNS/DoH or Local AdGuard mode: the WireGuard interface failover must not touch it.
+_PRESET=$(uci -q get jiohome_dns.settings.preset 2>/dev/null || echo "")
+case "$_PRESET" in
+    nextdns|cloudflare|quad9) exit 0 ;;
+    adguard-home)
+        [ "$(uci -q get jiohome_dns.settings.adguard_mode 2>/dev/null)" = "local" ] && exit 0
+        ;;
+esac
+if [ -r "$SERVERS_FILE" ] && grep -q '^server=127[.]0[.]0[.]1#' "$SERVERS_FILE" 2>/dev/null; then
+    exit 0
+fi
+RESOLV_AUTO="/tmp/resolv.conf.d/resolv.conf.auto"
+PUBLIC_DNS="1.1.1.1 8.8.8.8 9.9.9.9"
+ADGUARD_IP=""
+if [ -r /etc/jiohome_adguard.json ]; then
+    MODE=$(jsonfilter -i /etc/jiohome_adguard.json -e '@.mode' 2>/dev/null)
+    EN=$(jsonfilter -i /etc/jiohome_adguard.json -e '@.enabled' 2>/dev/null)
+    USE_JSON=0
+    case "$MODE" in
+        vps) USE_JSON=1 ;;
+        local) USE_JSON=0 ;;
+        *) [ "$EN" = "false" ] || USE_JSON=1 ;;
+    esac
+    if [ "$USE_JSON" = "1" ]; then
+        V=$(jsonfilter -i /etc/jiohome_adguard.json -e '@.dns_ip' 2>/dev/null)
+        case "$V" in ''|*'<'*) ;; *) ADGUARD_IP="$V" ;; esac
+    fi
+fi
+if [ -z "$ADGUARD_IP" ]; then
+    UMODE=$(uci -q get jiohome_dns.settings.adguard_mode 2>/dev/null)
+    if [ "$UMODE" != "local" ]; then
+        V=$(uci -q get jiohome_dns.settings.adguard_host 2>/dev/null)
+        case "$V" in ''|*'<'*) ;; *) ADGUARD_IP="$V" ;; esac
+    fi
+fi
+case "$ADGUARD_IP" in *'<'*) ADGUARD_IP="" ;; esac
+
+# Run a command with a time limit. Many OpenWrt images have no timeout applet.
+run_to() {
+    _secs="$1"; shift
+    if command -v timeout >/dev/null 2>&1; then
+        timeout "$_secs" "$@"; return $?
+    fi
+    "$@" & _pid=$!
+    ( sleep "$_secs"; kill "$_pid" 2>/dev/null ) & _wpid=$!
+    wait "$_pid" 2>/dev/null; _rc=$?
+    kill "$_wpid" 2>/dev/null; wait "$_wpid" 2>/dev/null
+    return $_rc
+}
+
+GW_IP=$(ip -4 route show default 2>/dev/null | awk '{print $3; exit}')
+LAN_IP=$(uci -q get network.lan.ipaddr 2>/dev/null | awk -F/ '{print $1; exit}')
+AUTO_IPS=""
+for rf in /tmp/resolv.conf.d/resolv.conf.auto /tmp/resolv.conf.auto; do
+    [ -r "$rf" ] && AUTO_IPS="$AUTO_IPS $(awk '/^nameserver[[:space:]]+[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ { print $2 }' "$rf")"
+done
+
+# Validate each candidate with a real lookup: WAN/ISP DNS first, then public DNS,
+# and the gateway only at the end (it may be an ONT that cannot forward DNS).
+dns_works() {
+    run_to 1 nslookup google.com "$1" >/dev/null 2>&1
+}
+
+WAN_OK=""
+PUB_OK=""
+for ip in $AUTO_IPS; do
+    case " $LAN_IP $ADGUARD_IP $WAN_OK $PUB_OK " in *" $ip "*) continue ;; esac
+    dns_works "$ip" && WAN_OK="$WAN_OK $ip"
+done
+for ip in $PUBLIC_DNS; do
+    case " $LAN_IP $ADGUARD_IP $WAN_OK $PUB_OK " in *" $ip "*) continue ;; esac
+    dns_works "$ip" && PUB_OK="$PUB_OK $ip"
+done
+
+FALLBACK_IPS=$({
+    printf '%s\n' $WAN_OK $PUB_OK
+    [ -n "$GW_IP" ] && printf '%s\n' "$GW_IP"
+} | awk -v lan="$LAN_IP" -v adg="$ADGUARD_IP" '
+    NF && $1 != lan && $1 != adg && $1 !~ /^127\./ && $1 != "0.0.0.0" && !seen[$1]++ { print $1 }
+')
+[ -n "$FALLBACK_IPS" ] || FALLBACK_IPS="1.1.1.1"
+
+NEW_CONTENT=$(printf '%s\n' "$FALLBACK_IPS" | awk 'NF { printf "server=%s\n", $1 }')
+if [ "$(cat "$SERVERS_FILE" 2>/dev/null)" != "$NEW_CONTENT" ]; then
+    printf '%s\n' "$NEW_CONTENT" > "$SERVERS_FILE"
+    chmod 644 "$SERVERS_FILE"
+    /etc/init.d/dnsmasq reload >/dev/null 2>&1
+    logger -t wg-watchdog "wg_vps down; switched dnsmasq immediately to $(echo "$FALLBACK_IPS" | tr '\n' ' ')"
+fi

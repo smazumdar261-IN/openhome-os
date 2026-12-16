@@ -1,0 +1,417 @@
+// Shared OpenWrt RPC & client-normalization helpers (single source of truth)
+import { ubusCall, ubusList, uciGet, fileRead, sanitizeName } from '../ubus.js?v=9';
+import { esc, openModal, closeModal, inp } from '../ui.js?v=9';
+
+
+// ---- Router model: detected from the live system, never hard-coded -----------------------
+// Order: ubus system.board.model -> /tmp/sysinfo/model (same source OpenWrt uses) ->
+// board_name (prettified) -> neutral brand fallback. The result is cached for the session
+// because the hardware cannot change while the page is open.
+const MODEL_FALLBACK = 'Jio Home Router';
+let modelCache = null;
+const cleanStr = (s) => String(s ?? '').replace(/\0/g, '').replace(/\s+/g, ' ').trim();
+export async function detectModel(board) {
+  if (modelCache) return modelCache;
+  let m = cleanStr(board?.model);
+  if (!m) {
+    try { m = cleanStr((await fileRead('/tmp/sysinfo/model'))?.data); } catch { /* not present */ }
+  }
+  if (!m) m = cleanStr(board?.board_name).replace(/[,_]+/g, ' ');
+  if (m) modelCache = m;
+  return m || MODEL_FALLBACK;
+}
+// Short firmware tag, e.g. "r35553" or "23.05.4" (never just the first word of the OS name)
+export function osShort(board) {
+  const rel = board?.release || {};
+  const rev = cleanStr(rel.revision);
+  if (/^r\d+/.test(rev)) return rev.split('-')[0];
+  const ver = cleanStr(rel.version);
+  if (ver && !/snapshot/i.test(ver)) return ver;
+  const m = cleanStr(rel.description).match(/\br\d{3,}\b/);
+  return m ? m[0] : (ver || 'Jio Home OS');
+}
+
+export const safeCall = (obj, method, args = {}) => ubusCall(obj, method, args).catch(() => null);
+export const safeUci = (cfg, sec) => uciGet(cfg, sec).then((r) => r?.values ?? r ?? {}).catch(() => ({}));
+
+// OpenWrt netifd network.wireless.status requires { device } over uhttpd-mod-ubus;
+// luci-rpc.getWirelessDevices returns all radios and interfaces in a single call.
+export async function getWirelessStatus(uciWifi) {
+  const res = await safeCall('luci-rpc', 'getWirelessDevices');
+  if (res && typeof res === 'object' && Object.keys(res).length) return res;
+  const wCfg = uciWifi || await safeUci('wireless');
+  const out = {};
+  const radios = Object.entries(wCfg || {}).filter(([, v]) => v?.['.type'] === 'wifi-device').map(([id]) => id);
+  await Promise.all(radios.map(async (r) => {
+    const st = await safeCall('network.wireless', 'status', { device: r });
+    if (st && st[r]) out[r] = st[r];
+    else if (st && typeof st === 'object') Object.assign(out, st);
+  }));
+  return out;
+}
+
+export function parseNetDev(raw) {
+  const out = {};
+  for (const line of String(raw || '').split('\n')) {
+    const idx = line.indexOf(':');
+    if (idx < 0) continue;
+    const ifc = line.slice(0, idx).trim();
+    const nums = line.slice(idx + 1).trim().split(/\s+/).map(Number);
+    if (nums.length >= 10 && Number.isFinite(nums[0]) && Number.isFinite(nums[8])) {
+      out[ifc] = { rx: nums[0], tx: nums[8] };
+    }
+  }
+  return out;
+}
+
+export function bandLabel(freq, bandOpt) {
+  const f = Number(freq) || 0;
+  if (f >= 5900) return '6 GHz';
+  if (f >= 4900) return '5 GHz';
+  if (f >= 2400 && f < 2600) return '2.4 GHz';
+  const b = String(bandOpt || '').toLowerCase();
+  if (b.includes('6')) return '6 GHz';
+  if (b.includes('5') || b === 'a') return '5 GHz';
+  if (b.includes('2')) return '2.4 GHz';
+  return 'Wi-Fi';
+}
+
+export function dbmToBars(dbm) {
+  const s = Number(dbm);
+  if (!Number.isFinite(s) || s >= 0) return 4;
+  if (s >= -58) return 4;
+  if (s >= -68) return 3;
+  if (s >= -78) return 2;
+  return 1;
+}
+
+export function findWanInterface(dump) {
+  const list = dump?.interface || [];
+  const withDefault = list.find((i) => i.up && (i.route || []).some((r) => r.target === '0.0.0.0' && Number(r.mask) === 0));
+  if (withDefault) return withDefault;
+  return list.find((i) => i.interface === 'wan' || i.interface === 'wwan')
+    || list.find((i) => i.up && i.interface !== 'loopback' && i.interface !== 'lan')
+    || list[0]
+    || null;
+}
+
+export function confirmModal(title, message, confirmLabel = 'Confirm', danger = true, onConfirm) {
+  openModal(
+    title,
+    `<p style="color:var(--ink-dim);margin:6px 0 8px">${esc(message)}</p>`,
+    `<button type="button" class="btn m-cancel">Cancel</button><button type="button" class="btn ${danger ? 'danger' : 'primary'} m-ok">${esc(confirmLabel)}</button>`,
+    (host, close) => {
+      host.querySelector('.m-cancel').onclick = close;
+      host.querySelector('.m-ok').onclick = async () => {
+        const b = host.querySelector('.m-ok');
+        b.disabled = true;
+        b.textContent = 'Working…';
+        try {
+          await onConfirm?.();
+          close();
+        } catch (e) {
+          b.disabled = false;
+          b.textContent = confirmLabel;
+          const p = host.querySelector('.modal-b p');
+          if (p) p.insertAdjacentHTML('afterend', `<div class="login-err">${esc(e.message || String(e))}</div>`);
+        }
+      };
+    }
+  );
+}
+
+export function promptModal(title, label, initial, onSubmit) {
+  openModal(
+    title,
+    `<div class="form-row"><div class="lbl">${esc(label)}</div><div>${inp(initial, '', 'text', 'id="pm-inp"')}</div></div>`,
+    `<button type="button" class="btn m-cancel">Cancel</button><button type="button" class="btn primary m-ok">Save</button>`,
+    (host, close) => {
+      const iEl = host.querySelector('#pm-inp');
+      iEl?.focus();
+      iEl?.select();
+      const go = async () => {
+        const val = iEl.value.trim();
+        await onSubmit?.(val);
+        close();
+      };
+      host.querySelector('.m-cancel').onclick = close;
+      host.querySelector('.m-ok').onclick = go;
+      iEl?.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+    }
+  );
+}
+
+// Single authoritative snapshot of router radios, hostapd associations, and clientmonitor records
+export async function fetchSnapshot({ period = 'current', includePeriod = false } = {}) {
+  const [board, sysinfo, ifdump, devStatus, uciWifi, cmRes, hintsRes, leasesRes, ubusObjs] = await Promise.all([
+    safeCall('system', 'board'),
+    safeCall('system', 'info'),
+    safeCall('network.interface', 'dump'),
+    safeCall('network.device', 'status'),
+    safeUci('wireless'),
+    safeCall('luci.clientmonitor', 'getClients', includePeriod ? { period } : { period: 'current' }),
+    safeCall('luci-rpc', 'getHostHints'),
+    safeCall('luci-rpc', 'getDHCPLeases'),
+    ubusList().catch(() => ({})),
+  ]);
+  const wireless = await getWirelessStatus(uciWifi);
+
+  const netDev = {};
+  if (devStatus && typeof devStatus === 'object') {
+    for (const [ifc, info] of Object.entries(devStatus)) {
+      const st = info?.statistics;
+      if (st && typeof st === 'object') {
+        netDev[ifc] = { rx: Number(st.rx_bytes || 0), tx: Number(st.tx_bytes || 0) };
+      }
+    }
+  }
+
+  // Build interface -> metadata & hostapd/iwinfo active stations
+  const ifMap = new Map(); // ifname -> { ssid, band, freq, channel, radio, secId, up }
+  const ssids = [];
+  const uciIfaces = Object.entries(uciWifi)
+    .filter(([, v]) => v?.['.type'] === 'wifi-iface')
+    .map(([id, v]) => ({ id, ...v }));
+
+  if (wireless && typeof wireless === 'object') {
+    for (const [radioName, radio] of Object.entries(wireless)) {
+      const cfg = radio?.config || {};
+      const radioBand = bandLabel(null, cfg.band || cfg.hwmode);
+      for (const iface of radio?.interfaces || []) {
+        const icfg = iface?.config || {};
+        const uciMatch = uciIfaces.find((u) => (iface.section && u.id === iface.section) || (u.device === radioName && u.ssid === icfg.ssid));
+        const ifname = iface?.ifname || '';
+        const band = bandLabel(radio?.config?.channel === 'auto' ? null : null, cfg.band) || radioBand;
+        const entry = {
+          id: iface?.section || uciMatch?.id || ifname || `${radioName}-${ssids.length}`,
+          radio: radioName,
+          ifname,
+          ssid: icfg.ssid || uciMatch?.ssid || '',
+          mode: icfg.mode || uciMatch?.mode || 'ap',
+          band: bandLabel(0, cfg.band || (Number(cfg.channel) > 14 ? '5g' : '2g')),
+          channel: cfg.channel || 'auto',
+          disabled: String(uciMatch?.disabled ?? (radio?.disabled ? '1' : '0')) === '1' || Boolean(radio?.disabled),
+          up: Boolean(radio?.up && ifname),
+          hidden: String(icfg.hidden || uciMatch?.hidden || '0') === '1',
+          encryption: icfg.encryption || uciMatch?.encryption || 'none',
+          clients: 0,
+        };
+        ssids.push(entry);
+        if (ifname) ifMap.set(ifname, entry);
+      }
+    }
+  }
+  // Also include disabled UCI wifi-ifaces missing from runtime wireless status
+  for (const u of uciIfaces) {
+    if (!ssids.some((s) => s.id === u.id)) {
+      const rCfg = uciWifi[u.device] || {};
+      ssids.push({
+        id: u.id,
+        radio: u.device || '',
+        ifname: '',
+        ssid: u.ssid || '(unnamed)',
+        mode: u.mode || 'ap',
+        band: bandLabel(0, rCfg.band || (Number(rCfg.channel) > 14 ? '5g' : '2g')),
+        channel: rCfg.channel || 'auto',
+        disabled: String(u.disabled || '0') === '1',
+        up: false,
+        hidden: String(u.hidden || '0') === '1',
+        encryption: u.encryption || 'none',
+        clients: 0,
+      });
+    }
+  }
+
+  // Query hostapd.* and iwinfo in parallel for every live AP ifname
+  const wifiStaByMac = new Map();
+  const hostapdObjs = Object.keys(ubusObjs || {}).filter((k) => k.startsWith('hostapd.'));
+  const ifnames = [...new Set([...ifMap.keys(), ...hostapdObjs.map((k) => k.slice(8))])];
+  await Promise.all(ifnames.map(async (ifn) => {
+    const meta = ifMap.get(ifn) || { band: ifn.includes('0') ? '2.4 GHz' : '5 GHz', ssid: '' };
+    const [hap, iw] = await Promise.all([
+      hostapdObjs.includes(`hostapd.${ifn}`) ? safeCall(`hostapd.${ifn}`, 'get_clients') : null,
+      safeCall('iwinfo', 'assoclist', { device: ifn }),
+    ]);
+    const list = [];
+    if (hap?.clients && typeof hap.clients === 'object') {
+      for (const [m, info] of Object.entries(hap.clients)) {
+        list.push({ mac: m.toUpperCase(), signal: info?.signal, rateRx: info?.rx?.rate, rateTx: info?.tx?.rate, authorized: info?.authorized });
+      }
+    }
+    const iwList = Array.isArray(iw?.results) ? iw.results : [];
+    for (const r of iwList) {
+      const mac = String(r.mac || '').toUpperCase();
+      if (!mac) continue;
+      const prev = list.find((x) => x.mac === mac);
+      const sig = r.signal ?? prev?.signal;
+      if (prev) {
+        if (prev.signal == null) prev.signal = sig;
+        prev.noise = r.noise;
+        prev.rxRate = r.rx?.rate;
+        prev.txRate = r.tx?.rate;
+      } else {
+        list.push({ mac, signal: sig, noise: r.noise, rxRate: r.rx?.rate, txRate: r.tx?.rate });
+      }
+    }
+    const bandFromMeta = meta.band && meta.band !== 'Wi-Fi' ? meta.band : bandLabel(hap?.freq, '');
+    if (meta && typeof meta.clients === 'number') meta.clients = list.length;
+    for (const st of list) {
+      wifiStaByMac.set(st.mac, {
+        ifname: ifn,
+        ssid: meta.ssid || '',
+        band: bandFromMeta,
+        signal: st.signal,
+        noise: st.noise,
+        rxRate: st.rxRate,
+        txRate: st.txRate,
+      });
+    }
+  }));
+
+  // Normalize clients from luci.clientmonitor + host hints + DHCP leases + Wi-Fi stations
+  const byMac = new Map();
+  const hints = hintsRes && typeof hintsRes === 'object' ? hintsRes : {};
+  const leases = Array.isArray(leasesRes?.dhcp_leases) ? leasesRes.dhcp_leases : [];
+  const cmClients = Array.isArray(cmRes?.clients) ? cmRes.clients : [];
+
+  const ensure = (macRaw) => {
+    const mac = String(macRaw || '').toUpperCase();
+    if (!/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(mac)) return null;
+    if (!byMac.has(mac)) {
+      byMac.set(mac, {
+        mac,
+        name: '',
+        hostname: '',
+        ip: '',
+        online: false,
+        conn: 'offline', // 'wifi' | 'wired' | 'offline'
+        band: '',        // '5 GHz' | '2.4 GHz' | '6 GHz' | 'Wired' | 'Offline'
+        ssid: '',
+        ifname: '',
+        signal: null,
+        bars: 0,
+        rxBytes: 0,
+        txBytes: 0,
+        totalBytes: 0,
+        rxBps: 0,
+        txBps: 0,
+        blocked: false,
+        quarantined: false,
+        approved: true,
+        lastSeen: 0,
+        icon: 'generic',   // one of the 14 device categories, from the backend
+        iconAuto: 'generic', // auto-detected category (kept for the "use automatic icon" action)
+        iconManual: false,
+        vendor: '',
+      });
+    }
+    return byMac.get(mac);
+  };
+
+  for (const c of cmClients) {
+    const rec = ensure(c.mac);
+    if (!rec) continue;
+    rec.name = c.customName || c.hostname || c.name || rec.name;
+    rec.hostname = c.hostname || rec.hostname;
+    rec.ip = c.ip || (Array.isArray(c.ipaddrs) ? c.ipaddrs[0] : '') || rec.ip;
+    rec.online = Boolean(c.online ?? c.connected ?? c.active);
+    rec.blocked = Boolean(c.blocked);
+    rec.quarantined = Boolean(c.quarantined); // set by the backend's auto-quarantine
+    rec.approved = c.approved === undefined ? true : Boolean(c.approved);
+    rec.rxBytes = Number(c.rxBytes ?? c.rx_bytes ?? c.rx ?? 0) || 0;
+    rec.txBytes = Number(c.txBytes ?? c.tx_bytes ?? c.tx ?? 0) || 0;
+    rec.totalBytes = Number(c.totalBytes ?? c.total_bytes ?? (rec.rxBytes + rec.txBytes)) || 0;
+    // rx_speed / tx_speed are bytes per second, computed by the backend (nlbwmon sample diff)
+    rec.rxBps = Number(c.rx_speed ?? c.rxSpeed ?? c.rx_bps ?? 0) || 0;
+    rec.txBps = Number(c.tx_speed ?? c.txSpeed ?? c.tx_bps ?? 0) || 0;
+    rec.lastSeen = Number(c.lastSeen ?? c.last_seen ?? 0) || 0;
+    if (typeof c.icon === 'string' && c.icon) rec.icon = c.icon;
+    if (typeof c.icon_auto === 'string' && c.icon_auto) rec.iconAuto = c.icon_auto;
+    rec.iconManual = Boolean(c.icon_manual);
+    if (typeof c.vendor === 'string') rec.vendor = c.vendor;
+    const rawConn = String(c.connection || c.type || c.iface || '').toLowerCase();
+    if (c.band) rec.band = c.band;
+    if (c.ssid) rec.ssid = c.ssid;
+    if (c.ifname) rec.ifname = c.ifname;
+    if (rawConn.includes('wire') || rawConn.includes('eth') || rawConn === 'lan') rec.conn = 'wired';
+    else if (rawConn.includes('wifi') || rawConn.includes('wlan') || rawConn.includes('ghz')) rec.conn = 'wifi';
+    if (c.signal != null) rec.signal = Number(c.signal);
+  }
+  // The backend is the authority on who is online and how they are connected.
+  // Only fall back to DHCP leases / host hints when it returned nothing at all.
+  const backendOk = cmClients.length > 0;
+
+  for (const [m, h] of Object.entries(hints)) {
+    const rec = backendOk ? byMac.get(String(m).toUpperCase()) : ensure(m);
+    if (!rec) continue;
+    if (!rec.name) rec.name = h?.name || h?.host || '';
+    if (!rec.hostname) rec.hostname = h?.host || h?.name || '';
+    if (!rec.ip) rec.ip = h?.ipaddrs?.[0] || h?.ipv4 || '';
+  }
+
+  for (const l of leases) {
+    const rec = backendOk ? byMac.get(String(l.macaddr || '').toUpperCase()) : ensure(l.macaddr);
+    if (!rec) continue;
+    if (!rec.name && l.hostname && l.hostname !== '*') rec.name = l.hostname;
+    if (!rec.hostname && l.hostname && l.hostname !== '*') rec.hostname = l.hostname;
+    if (!rec.ip && l.ipaddr) rec.ip = l.ipaddr;
+    // A DHCP lease only proves the address was handed out, not that the device is connected
+    if (!backendOk && !rec.lastSeen) rec.online = true;
+  }
+
+  for (const [mac, st] of wifiStaByMac.entries()) {
+    const rec = backendOk ? byMac.get(mac) : ensure(mac);
+    if (!rec) continue;
+    if (backendOk && !rec.online) continue; // hostapd only enriches devices the backend says are online
+    rec.online = true;
+    rec.conn = 'wifi';
+    if (!rec.band || rec.band === 'Wi-Fi') rec.band = st.band;
+    if (!rec.ssid) rec.ssid = st.ssid;
+    if (!rec.ifname) rec.ifname = st.ifname;
+    if (st.signal != null) rec.signal = st.signal;
+    rec.bars = dbmToBars(rec.signal);
+  }
+
+  // Fill a missing SSID / band from the radio config of the interface the client sits on
+  for (const rec of byMac.values()) {
+    if (rec.conn !== 'wifi' || !rec.ifname) continue;
+    const meta = ifMap.get(rec.ifname);
+    if (!meta) continue;
+    if (!rec.ssid) rec.ssid = meta.ssid || '';
+    if ((!rec.band || rec.band === 'Wi-Fi') && meta.band) rec.band = meta.band;
+  }
+
+  for (const rec of byMac.values()) {
+    if (!rec.online) {
+      rec.conn = 'offline';
+      rec.band = 'Offline';
+      rec.bars = 0;
+    } else if (rec.conn === 'wifi' || rec.ifname || /ghz/i.test(rec.band)) {
+      rec.conn = 'wifi';
+      if (!rec.band || rec.band === 'Offline') rec.band = 'Wi-Fi';
+      rec.bars = rec.signal != null ? dbmToBars(rec.signal) : 4;
+    } else {
+      rec.conn = 'wired';
+      rec.band = 'Wired';
+      rec.bars = 4;
+    }
+    if (!rec.name) rec.name = rec.hostname || rec.ip || rec.mac;
+  }
+
+  const clients = [...byMac.values()];
+  const wan = findWanInterface(ifdump);
+  const modelRaw = await detectModel(board);
+  return {
+    board: { ...(board || {}), modelClean: sanitizeName(modelRaw), osClean: sanitizeName(board?.release?.description || 'Jio Home OS'), osShort: osShort(board) },
+    sysinfo: sysinfo || {},
+    ifdump: ifdump?.interface || [],
+    devStatus: devStatus || {},
+    wan,
+    wanDev: wan?.l3_device || wan?.device || 'eth1',
+    netDev,
+    ssids,
+    clients,
+    has6GHz: ssids.some((s) => s.band === '6 GHz') || clients.some((c) => c.band === '6 GHz'),
+    cmRaw: cmRes || {},
+  };
+}

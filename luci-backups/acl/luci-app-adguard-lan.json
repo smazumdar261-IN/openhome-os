@@ -1,0 +1,15 @@
+{
+	"luci-app-adguard-lan": {
+		"description": "Grant access to AdGuard LAN Device Control and per-device NextDNS filtering procedures",
+		"read": {
+			"ubus": {
+				"luci.adguard_lan": [ "getStatus", "nextdnsStatus" ]
+			}
+		},
+		"write": {
+			"ubus": {
+				"luci.adguard_lan": [ "toggleDevice", "enableBulk", "disableAll", "sync", "nextdnsSync", "nextdnsToggle", "nextdnsEnableBulk", "nextdnsDisableAll" ]
+			}
+		}
+	}
+}

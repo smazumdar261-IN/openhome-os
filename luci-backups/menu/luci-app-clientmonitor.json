@@ -1,0 +1,13 @@
+{
+"admin/status/clientmonitor": {
+"title": "Client Monitor",
+"order": 5,
+"action": {
+"type": "view",
+"path": "clientmonitor"
+},
+"depends": {
+"acl": [ "luci-app-clientmonitor" ]
+}
+}
+}
