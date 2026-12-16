@@ -1,5 +1,5 @@
 // Shared OpenWrt RPC & client-normalization helpers (single source of truth)
-import { ubusCall, ubusList, uciGet, fileRead, sanitizeName } from '../ubus.js?v=9';
+import { ubusCall, ubusList, uciGet, fileRead, sanitizeName } from '../ubus.js?v=10';
 import { esc, openModal, closeModal, inp } from '../ui.js?v=9';
 
 
@@ -7,7 +7,7 @@ import { esc, openModal, closeModal, inp } from '../ui.js?v=9';
 // Order: ubus system.board.model -> /tmp/sysinfo/model (same source OpenWrt uses) ->
 // board_name (prettified) -> neutral brand fallback. The result is cached for the session
 // because the hardware cannot change while the page is open.
-const MODEL_FALLBACK = 'Jio Home Router';
+const MODEL_FALLBACK = 'OpenHome Router';
 let modelCache = null;
 const cleanStr = (s) => String(s ?? '').replace(/\0/g, '').replace(/\s+/g, ' ').trim();
 export async function detectModel(board) {
@@ -28,7 +28,7 @@ export function osShort(board) {
   const ver = cleanStr(rel.version);
   if (ver && !/snapshot/i.test(ver)) return ver;
   const m = cleanStr(rel.description).match(/\br\d{3,}\b/);
-  return m ? m[0] : (ver || 'Jio Home OS');
+  return m ? m[0] : (ver || 'OpenHome OS');
 }
 
 export const safeCall = (obj, method, args = {}) => ubusCall(obj, method, args).catch(() => null);
@@ -402,7 +402,7 @@ export async function fetchSnapshot({ period = 'current', includePeriod = false 
   const wan = findWanInterface(ifdump);
   const modelRaw = await detectModel(board);
   return {
-    board: { ...(board || {}), modelClean: sanitizeName(modelRaw), osClean: sanitizeName(board?.release?.description || 'Jio Home OS'), osShort: osShort(board) },
+    board: { ...(board || {}), modelClean: sanitizeName(modelRaw), osClean: sanitizeName(board?.release?.description || 'OpenHome OS'), osShort: osShort(board) },
     sysinfo: sysinfo || {},
     ifdump: ifdump?.interface || [],
     devStatus: devStatus || {},

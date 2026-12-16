@@ -12,7 +12,7 @@ const flagOn = (v) => v === true || v === 1 || ['1', 'on', 'true', 'enabled', 'y
 const flagOff = (v) => v === false || v === 0 || ['0', 'off', 'false', 'disabled', 'no'].includes(String(v).toLowerCase());
 // panel() with a leading icon in the title (same markup otherwise)
 const ipanel = (icon, title, body, right = '', cls = '') => panel(title, body, right, cls).replace('<h2>', `<h2>${ic(icon)}`);
-import { safeCall, safeUci, fetchSnapshot } from './shared.js?v=11';
+import { safeCall, safeUci, fetchSnapshot } from './shared.js?v=12';
 import { createLiveChart } from './livechart.js?v=1';
 
 // Last known WAN rate, per browser tab. Kills the 0 Mbps flash on reload and on
@@ -150,7 +150,7 @@ async function openUpdatesModal() {
     : '';
   openModal(
     'Router & Package Updates',
-    `${row('Web UI build', `<span class="mono">Claude JioHome (Pure ES)</span>`)}
+    `${row('Web UI build', `<span class="mono">OpenHome OS (Pure ES)</span>`)}
      ${buildRow}
      ${row('Package manager', `<span class="mono">${esc(pkgCmd?.pm || 'opkg / apk')}</span>`)}
      ${row('Pending package upgrades', lines.length ? `<span class="badge warn">${lines.length} available</span>` : `<span class="badge good">Up to date</span>`)}
@@ -298,7 +298,7 @@ export function registerGeneralPages(register) {
 
       // 1. Top 4 Hero Strip (named tiles allow in-place updates without replacing the live speed tile)
       const tileNet = `<div class="k">${ic('globe')}Internet</div><div class="v"><span id="ov-net-state">${bd(netText, netSev)}</span> <span class="mono" style="font-size:15px">${esc(wanIpObj?.address || '—')}</span></div><div class="m" id="ov-net-note">${esc(netNote)} · ${esc(String(snap.wan?.proto || 'dhcp').toUpperCase())}${wanUp ? ` · ${fmtDur(snap.wan?.uptime || snap.sysinfo?.uptime)}` : ''}</div>`;
-      const tileSys = `<div class="k">${ic('chip')}${esc(snap.board.modelClean)}</div><div class="v">${esc(snap.board.osClean.split(' ')[0] || 'JioHome')} ${ov?.cpu?.temp_c != null ? bd(`${Number(ov.cpu.temp_c).toFixed(1)}${NB}°C`, Number(ov.cpu.temp_c) > 75 ? 'warn' : 'good') : ''}</div><div class="m">Up ${fmtDur(snap.sysinfo?.uptime)} · Load ${cpuPct}%</div>`;
+      const tileSys = `<div class="k">${ic('chip')}${esc(snap.board.modelClean)}</div><div class="v">${esc(snap.board.osClean.split(' ')[0] || 'OpenHome')} ${ov?.cpu?.temp_c != null ? bd(`${Number(ov.cpu.temp_c).toFixed(1)}${NB}°C`, Number(ov.cpu.temp_c) > 75 ? 'warn' : 'good') : ''}</div><div class="m">Up ${fmtDur(snap.sysinfo?.uptime)} · Load ${cpuPct}%</div>`;
       const tileWifi = `<div class="k">${ic('wifi')}Wi-Fi Radios</div><div class="v">${activeSsids.some((s) => s.band === '2.4 GHz') && activeSsids.some((s) => s.band === '5 GHz') ? '2.4G &amp; 5G On' : `${activeSsids.length} active`}</div><div class="m">${onlineClients.filter((c) => c.conn === 'wifi').length} wireless · ${onlineClients.filter((c) => c.conn === 'wired').length} wired</div>`;
       const top4 = `<div class="ov-top4">
         <div class="ov-tile" id="ov-tile-net">${tileNet}</div>

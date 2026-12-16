@@ -7,7 +7,7 @@
 // Every state is detected on the router (openwrt.services wifi_caps, wireless UCI, ubus).
 import { uciSet, uciApply, uciConfirm, uciRevert, fileRead } from '../ubus.js?v=9';
 import { esc, ic, head, panel, row, inp, tg, seg, bd, toast, openKeep } from '../ui.js?v=9';
-import { safeCall, safeUci, confirmModal } from './shared.js?v=11';
+import { safeCall, safeUci, confirmModal } from './shared.js?v=12';
 import { ico } from './icons.js?v=1';
 import { loadCaps, capsProblem, describeCaps, capsTable, chip, apIfaces, roamingStats, copyText } from './wifi-caps.js?v=1';
 
@@ -59,7 +59,7 @@ export function buildSecondRouterScript(v) {
   const add = (...x) => L.push(...x);
   add('#!/bin/sh',
     `# Second OpenWrt router: wired access point for ${v.ssid24 || v.ssid5 || 'your Wi-Fi'}.`,
-    '# Made by Jio Home from the real settings of the main router. Run it over SSH on the SECOND router.',
+    '# Made by OpenHome OS from the real settings of the main router. Run it over SSH on the SECOND router.',
     '#',
     '# >>> The only line you have to edit: your Wi-Fi password (the same one as on the main router) <<<',
     "WIFI_PASS='<SAME-WIFI-PASSWORD>'",

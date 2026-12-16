@@ -1,4 +1,4 @@
-# JioHOME OS — Consumer-Grade Router Experience for OpenWrt
+# OpenHome OS — Consumer-Grade Router Experience for OpenWrt
 
 <p align="center">
   <b>Developed by <a href="https://github.com/smazumdar261-IN">@smazumdar261-IN</a></b> ·
@@ -8,11 +8,11 @@
 > **If you like this project or find it useful on your OpenWrt router, please give it a ⭐ Star on GitHub (`smazumdar261-IN/jiohome-os`)!**
 
 <p align="center">
-  <img src="./screenshots/jiohome-os-thumbnail.jpg" alt="JioHOME OS — Consumer Router UI for OpenWrt" width="100%">
+  <img src="./screenshots/jiohome-os-thumbnail.jpg" alt="OpenHome OS — Consumer Router UI for OpenWrt" width="100%">
 </p>
 
 > **Educational Purpose & Non-Affiliation Notice:**
-> This project is an independent, non-commercial OpenWrt Web UI created strictly for **educational, learning, and personal home-network use**. It is **not** affiliated with, endorsed by, sponsored by, or an official firmware of Reliance Jio Infocomm Limited / Jio Platforms Limited. **"Jio"**, **"JioHome"**, **"JioFiber"**, **"JioAirFiber"**, and related logos or product names are trademarks of their respective owners and are referenced solely to describe hardware compatibility (such as routers running OpenWrt like JIDU6801). No official company consent or partnership is implied. Use at your own discretion on hardware you own.
+> **OpenHome OS** is an independent, non-commercial OpenWrt Web UI created strictly for **educational, learning, and personal home-network use**. It is **not** affiliated with, endorsed by, sponsored by, or an official firmware of Reliance Jio Infocomm Limited / Jio Platforms Limited. Third-party trademarks (such as **"Jio"** or **"JIDU6801"** hardware model names) belong to their respective owners and are mentioned solely to describe compatible OpenWrt hardware. No official company consent or partnership is implied. Use at your own discretion on hardware you own.
 
 ---
 
@@ -20,7 +20,7 @@
 
 OpenWrt is the most capable open-source router firmware available—yet its default **LuCI** interface exposes raw kernel knobs, package menus, and Linux networking jargon that can feel intimidating for everyday households.
 
-**JioHOME OS** was created by **[@smazumdar261-IN](https://github.com/smazumdar261-IN)** out of a simple idea:
+**OpenHome OS** was created by **[@smazumdar261-IN](https://github.com/smazumdar261-IN)** out of a simple idea:
 
 > *Combine OpenWrt's unmatched power, stability, and hardware freedom with the clean, effortless, consumer-grade clarity you expect from modern routers by TP-Link, D-Link, Asus, or dedicated mesh systems.*
 
@@ -48,10 +48,10 @@ Browse all screenshots in [`screenshots/`](./screenshots).
 
 ## ✨ Features
 
-JioHOME OS organizes complex OpenWrt subsystems into clear, everyday router pages:
+OpenHome OS organizes complex OpenWrt subsystems into clear, everyday router pages:
 
-- **Modern Consumer Web UI (`/jiohomeos` & Root `/`):**
-  - Router root `http://<ROUTER_IP>/` automatically opens JioHOME OS, while classic LuCI stays accessible at `http://<ROUTER_IP>/cgi-bin/luci/`.
+- **Modern Consumer Web UI (`/openhomeos` & Root `/`):**
+  - Router root `http://<ROUTER_IP>/` automatically opens OpenHome OS (`/openhomeos/` and `/jiohomeos/` both work for compatibility), while classic LuCI stays accessible at `http://<ROUTER_IP>/cgi-bin/luci/`.
   - Instant Light & Dark theme toggle on both the Sign-In screen and dashboard header, with browser password-manager autofill support and `Ctrl+K` quick jump search.
 - **Overview & Hardware Health:**
   - Live WAN/LAN throughput graphs, Ethernet port speeds/bytes, active NAT connections, CPU/RAM/storage tiles, router temperature monitoring (`jiohome-monitor`), and quick VPN/DNS controls.
@@ -80,7 +80,7 @@ JioHOME OS organizes complex OpenWrt subsystems into clear, everyday router page
 ## 🚀 Installation Guide
 
 ### Prerequisites
-- An OpenWrt router (e.g., **JIDU6801 / JioRouter AX6000 `mediatek/filogic`**, **OpenWrt 23.05 / 24.10 / 25.12+** with either `apk` or `opkg`).
+- An OpenWrt router (e.g., **JIDU6801 / AX6000 `mediatek/filogic`**, **OpenWrt 23.05 / 24.10 / 25.12+** with either `apk` or `opkg`).
 - **Plug an active internet cable into the router's WAN port** before installing packages so `apk`/`opkg` can fetch dependencies cleanly.
 - SSH access to `root@<ROUTER_LAN_IP>` (e.g. `192.168.1.1` or your router's LAN IP).
 
@@ -104,7 +104,7 @@ What the installer does interactively:
 2. Lets you tick/untick optional modules cleanly using plain-language descriptions.
 3. Reminds you to verify internet is connected to the **WAN** port before package installation.
 4. Lets you optionally fill WireGuard/AdGuard/ONT placeholders (or press **Enter** to keep safe defaults and configure everything later in the Web UI).
-5. Deploys JioHOME OS, configures `/jiohomeos` + root `/` redirect + `/cgi-bin/luci/` fallback, starts all services, and verifies HTTP `200`.
+5. Deploys OpenHome OS, configures `/openhomeos` (`/jiohomeos` alias) + root `/` redirect + `/cgi-bin/luci/` fallback, starts all services, and verifies HTTP `200`.
 
 Useful flags:
 - `python3 install_jiohome_router.py --list-features` — inspect all discovered modules and required packages.
@@ -137,12 +137,12 @@ sh jiohome-os-smazumdar261-IN.sh --features core_ui,client_monitor,smart_connect
 
 ---
 
-## 🌐 Opening JioHOME OS After Install
+## 🌐 Opening OpenHome OS After Install
 
 | URL | Purpose |
 |---|---|
-| `http://<ROUTER_LAN_IP>/` | Opens JioHOME OS automatically |
-| `http://<ROUTER_LAN_IP>/jiohomeos/` | Direct JioHOME OS dashboard URL |
+| `http://<ROUTER_LAN_IP>/` | Opens OpenHome OS automatically |
+| `http://<ROUTER_LAN_IP>/openhomeos/` | Direct OpenHome OS URL (`/jiohomeos/` also works) |
 | `http://<ROUTER_LAN_IP>/cgi-bin/luci/` | Stock OpenWrt LuCI recovery fallback |
 
 Sign in with your OpenWrt admin username (`root`) and router password (or leave blank if no root password is set yet). Hard-refresh with **`Ctrl+Shift+R`** after upgrades.
@@ -164,7 +164,7 @@ Once installed with `auto_updater` (enabled by default):
 - `files/` — Root-relative router payload (`/www/claudejioidu/`, `/usr/libexec/`, `/usr/sbin/`, `/usr/local/sbin/`, `/etc/init.d/`, `/etc/hotplug.d/`, `/etc/config/` templates installed only when absent).
 - `luci-backups/` — Sanitized `/etc/luci-backups/` persistence mirror for `restore_luci_mods` (excludes live secrets/configs).
 - `templates/` & `extras/` — Safe credential examples (`*.example`), `crontab.snippet`, `rc.local.snippet`, and `sysupgrade.conf.reference`.
-- `screenshots/` — Visual showcase of JioHOME OS screens.
+- `screenshots/` — Visual showcase of OpenHome OS screens.
 - `docs/` — Audit and verification references.
 
 ---
@@ -177,8 +177,8 @@ No real router IPs, MAC addresses, WireGuard keys, NextDNS profile IDs, or passw
 
 ## 📄 License
 
-Original **JioHOME OS** web UI, backends, installers, and automation scripts are Copyright (c) 2026 **[@smazumdar261-IN](https://github.com/smazumdar261-IN)** under [`LICENSE`](./LICENSE):
-- **Free to use & enhance:** you may use, modify, and build enhancements on top of JioHOME OS.
-- **Mandatory visible tribute:** every fork, website, or modified Web UI **must** display visible attribution crediting **[@smazumdar261-IN](https://github.com/smazumdar261-IN)** (`https://github.com/smazumdar261-IN/jiohome-os`) on both its project page and in the web interface, and must mark modifications clearly.
-- **Educational & non-commercial:** provided strictly for educational/personal OpenWrt learning without any brand endorsement.
+Original **OpenHome OS** web UI, backends, installers, and automation scripts are Copyright (c) 2026 **[@smazumdar261-IN](https://github.com/smazumdar261-IN)** under [`LICENSE`](./LICENSE):
+- **Free to use & enhance:** you may use, modify, and build enhancements on top of OpenHome OS.
+- **Mandatory visible tribute:** every fork, website, or modified Web UI **must** display visible attribution crediting **OpenHome OS by [@smazumdar261-IN](https://github.com/smazumdar261-IN)** (`https://github.com/smazumdar261-IN/jiohome-os`) on both its project page and in the web interface, and must mark modifications clearly.
+- **Educational & non-commercial:** provided strictly for educational/personal OpenWrt learning without any third-party brand endorsement.
 - Upstream OpenWrt / LuCI helpers (`restore_luci_mods` and `luci-backups/view/*`) remain under their respective **Apache-2.0 / GPL-2.0** licenses.

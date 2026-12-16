@@ -169,4 +169,4 @@ export const fileWrite = (path, data, mode) => ubusCall('file', 'write', mode !=
 export const fileExec = (command, params = []) => ubusCall('file', 'exec', { command, params });
 export const fileList = (path) => ubusCall('file', 'list', { path });
 
-export const sanitizeName = (s) => String(s || '').replace(/openwrt(\s*\+\s*snapshot|\s*snapshot)?/gi, 'Jio Home OS').trim();
+export const sanitizeName = (s) => String(s || '').replace(/openwrt(\s*\+\s*snapshot|\s*snapshot)?/gi, 'OpenHome OS').trim();

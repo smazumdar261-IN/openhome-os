@@ -1,6 +1,6 @@
 #!/bin/sh
 # jiohome-os-smazumdar261-IN.sh
-# JioHOME OS installer for OpenWrt routers over SSH.
+# OpenHome OS installer for OpenWrt routers over SSH.
 # Project: https://github.com/smazumdar261-IN/jiohome-os
 # Supports both apk (OpenWrt 24.10+/25.12+) and opkg (older releases).
 #
@@ -27,7 +27,7 @@
 #
 # Feature registry (parsed by install_jiohome_router.py and --list-features):
 # Format: # @FEATURE <id>|<default:on|off>|<required:0|1>|<label>|<packages>|<description>
-# @FEATURE core_ui|on|1|Core Router Web Interface|rpcd rpcd-mod-file rpcd-mod-luci rpcd-mod-ucode rpcd-mod-iwinfo rpcd-mod-rpcsys ucode ucode-mod-fs lua libuci-lua libubus-lua luci-lib-jsonc curl jsonfilter luci-base uhttpd uhttpd-mod-ubus ca-bundle iwinfo iw wifi-scripts irqbalance rpcd-mod-rrdns luci-light|Main JioHome web dashboard (/jiohomeos & root /), 6h Wi-Fi channel optimizer, jiohome-sysopt optimizer, and LuCI fallback.
+# @FEATURE core_ui|on|1|Core Router Web Interface|rpcd rpcd-mod-file rpcd-mod-luci rpcd-mod-ucode rpcd-mod-iwinfo rpcd-mod-rpcsys ucode ucode-mod-fs lua libuci-lua libubus-lua luci-lib-jsonc curl jsonfilter luci-base uhttpd uhttpd-mod-ubus ca-bundle iwinfo iw wifi-scripts irqbalance rpcd-mod-rrdns luci-light|Main OpenHome OS web dashboard (/openhomeos & root /), 6h Wi-Fi channel optimizer, sysopt optimizer, and LuCI fallback.
 # @FEATURE client_monitor|on|0|Connected Devices & Parental Controls|conntrack|Shows phones/PCs with friendly names and brands, lets you pause/block devices, and tracks live speed.
 # @FEATURE smart_connect|on|0|Smart Wi-Fi Band Steering (usteer)|usteer luci-app-usteer|Helps devices roam smoothly between 2.4 GHz and 5 GHz (Wi-Fi channel optimizer stays active either way).
 # @FEATURE wifi_schedule|on|0|Scheduled Wi-Fi Off / On Timer||Lets you automatically turn Wi-Fi off overnight or while away and back on at set times.
@@ -39,7 +39,7 @@
 # @FEATURE network_tools|on|0|Dual WAN Backup, DDNS, WOL & Terminal|mwan3 ddns-scripts watchcat etherwake ttyd|Backup internet failover, dynamic domain updates, auto connection recovery, Wake-on-LAN, and web terminal.
 # @FEATURE protection_upnp_dlna|on|0|Intrusion Blocker, UPnP & USB Media|banip miniupnpd-nftables minidlna|Blocks malicious IPs, enables gaming UPnP, and shares USB storage over DLNA.
 # @FEATURE restore_guard|on|0|Settings Protection & Memory Cleanup|zram-swap|Keeps custom UI pages intact after reboots/updates, runs daily backups, and cleans memory every 6 hours.
-# @FEATURE auto_updater|on|0|Automatic Dashboard Updates & Rollback||Checks daily for JioHome dashboard updates and keeps a quick rollback copy if needed.
+# @FEATURE auto_updater|on|0|Automatic Dashboard Updates & Rollback||Checks daily for OpenHome OS dashboard updates and keeps a quick rollback copy if needed.
 # @FEATURE extra_optional|off|0|Extra File Sharing & OpenVPN (Optional)|openvpn-openssl ksmbd-server|Optional SMB file server and OpenVPN; safely skipped if your firmware feed lacks kernel drivers.
 
 set -u
@@ -405,19 +405,21 @@ sync_lbu_only() {
 }
 
 # ---- deploy frontend, backend, scripts and hotplug hooks by feature -------
-say "Deploying Core JioHome Web UI & backends"
+say "Deploying Core OpenHome OS Web UI & backends"
 deploy_tree_dir "$FILES/www/claudejioidu" "$(target /www/claudejioidu)"
 deploy_tree_dir "$LBU/claudejioidu" "$(target /etc/luci-backups/claudejioidu)"
 deploy_file "$FILES/www/index.html" "$(target /www/index.html)"
 sync_lbu_only root-index.html
 if [ "$DRY_RUN" -eq 1 ]; then
-    printf '   [dry-run] symlink %s -> claudejioidu\n' "$(target /www/jiohomeos)"
+    printf '   [dry-run] symlink %s & %s -> claudejioidu\n' "$(target /www/openhomeos)" "$(target /www/jiohomeos)"
 else
     mkdir -p "$(target /www)"
-    if [ -d "$(target /www/jiohomeos)" ] && [ ! -L "$(target /www/jiohomeos)" ]; then
-        rm -rf "$(target /www/jiohomeos)"
-    fi
-    ln -sfn claudejioidu "$(target /www/jiohomeos)" || warn "Could not create /www/jiohomeos symlink"
+    for _lnk in "$(target /www/openhomeos)" "$(target /www/jiohomeos)"; do
+        if [ -d "$_lnk" ] && [ ! -L "$_lnk" ]; then
+            rm -rf "$_lnk"
+        fi
+        ln -sfn claudejioidu "$_lnk" || warn "Could not create $_lnk symlink"
+    done
 fi
 
 for f in \
@@ -560,7 +562,7 @@ if feature_enabled restore_guard; then
 fi
 
 if feature_enabled auto_updater; then
-    say "Deploying JioHome updater & rollback helpers"
+    say "Deploying OpenHome OS updater & rollback helpers"
     deploy_tree_dir "$FILES/usr/local/sbin" "$(target /usr/local/sbin)"
     UPD_CONF=$(target /etc/jiohome_update.conf)
     VER_SHARE=$(target /usr/local/share/jiohome/version)
@@ -615,7 +617,7 @@ if feature_enabled qos_sqm; then
             printf '   [dry-run] create clean empty %s (no placeholder MAC)\n' "$QOS_DST"
         else
             mkdir -p "$(dirname "$QOS_DST")"
-            printf '# Per-device QoS rules (managed by Jio Home OS)\n' > "$QOS_DST"
+            printf '# Per-device QoS rules (managed by OpenHome OS)\n' > "$QOS_DST"
             chmod 644 "$QOS_DST" 2>/dev/null || true
         fi
     else
@@ -821,14 +823,14 @@ svc_purpose() {
         jiohome-qos)           echo "applies per-device QoS bandwidth limits & DSCP" ;;
         wg-dns-init)           echo "seeds /tmp/dnsmasq.servers early at boot" ;;
         wg-watchdog)           echo "auto DNS failover to ISP DNS & loop-free recovery" ;;
-        restore_luci_mods)     echo "keeps custom JioHOME UI/RPCD/ACL files intact" ;;
+        restore_luci_mods)     echo "keeps custom OpenHome OS UI/RPCD/ACL files intact" ;;
         wifi_schedule)         echo "turns Wi-Fi off/on on your saved schedule" ;;
         cron)                  echo "runs scheduled optimizer, backup, zram & update jobs" ;;
         firewall)              echo "enforces nftables firewall & block rules" ;;
         dnsmasq)               echo "local DNS forwarder & DHCP server" ;;
         network)               echo "manages LAN, WAN & tunnel interfaces" ;;
         odhcpd)                echo "IPv6 DHCPv6 & router advertisements" ;;
-        rpcd)                  echo "handles ubus RPC calls for the JioHOME web UI" ;;
+        rpcd)                  echo "handles ubus RPC calls for the OpenHome OS web UI" ;;
         uhttpd)                echo "serves /jiohomeos, root / redirect & /cgi-bin/luci/" ;;
         wpad)                  echo "runs Wi-Fi AP & WPA2/WPA3 security" ;;
         sysntpd)               echo "keeps router clock synced for schedules & logs" ;;
@@ -845,7 +847,7 @@ svc_purpose() {
         sqm)                   echo "CAKE Smart Queue Management against bufferbloat" ;;
         tinyproxy)             echo "lightweight HTTP/HTTPS proxy helper" ;;
         wifi-channel-optimizer) echo "checks every 6h for less-crowded Wi-Fi channels" ;;
-        jiohome-daily-update)  echo "checks GitHub every 6h for JioHOME OS updates" ;;
+        jiohome-daily-update)  echo "checks GitHub every 6h for OpenHome OS updates" ;;
         *)                     echo "system service" ;;
     esac
 }
@@ -1011,7 +1013,7 @@ if [ -z "$DESTDIR" ] && [ "$DRY_RUN" -eq 0 ]; then
         printf '   * %-22s -> %s\n' "wg-watchdog (auto)" "auto-starts on NextDNS / DoH / AdGuard Home enable"
     fi
 fi
-echo "Open:  http://<ROUTER_LAN_IP>/jiohomeos   (or http://<ROUTER_LAN_IP>/)"
+echo "Open:  http://<ROUTER_LAN_IP>/openhomeos (or http://<ROUTER_LAN_IP>/)"
 echo "LuCI:  http://<ROUTER_LAN_IP>/cgi-bin/luci/ (fallback)"
 echo "Check: ubus -v list jiohome   (should list the jiohome methods)"
 echo "If a placeholder is still present, edit the file or rerun with deploy.conf."

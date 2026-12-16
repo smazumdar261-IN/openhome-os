@@ -81,7 +81,7 @@ case "$CHECK_OUT" in
             exit 0
         fi
         log "Downloading update from $TARBALL_URL..."
-        write_ota_state "downloading" "downloading" "$REMOTE_SHA" "1" "0" "Downloading JioHOME OS archive from GitHub..."
+        write_ota_state "downloading" "downloading" "$REMOTE_SHA" "1" "0" "Downloading OpenHome OS archive from GitHub..."
         TMP="$(mktemp -d)"
         TAR="$TMP/jiohome.tar.gz"
         dl_ok=0

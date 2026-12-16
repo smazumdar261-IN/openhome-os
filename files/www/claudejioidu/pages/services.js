@@ -5,7 +5,7 @@
 // UCI (ksmbd, samba4, minidlna, watchcat, dhcp), /etc/crontabs/root and /etc/init.d/* scripts.
 import { ubusCall, uciGet, uciSet, uciAdd, uciCommit, fileRead, fileWrite, fileExec } from '../ubus.js?v=9';
 import { esc, ic, head, panel, row, inp, sel, tg, acts, tbl, bd, toast, openModal } from '../ui.js?v=9';
-import { safeCall, safeUci, fetchSnapshot, confirmModal } from './shared.js?v=11';
+import { safeCall, safeUci, fetchSnapshot, confirmModal } from './shared.js?v=12';
 import { ico, iconBtn, statusDot, deviceIconSvg } from './icons.js?v=svc1';
 
 // ------------------------------------------------------------------------------------------------
@@ -109,7 +109,7 @@ const SVC_PURPOSE = {
   'jiohome-monitor': 'Monitors router CPU & temperature every 30s',
   'jiohome-perf': 'Applies kernel and network buffer tuning at boot',
   'jiohome-qos': 'Applies per-device QoS bandwidth limits & DSCP priority',
-  'restore_luci_mods': 'Preserves custom JioHOME UI, RPCD & ACL files across updates',
+  'restore_luci_mods': 'Preserves custom OpenHome OS UI, RPCD & ACL files across updates',
   'wifi_schedule': 'Turns Wi-Fi radios off and on according to your saved schedule',
   'wg-dns-init': 'Seeds /tmp/dnsmasq.servers early at boot for protected DNS',
   'wg-watchdog': 'Auto DNS failover to ISP DNS when NextDNS/AdGuard fails & loop-free recovery',
@@ -131,12 +131,12 @@ const SVC_PURPOSE = {
   'nlbwmon': 'Records per-device daily and monthly bandwidth usage',
   'odhcpd': 'IPv6 DHCPv6 server and router advertisements',
   'packet_steering': 'Spreads packet processing across multiple CPU cores',
-  'rpcd': 'Handles ubus RPC API calls for the JioHOME web UI',
+  'rpcd': 'Handles ubus RPC API calls for the OpenHome OS web UI',
   'sqm': 'CAKE Smart Queue Management to reduce lag and bufferbloat',
   'sysntpd': 'Synchronizes router clock with NTP time servers',
   'tinyproxy': 'Lightweight HTTP/HTTPS proxy helper',
   'ttyd': 'Web terminal service for System > Terminal',
-  'uhttpd': 'Web server serving /jiohomeos, root / redirect & /cgi-bin/luci/',
+  'uhttpd': 'Web server serving /openhomeos, root / redirect & /cgi-bin/luci/',
   'usteer': 'Smart Connect band steering between 2.4 GHz and 5 GHz Wi-Fi',
   'wan-led': 'Monitors WAN connectivity and drives router status LEDs',
   'watchcat': 'Auto-restarts WAN or reboots router if internet drops',
@@ -149,10 +149,10 @@ const SVC_PURPOSE = {
 function describeCronCmd(cmd) {
   const c = String(cmd || '');
   if (c.includes('wifi-channel-optimizer')) return 'Scans 2.4/5 GHz interference and switches channel only if >=25% cleaner (works with Smart Connect on or off).';
-  if (c.includes('restore_luci_mods start')) return 'Verifies and restores custom JioHOME UI, RPCD and ACL files if overwritten.';
-  if (c.includes('restore_luci_mods backup')) return 'Saves a daily backup snapshot of custom JioHOME UI files and configs.';
+  if (c.includes('restore_luci_mods start')) return 'Verifies and restores custom OpenHome OS UI, RPCD and ACL files if overwritten.';
+  if (c.includes('restore_luci_mods backup')) return 'Saves a daily backup snapshot of custom OpenHome OS UI files and configs.';
   if (c.includes('zram compact')) return 'Compacts compressed ZRAM swap memory to free RAM.';
-  if (c.includes('jiohome-daily-update')) return 'Checks daily for JioHOME OS dashboard updates (when auto-update is enabled).';
+  if (c.includes('jiohome-daily-update')) return 'Checks GitHub every 6h for OpenHome OS dashboard updates (when auto-update is enabled).';
   if (c.includes('touch /etc/banner && reboot')) return 'Scheduled Auto Reboot (uses 70s boot-loop guard).';
   if (c.includes('wifi_schedule.sh')) return 'Applies Scheduled Wi-Fi Off / On radio state.';
   return '';
@@ -277,7 +277,7 @@ export function registerServicePages(registerRoute) {
         : `${dlnaProbe ? '' : note('warn', 'alert', 'Config found, service missing', '<code>/etc/init.d/minidlna</code> was not found. Reinstall the package.')}
            <div class="sv-statrow">${dlnaProbe?.running ? statusDot('on', 'running') : statusDot('off', 'stopped')}<span class="sv-dim">${dlnaProbe?.enabled ? 'starts at boot' : 'does not start at boot'}</span></div>
            ${row('Enable MiniDLNA', tg(dlnaOn, 'DLNA Media Server', 'MiniDLNA', 'id="u-dl-en"'))}
-           ${row('Server name', inp(d.friendly_name || 'Jio Home Media', 'Jio Home Media', 'text', 'id="u-dl-name" maxlength="40"'), 'How the server appears on your TV.')}
+           ${row('Server name', inp(d.friendly_name || 'OpenHome Media', 'OpenHome Media', 'text', 'id="u-dl-name" maxlength="40"'), 'How the server appears on your TV.')}
            ${row('Media folders', inp(dirs.join(', '), '/mnt/sda1', 'text', 'id="u-dl-dir" spellcheck="false" autocapitalize="off"'), 'One or more absolute paths, separated by commas. Prefix a path with A, V or P (for example <code>V,/mnt/sda1/Movies</code>) to scan only audio, video or pictures.')}
            <div class="login-err hide" id="u-dl-err" role="alert"></div>
            <div class="form-actions"><button type="button" class="btn primary" id="u-dl-save">${ic('check')} Save DLNA</button></div>`;
@@ -297,7 +297,7 @@ export function registerServicePages(registerRoute) {
       const absPath = (p) => /^\/[^\0]*$/.test(p) && !p.split('/').includes('..');
 
       el.querySelector('#u-smb-save')?.addEventListener('click', async (e) => {
-        const name = el.querySelector('#u-sname').value.trim() || 'JioShare';
+        const name = el.querySelector('#u-sname').value.trim() || 'OpenHomeShare';
         const path = el.querySelector('#u-spath').value.trim() || '/mnt/sda1';
         if (!/^[\w .-]{1,32}$/.test(name)) return showErr('#u-smb-err', 'The share name may use letters, numbers, spaces, dot, dash and underscore (max 32).');
         if (!absPath(path)) return showErr('#u-smb-err', 'The directory must be an absolute path such as /mnt/sda1.');
@@ -330,7 +330,7 @@ export function registerServicePages(registerRoute) {
         if (bad) return showErr('#u-dl-err', `"${bad}" is not an absolute path.`);
         showErr('#u-dl-err', '');
         const btn = e.currentTarget; btn.disabled = true;
-        const vals = { enabled, ...(merged.length ? { media_dir: merged } : {}), friendly_name: el.querySelector('#u-dl-name').value.trim() || 'Jio Home Media' };
+        const vals = { enabled, ...(merged.length ? { media_dir: merged } : {}), friendly_name: el.querySelector('#u-dl-name').value.trim() || 'OpenHome Media' };
         try {
           if (dlnaEntry?.[0]) await uciSet('minidlna', dlnaEntry[0], vals);
           else await uciAdd('minidlna', 'minidlna', 'config', vals);

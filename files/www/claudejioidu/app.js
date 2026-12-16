@@ -1,20 +1,20 @@
-// Jio Home Router OS — Pure Claude Design Application Entry & Router
-import { login, logout, restoreSession, setAuthExpiredHandler, ubusCall, sanitizeName } from './ubus.js?v=9';
+// OpenHome OS — Pure ES Design Application Entry & Router
+import { login, logout, restoreSession, setAuthExpiredHandler, ubusCall, sanitizeName } from './ubus.js?v=10';
 import { esc, ic, toast } from './ui.js?v=9';
-import { registerGeneralPages } from './pages/general.js?v=30';
+import { registerGeneralPages } from './pages/general.js?v=31';
 import { registerProtectionPage } from './pages/protection.js?v=11';
 import { registerMapPage } from './pages/map.js?v=11';
 import { registerClientPages } from './pages/clients.js?v=19';
-import { registerWifiPages } from './pages/wifi.js?v=19';
-import { registerMeshPage } from './pages/mesh.js?v=2';
+import { registerWifiPages } from './pages/wifi.js?v=20';
+import { registerMeshPage } from './pages/mesh.js?v=3';
 import { registerSchedulePage } from './pages/wifi-schedule.js?v=2';
 import { registerNetworkPages } from './pages/network.js?v=17';
 import { registerSecurityPages } from './pages/security.js?v=15';
 import { registerFirewallPage } from './pages/firewall.js?v=4';
 import { registerDnsPages } from './pages/dns.js?v=17';
-import { registerServicePages } from './pages/services.js?v=12';
-import { registerSystemPages } from './pages/system.js?v=17';
-import { confirmModal, detectModel } from './pages/shared.js?v=11';
+import { registerServicePages } from './pages/services.js?v=13';
+import { registerSystemPages } from './pages/system.js?v=18';
+import { confirmModal, detectModel } from './pages/shared.js?v=12';
 
 const GROUPS = [
   {
@@ -170,8 +170,8 @@ function renderLogin(errMsg = '') {
         <div class="auth-hero-glow" aria-hidden="true"><i></i><i></i><i></i></div>
         <div class="auth-hero-body">
           <div class="auth-brand">
-            <img class="auth-logo jio-logo-light" src="./assets/jio-home-light-mode.png" alt="Jio Home — Smart Router Mesh OS">
-            <img class="auth-logo jio-logo-dark" src="./assets/jio-home-dark-mode.png" alt="Jio Home — Smart Router Mesh OS">
+            <img class="auth-logo jio-logo-light" src="./assets/jio-home-light-mode.png" alt="OpenHome OS — Smart Router Mesh OS">
+            <img class="auth-logo jio-logo-dark" src="./assets/jio-home-dark-mode.png" alt="OpenHome OS — Smart Router Mesh OS">
           </div>
           <h2>Experience smarter connectivity with complete control over your home network.</h2>
           <p class="lead">Everything runs on your router. Your data stays in your home.</p>
@@ -367,8 +367,8 @@ export function renderShell() {
   root().innerHTML = `
     <div class="app">
       <div class="brandbar">
-        <img class="brand-logo jio-logo-light" src="./assets/jio-home-light-mode.png" alt="Jio Home — Smart Router Mesh OS">
-        <img class="brand-logo jio-logo-dark" src="./assets/jio-home-dark-mode.png" alt="Jio Home — Smart Router Mesh OS">
+        <img class="brand-logo jio-logo-light" src="./assets/jio-home-light-mode.png" alt="OpenHome OS — Smart Router Mesh OS">
+        <img class="brand-logo jio-logo-dark" src="./assets/jio-home-dark-mode.png" alt="OpenHome OS — Smart Router Mesh OS">
       </div>
       <header class="topbar">
         <button type="button" class="tbtn hamburger" id="nav-open" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false">${ic('menu')}</button>

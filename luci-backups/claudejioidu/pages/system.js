@@ -1,7 +1,7 @@
 // System pages: admin, leds, firmware, software, log, processes, doctor, ping, terminal
 import { ubusCall, uciGet, uciSet, uciAdd, uciCommit, fileRead, fileExec } from '../ubus.js?v=9';
 import { esc, ic, head, panel, row, inp, sel, tg, tiles, kv, adv, seg, tbl, bd, fmtBytes, toast, openModal } from '../ui.js?v=9';
-import { safeCall, safeUci, findWanInterface, getWirelessStatus, confirmModal } from './shared.js?v=10';
+import { safeCall, safeUci, findWanInterface, getWirelessStatus, confirmModal } from './shared.js?v=12';
 
 const EXTRA_PKG_META = {
   'https-dns-proxy': { desc: 'Encrypted DNS (DoH) helper used by DNS presets and NextDNS.', cfg: 'DNS & Ad Blocking', href: '#dns' },
@@ -68,7 +68,7 @@ export function registerSystemPages(register) {
       el.innerHTML = `${head('Administration', 'Set router identity, timezone, root password, and SSH access.', 'System',
         `${ib('power', 'Reboot router', { cls: 'danger', attrs: 'id="adm-reb"', text: 'Reboot' })}`)}
         ${panel('System Identity & Time', `
-          ${row('Router hostname', inp(s.hostname || 'JioHome', 'JioHome', 'text', 'id="ad-host"'))}
+          ${row('Router hostname', inp(s.hostname || 'OpenHome', 'OpenHome', 'text', 'id="ad-host"'))}
           ${row('Timezone', inp(s.zonename || 'Asia/Kolkata', 'Asia/Kolkata', 'text', 'id="ad-zn"'))}
           ${row('NTP time servers', inp(ntpServers, '0.openwrt.pool.ntp.org', 'text', 'id="ad-ntp"'))}
           <div class="form-actions">${ib('save', 'Save identity', { cls: 'sx-save js-sys-save', text: 'Save identity' })}</div>
@@ -94,7 +94,7 @@ export function registerSystemPages(register) {
       el.querySelector('.js-sys-save').onclick = async () => {
         if (sysEntry?.[0]) {
           await uciSet('system', sysEntry[0], {
-            hostname: el.querySelector('#ad-host').value.trim() || 'JioHome',
+            hostname: el.querySelector('#ad-host').value.trim() || 'OpenHome',
             zonename: el.querySelector('#ad-zn').value.trim() || 'UTC',
           });
         }
@@ -235,7 +235,7 @@ export function registerSystemPages(register) {
         <div class="acts2" style="margin-top:12px;gap:10px;flex-wrap:wrap">
           ${ib('refresh', 'Check GitHub for updates', { cls: '', attrs: `id="ota-check"${ota.running ? ' disabled' : ''}`, text: 'Check GitHub Now' })}
           ${ib('download', 'Install latest commit from GitHub', { cls: ota.update_available ? 'primary' : '', attrs: `id="ota-apply"${canInstall ? '' : ' disabled'}`, text: ota.update_available ? 'Update Now' : 'Re-sync Latest' })}
-          ${ib('restore', 'Restore previous JioHome OS snapshot', { cls: '', attrs: `id="ota-rollback"${ota.has_rollback && !ota.running ? '' : ' disabled'}`, text: 'Rollback Previous' })}
+          ${ib('restore', 'Restore previous OpenHome OS snapshot', { cls: '', attrs: `id="ota-rollback"${ota.has_rollback && !ota.running ? '' : ' disabled'}`, text: 'Rollback Previous' })}
         </div>
         ${adv('How GitHub auto-updates work', `
           <p style="margin:0 0 8px">Every push to the <code>${esc(ota.branch || 'main')}</code> branch of <code>${esc(ota.repo || 'smazumdar261-IN/jiohome-os')}</code> updates the branch commit hash. Routers check that hash cleanly via <code>git-upload-pack</code> (no API rate limits).</p>
@@ -250,13 +250,13 @@ export function registerSystemPages(register) {
     if (!ctx.alive()) return;
     let curOta = otaInit || {};
 
-    el.innerHTML = `${head('Firmware & Backup', 'Configure automatic GitHub JioHome OS updates, back up router settings, or flash sysupgrade firmware.', 'System')}
+    el.innerHTML = `${head('Firmware & Backup', 'Configure automatic GitHub OpenHome OS updates, back up router settings, or flash sysupgrade firmware.', 'System')}
       ${tiles([
-        ['Hardware model', board?.model || 'Jio Router', board?.board_name || ''],
-        ['Firmware release', board?.release?.version || 'Jio Home OS', board?.release?.target || ''],
+        ['Hardware model', board?.model || 'OpenHome Router', board?.board_name || ''],
+        ['Firmware release', board?.release?.version || 'OpenHome OS', board?.release?.target || ''],
         ['Kernel version', board?.kernel || '—', 'Linux kernel'],
       ])}
-      ${panel('JioHome OS GitHub Auto-Updates', `<div id="ota-slot">${renderOtaSection(curOta)}</div>`, bd(curOta?.auto_update ? 'Auto On' : 'Manual'))}
+      ${panel('OpenHome OS GitHub Auto-Updates', `<div id="ota-slot">${renderOtaSection(curOta)}</div>`, bd(curOta?.auto_update ? 'Auto On' : 'Manual'))}
       ${panel('Configuration Backup & Restore', `
         <p class="hint" style="margin:0 0 14px">Save all files in <code>/etc/config</code> and router settings to a portable <code>.tar.gz</code> archive before major changes.</p>
         <div class="acts2" style="margin-bottom:16px">
@@ -363,7 +363,7 @@ export function registerSystemPages(register) {
       const appBtn = el.querySelector('#ota-apply');
       if (appBtn) {
         appBtn.onclick = () => confirmModal(
-          'Install JioHome OS from GitHub?',
+          'Install OpenHome OS from GitHub?',
           `Download and apply commit ${shortSha(curOta.remote_sha)} from ${curOta.repo || 'smazumdar261-IN/jiohome-os'} (${curOta.branch || 'main'})? Existing router configs and credentials are preserved, and a rollback snapshot is saved first.`,
           'Download & Install',
           false,
@@ -377,13 +377,13 @@ export function registerSystemPages(register) {
       const rbBtn = el.querySelector('#ota-rollback');
       if (rbBtn) {
         rbBtn.onclick = () => confirmModal(
-          'Rollback to previous JioHome OS?',
-          'Restore custom JioHome OS UI and backend files from the saved previous snapshot?',
+          'Rollback to previous OpenHome OS?',
+          'Restore custom OpenHome OS UI and backend files from the saved previous snapshot?',
           'Rollback Now',
           true,
           async () => {
             await ubusCall('jiohome', 'ota_rollback', {});
-            toast('Restoring previous JioHome OS snapshot…');
+            toast('Restoring previous OpenHome OS snapshot…');
             pollUntilDone('Rollback');
           }
         );
@@ -851,7 +851,7 @@ export function registerSystemPages(register) {
 
   // 9. TERMINAL
   register('terminal', async (el, ctx) => {
-    const history = [{ type: 'p', text: 'Jio Home OS Root Shell ready. Run commands directly via router ubus.' }];
+    const history = [{ type: 'p', text: 'OpenHome OS Root Shell ready. Run commands directly via router ubus.' }];
     const cmdHist = [];
     let histPos = -1;
 
@@ -859,7 +859,7 @@ export function registerSystemPages(register) {
       if (!cmd.trim()) return;
       cmdHist.unshift(cmd);
       histPos = -1;
-      history.push({ type: 'p', text: `root@jiohome:~# ${cmd}` });
+      history.push({ type: 'p', text: `root@openhome:~# ${cmd}` });
       paint();
       const r = await safeCall('openwrt.services', 'term_exec', { cmd })
         || await fileExec('sh', ['-c', cmd]).catch((e) => ({ stderr: e.message }));

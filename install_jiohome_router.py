@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Interactive JioHome OS installer wrapper for fresh OpenWrt / JIDU6801 routers.
+Interactive OpenHome OS installer wrapper for fresh OpenWrt / JIDU6801 routers.
 
 Discovers available functions and flags directly from:
   github-jiohome-os/jiohome-os-smazumdar261-IN.sh
@@ -44,7 +44,7 @@ GITHUB_REPO = "https://github.com/smazumdar261-IN/jiohome-os"
 
 
 def print_banner() -> None:
-    """Display the JioHOME OS attribution banner cleanly."""
+    """Display the OpenHome OS attribution banner cleanly."""
     tty = sys.stdout.isatty()
     c_cyan = "\033[1;36m" if tty else ""
     c_bold = "\033[1m" if tty else ""
@@ -57,7 +57,7 @@ def print_banner() -> None:
         pad = max(0, w - 2 - len(text))
         return f"| {color}{text}{c_rst if color else ''}{' ' * pad} |"
     print(f"{c_cyan}{top}{c_rst}")
-    print(row("JioHOME OS  -  OpenWrt Router Installer", c_bold + c_cyan))
+    print(row("OpenHome OS  -  OpenWrt Router Installer", c_bold + c_cyan))
     print(row(f"Developed by : {GITHUB_PROFILE}"))
     print(row(f"Project Link : {GITHUB_REPO}"))
     print(row("If you like it, please rate / star my project on GitHub!", c_gold))
@@ -338,7 +338,7 @@ def curses_select_features(features: List[Feature]) -> Optional[List[Feature]]:
         while True:
             stdscr.erase()
             max_y, max_x = stdscr.getmaxyx()
-            header = "JioHome OS Feature Selector  [Up/Down: move | Space: toggle | a: all | n: minimal | Enter: install | q: quit]"
+            header = "OpenHome OS Feature Selector  [Up/Down: move | Space: toggle | a: all | n: minimal | Enter: install | q: quit]"
             stdscr.addnstr(0, 0, header, max_x - 1, curses.A_BOLD)
             stdscr.addnstr(1, 0, "-" * min(len(header), max_x - 1), max_x - 1)
 
@@ -402,7 +402,7 @@ def curses_select_features(features: List[Feature]) -> Optional[List[Feature]]:
 def plain_select_features(features: List[Feature]) -> Optional[List[Feature]]:
     """Numbered toggle checklist fallback for non-curses terminals."""
     while True:
-        print("\nAvailable JioHome OS Functions:")
+        print("\nAvailable OpenHome OS Functions:")
         for i, f in enumerate(features, 1):
             mark = "[*]" if f.required else ("[x]" if f.enabled else "[ ]")
             req_tag = " (required)" if f.required else ""
@@ -453,7 +453,7 @@ def confirm_wan_before_packages(wan_route: str, auto_yes: bool) -> Tuple[bool, b
     """
     print("\n!! WAN Port Reminder:")
     print("   Please make sure an active internet cable is plugged into the router's WAN port")
-    print("   before updating package lists and installing JioHome OS features.")
+    print("   before updating package lists and installing OpenHome OS features.")
     if wan_route == "down":
         print("   Warning: the router currently reports no default WAN route (WAN appears down).")
 
@@ -490,7 +490,7 @@ def fetch_preflight(session: RouterSession) -> Dict[str, str]:
         "else echo PM=none; fi; "
         "echo OVERLAY_FREE=$(df -h /overlay 2>/dev/null | awk 'NR==2{print $4}'); "
         "ip route show default 2>/dev/null | grep -q '^default' && echo WAN_ROUTE=up || echo WAN_ROUTE=down; "
-        "([ -e /www/jiohomeos ] || [ -d /www/claudejioidu ]) && echo EXISTING_UI=yes || echo EXISTING_UI=no"
+        "([ -e /www/openhomeos ] || [ -e /www/jiohomeos ] || [ -d /www/claudejioidu ]) && echo EXISTING_UI=yes || echo EXISTING_UI=no"
     )
     rc, out, err = session.run(script, timeout=15)
     if rc != 0:
@@ -519,7 +519,7 @@ def prompt_optional_placeholders() -> Dict[str, str]:
 
 
 def verify_web_ui(host: str, session: RouterSession) -> Tuple[bool, str]:
-    """Check /jiohomeos, root / redirect, /cgi-bin/luci/ fallback, and ubus jiohome."""
+    """Check /openhomeos (and /jiohomeos alias), root / redirect, /cgi-bin/luci/ fallback, and ubus jiohome."""
     ctx = ssl.create_default_context()
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE
@@ -541,12 +541,14 @@ def verify_web_ui(host: str, session: RouterSession) -> Tuple[bool, str]:
     luci_ok = False
 
     for scheme in ("http", "https"):
-        st, final_url, body = _fetch(f"{scheme}://{host}/jiohomeos")
-        if st == 200 and ("Jio Home OS" in body or "app.js" in body):
+        st, final_url, body = _fetch(f"{scheme}://{host}/openhomeos")
+        if st != 200:
+            st, final_url, body = _fetch(f"{scheme}://{host}/jiohomeos")
+        if st == 200 and ("OpenHome OS" in body or "Jio Home OS" in body or "app.js" in body):
             reachable_scheme = scheme
             jio_url = final_url
             rst, rfinal, rbody = _fetch(f"{scheme}://{host}/")
-            if rst == 200 and ("/jiohomeos/" in rbody or "/jiohomeos/" in rfinal or "Jio Home OS" in rbody):
+            if rst == 200 and ("/openhomeos/" in rbody or "/openhomeos/" in rfinal or "/jiohomeos/" in rbody or "OpenHome OS" in rbody):
                 root_ok = True
             lst, _, _ = _fetch(f"{scheme}://{host}/cgi-bin/luci/")
             luci_ok = lst in (200, 301, 302, 403)
@@ -556,16 +558,16 @@ def verify_web_ui(host: str, session: RouterSession) -> Tuple[bool, str]:
     ubus_ok = rc == 0 and "jiohome" in out
 
     if jio_url:
-        root_note = f"{reachable_scheme}://{host}/ -> /jiohomeos/" if root_ok else f"check root {reachable_scheme}://{host}/"
+        root_note = f"{reachable_scheme}://{host}/ -> /openhomeos/" if root_ok else f"check root {reachable_scheme}://{host}/"
         luci_note = "LuCI fallback /cgi-bin/luci/ OK" if luci_ok else "LuCI fallback check inconclusive"
         ubus_note = "ubus 'jiohome' registered" if ubus_ok else "ubus 'jiohome' empty (check rpcd)"
         return True, f"Web UI reachable at {jio_url} ({root_note}; {luci_note}; {ubus_note})."
-    return False, "Could not reach /jiohomeos over HTTP/HTTPS (check firewall/uhttpd or router LAN routing)."
+    return False, "Could not reach /openhomeos over HTTP/HTTPS (check firewall/uhttpd or router LAN routing)."
 
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Interactive installer for JioHome OS on OpenWrt / JIDU6801 routers."
+        description="Interactive installer for OpenHome OS on OpenWrt / JIDU6801 routers."
     )
     parser.add_argument("--host", help="Target OpenWrt router IP/hostname (prompted if omitted)")
     parser.add_argument("--user", default="root", help="SSH username (default: root)")
@@ -660,7 +662,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 print("Cancelled.")
                 return 0
 
-        print(">> Packing and uploading JioHome OS bundle...")
+        print(">> Packing and uploading OpenHome OS bundle...")
         tar_bytes = build_tar_gz_bytes(args.bundle, include_deploy_conf=False)
         session.upload_bundle(tar_bytes, REMOTE_STAGE)
 

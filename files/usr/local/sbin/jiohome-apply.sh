@@ -1,5 +1,5 @@
 #!/bin/sh
-# jiohome-apply.sh -- apply a new version of JioHome OS or a custom files archive.
+# jiohome-apply.sh -- apply a new version of OpenHome OS or a custom files archive.
 # Usage: jiohome-apply.sh --source <tar.gz or directory> [--sha <commit_sha>] [--dry-run]
 # Supports:
 #   1) Full GitHub/bundle tarball or directory containing jiohome-os-smazumdar261-IN.sh + files/
@@ -56,10 +56,10 @@ if [ ! -f "$BUNDLE_DIR/jiohome-os-smazumdar261-IN.sh" ] && [ ! -d "$BUNDLE_DIR/f
     fi
 fi
 
-# Case 1: Full JioHome OS bundle (jiohome-os-smazumdar261-IN.sh + files/)
+# Case 1: Full OpenHome OS bundle (jiohome-os-smazumdar261-IN.sh + files/)
 if [ -f "$BUNDLE_DIR/jiohome-os-smazumdar261-IN.sh" ] && [ -d "$BUNDLE_DIR/files" ]; then
     if [ "$DRY" = "1" ]; then
-        log "[dry-run] detected full JioHome OS bundle at $BUNDLE_DIR"
+        log "[dry-run] detected full OpenHome OS bundle at $BUNDLE_DIR"
         log "[dry-run] would save previous snapshot, verify space, and run jiohome-os-smazumdar261-IN.sh --no-packages"
         exit 0
     fi
@@ -67,7 +67,7 @@ if [ -f "$BUNDLE_DIR/jiohome-os-smazumdar261-IN.sh" ] && [ -d "$BUNDLE_DIR/files
     free_space_check "$BUNDLE_DIR/files"
     log "Creating single-slot previous snapshot..."
     previous_save
-    log "Running JioHome OS bundle installer (--no-packages)..."
+    log "Running OpenHome OS bundle installer (--no-packages)..."
     JIOHOME_TARGET_SHA="$TARGET_SHA" sh "$BUNDLE_DIR/jiohome-os-smazumdar261-IN.sh" --no-packages || die "bundle installer failed"
     write_manifest
     log "Bundle apply complete."

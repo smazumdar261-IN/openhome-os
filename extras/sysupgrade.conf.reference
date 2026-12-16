@@ -57,6 +57,7 @@
 /etc/config/ttyd
 /etc/clientmonitor_names.json
 /www/claudejioidu/
+/www/openhomeos
 /www/jiohomeos
 /www/index.html
 /usr/libexec/jiohome-backend.lua

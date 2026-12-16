@@ -1,7 +1,7 @@
 // Wi-Fi & Mesh pages: wireless, guest, mesh, extend, wifi-schedule, channel-analysis
 import { ubusCall, uciGet, uciSet, uciAdd, uciDelete, uciCommit, uciApply, uciConfirm, uciRevert, fileExec } from '../ubus.js?v=9';
 import { esc, ic, head, panel as basePanel, row, inp, sel, tg, acts, tiles, kv, adv, seg, tbl, btn, bd, sigHtml, toast, openModal, openKeep } from '../ui.js?v=9';
-import { safeCall, safeUci, bandLabel, dbmToBars, fetchSnapshot, getWirelessStatus, confirmModal } from './shared.js?v=11';
+import { safeCall, safeUci, bandLabel, dbmToBars, fetchSnapshot, getWirelessStatus, confirmModal } from './shared.js?v=12';
 import { ico } from './icons.js?v=1';
 import { loadCaps, describeCaps, chip } from './wifi-caps.js?v=1';
 
@@ -1027,7 +1027,7 @@ export function registerWifiPages(registerRoute) {
           <section class="ms-note">${ico('mesh')}<div><b>Have an Ethernet cable? Use it instead.</b><span>A second OpenWrt router on a LAN cable keeps full speed and gives real roaming (see <a href="#mesh">EasyMesh &amp; Roaming</a>). A wireless repeater shares one radio's airtime and the router may have to move your Wi-Fi channel to match the upstream network.</span></div></section>
           ${(() => { const sc = describeCaps(capsRaw, []).find((r) => r.id === 'scan'); return sc && sc.state !== 'active' && capsRaw ? `<section class="ms-note warn" role="alert">${ico('alert')}<div><b>Wi-Fi scanning is ${esc(sc.state)}</b><span>${esc(sc.detail)}</span></div></section>` : ''; })()}
           ${panel('1. Choose upstream Wi-Fi network', `
-            <p class="hint" style="margin:0 0 12px">Select the router network you want Jio Home Router to repeat.</p>
+            <p class="hint" style="margin:0 0 12px">Select the router network you want OpenHome Router to repeat.</p>
             ${scanning && !networks.length ? `<div class="empty">Scanning 2.4 GHz and 5 GHz airwaves…</div>` :
               networks.length ? `<div class="devlist">${networks.map((ap, i) => `
                 <button type="button" class="devrow2 devlist-row" data-ap="${i}">
