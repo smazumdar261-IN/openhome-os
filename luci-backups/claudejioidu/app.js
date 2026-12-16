@@ -170,8 +170,8 @@ function renderLogin(errMsg = '') {
         <div class="auth-hero-glow" aria-hidden="true"><i></i><i></i><i></i></div>
         <div class="auth-hero-body">
           <div class="auth-brand">
-            <img class="auth-logo jio-logo-light" src="./assets/openhome-light-mode.jpg?v=1" alt="OpenHome OS — Consumer Router UI for OpenWrt">
-            <img class="auth-logo jio-logo-dark" src="./assets/openhome-dark-mode.jpg?v=1" alt="OpenHome OS — Consumer Router UI for OpenWrt">
+            <img class="auth-logo jio-logo-light" src="./assets/openhome-light-mode.png?v=2" alt="OpenHome OS — Consumer Router UI for OpenWrt">
+            <img class="auth-logo jio-logo-dark" src="./assets/openhome-dark-mode.png?v=2" alt="OpenHome OS — Consumer Router UI for OpenWrt">
           </div>
           <h2>Experience smarter connectivity with complete control over your home network.</h2>
           <p class="lead">Everything runs on your router. Your data stays in your home.</p>
@@ -367,8 +367,8 @@ export function renderShell() {
   root().innerHTML = `
     <div class="app">
       <div class="brandbar">
-        <img class="brand-logo jio-logo-light" src="./assets/openhome-light-mode.jpg?v=1" alt="OpenHome OS — Consumer Router UI for OpenWrt">
-        <img class="brand-logo jio-logo-dark" src="./assets/openhome-dark-mode.jpg?v=1" alt="OpenHome OS — Consumer Router UI for OpenWrt">
+        <img class="brand-logo jio-logo-light" src="./assets/openhome-light-mode.png?v=2" alt="OpenHome OS — Consumer Router UI for OpenWrt">
+        <img class="brand-logo jio-logo-dark" src="./assets/openhome-dark-mode.png?v=2" alt="OpenHome OS — Consumer Router UI for OpenWrt">
       </div>
       <header class="topbar">
         <button type="button" class="tbtn hamburger" id="nav-open" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false">${ic('menu')}</button>

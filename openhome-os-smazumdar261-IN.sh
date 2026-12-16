@@ -420,11 +420,15 @@ else
         fi
         ln -sfn claudejioidu "$_lnk" || warn "Could not create $_lnk symlink"
     done
-    # Remove retired legacy logo PNGs & renamed pre-OpenHome filenames cleanly
+    # Remove retired legacy logo PNGs/JPEGs & renamed pre-OpenHome filenames cleanly
     rm -f "$(target /www/claudejioidu/assets/jio-home-light-mode.png)" \
           "$(target /www/claudejioidu/assets/jio-home-dark-mode.png)" \
+          "$(target /www/claudejioidu/assets/openhome-light-mode.jpg)" \
+          "$(target /www/claudejioidu/assets/openhome-dark-mode.jpg)" \
           "$(target /etc/luci-backups/claudejioidu/assets/jio-home-light-mode.png)" \
           "$(target /etc/luci-backups/claudejioidu/assets/jio-home-dark-mode.png)" \
+          "$(target /etc/luci-backups/claudejioidu/assets/openhome-light-mode.jpg)" \
+          "$(target /etc/luci-backups/claudejioidu/assets/openhome-dark-mode.jpg)" \
           "$(target /usr/libexec/jiohome-backend.lua)" \
           "$(target /etc/luci-backups/jiohome-backend.lua)" \
           "$(target /usr/sbin/jiohome-version-check)" \
