@@ -96,7 +96,7 @@ git clone https://github.com/smazumdar261-IN/openhome-os.git
 cd openhome-os
 
 # 2. Launch the interactive installer
-python3 install_jiohome_router.py --host <ROUTER_LAN_IP>
+python3 install_openhome_router.py --host <ROUTER_LAN_IP>
 ```
 
 What the installer does interactively:
@@ -107,10 +107,10 @@ What the installer does interactively:
 5. Deploys OpenHome OS, configures `/openhomeos` (`/jiohomeos` alias) + root `/` redirect + `/cgi-bin/luci/` fallback, starts all services, and verifies HTTP `200`.
 
 Useful flags:
-- `python3 install_jiohome_router.py --list-features` — inspect all discovered modules and required packages.
-- `python3 install_jiohome_router.py --host <IP> --dry-run` — preview actions without modifying the router.
-- `python3 install_jiohome_router.py --host <IP> --no-packages` — update UI/scripts only without touching `apk`/`opkg`.
-- `python3 install_jiohome_router.py --host <IP> --yes` — non-interactive install with default-on features.
+- `python3 install_openhome_router.py --list-features` — inspect all discovered modules and required packages.
+- `python3 install_openhome_router.py --host <IP> --dry-run` — preview actions without modifying the router.
+- `python3 install_openhome_router.py --host <IP> --no-packages` — update UI/scripts only without touching `apk`/`opkg`.
+- `python3 install_openhome_router.py --host <IP> --yes` — non-interactive install with default-on features.
 
 ---
 
@@ -125,14 +125,14 @@ ssh root@<ROUTER_LAN_IP>
 cd /tmp/github-jiohome-os
 
 # 3. Preview (optional) and install
-sh jiohome-os-smazumdar261-IN.sh --dry-run
-sh jiohome-os-smazumdar261-IN.sh
+sh openhome-os-smazumdar261-IN.sh --dry-run
+sh openhome-os-smazumdar261-IN.sh
 ```
 
 Select specific modules with `--features`:
 
 ```sh
-sh jiohome-os-smazumdar261-IN.sh --features core_ui,client_monitor,smart_connect,wifi_schedule,dns_filtering,auto_updater
+sh openhome-os-smazumdar261-IN.sh --features core_ui,client_monitor,smart_connect,wifi_schedule,dns_filtering,auto_updater
 ```
 
 ---
@@ -159,8 +159,8 @@ Once installed with `auto_updater` (enabled by default):
 
 ## 📦 Repository Layout
 
-- `jiohome-os-smazumdar261-IN.sh` — Idempotent OpenWrt installer supporting `apk` & `opkg`, `--destdir`, `--dry-run`, `--no-packages`, `--features`, and `--list-features`.
-- `install_jiohome_router.py` — Cross-platform interactive Python installer wrapper.
+- `openhome-os-smazumdar261-IN.sh` — Idempotent OpenWrt installer supporting `apk` & `opkg`, `--destdir`, `--dry-run`, `--no-packages`, `--features`, and `--list-features`.
+- `install_openhome_router.py` — Cross-platform interactive Python installer wrapper.
 - `files/` — Root-relative router payload (`/www/claudejioidu/`, `/usr/libexec/`, `/usr/sbin/`, `/usr/local/sbin/`, `/etc/init.d/`, `/etc/hotplug.d/`, `/etc/config/` templates installed only when absent).
 - `luci-backups/` — Sanitized `/etc/luci-backups/` persistence mirror for `restore_luci_mods` (excludes live secrets/configs).
 - `templates/` & `extras/` — Safe credential examples (`*.example`), `crontab.snippet`, `rc.local.snippet`, and `sysupgrade.conf.reference`.

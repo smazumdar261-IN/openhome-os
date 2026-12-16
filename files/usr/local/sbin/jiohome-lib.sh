@@ -9,11 +9,10 @@ PREV_MANIFEST="$STATE_DIR/previous.manifest"
 
 # Managed (custom jiohome) file list: explicit files + directories (walked recursively).
 JIOHOME_MANAGED_DIRS="/www/claudejioidu /etc/luci-backups/claudejioidu"
-JIOHOME_MANAGED_FILES="/usr/libexec/clientmonitor-backend.lua /usr/libexec/adguard-lan-backend.lua /usr/libexec/openwrt-services-backend.lua /usr/libexec/jiohome-backend.lua /usr/libexec/jiohome-monitor.sh /usr/bin/wifi_schedule.sh /etc/hotplug.d/dhcp/10-clientmonitor-quarantine /usr/libexec/rpcd/adguard-overview /usr/libexec/rpcd/jiohome /usr/libexec/rpcd/luci.adguard_lan /usr/libexec/rpcd/luci.clientmonitor /usr/libexec/rpcd/openwrt.services /usr/share/rpcd/acl.d/clientmonitor.json /usr/share/rpcd/acl.d/adguard-overview.json /usr/share/rpcd/acl.d/luci-app-adguard-lan.json /usr/share/rpcd/acl.d/openwrt-services.json /usr/share/rpcd/acl.d/jiohome.json /usr/local/sbin/jiohome-apply.sh /usr/local/sbin/jiohome-backup.sh /usr/local/sbin/jiohome-daily-update.sh /usr/local/sbin/jiohome-install-archive.sh /usr/local/sbin/jiohome-lib.sh /usr/local/sbin/jiohome-restore-previous.sh /usr/local/sbin/jiohome-update-check.sh"
-
-log() { printf '[jiohome] %s\n' "$*"; }
-warn() { printf '[jiohome][WARN] %s\n' "$*" >&2; }
-die() { printf '[jiohome][ERR] %s\n' "$*" >&2; exit 1; }
+JIOHOME_MANAGED_FILES="/usr/libexec/clientmonitor-backend.lua /usr/libexec/adguard-lan-backend.lua /usr/libexec/openwrt-services-backend.lua /usr/libexec/openhome-backend.lua /usr/libexec/jiohome-monitor.sh /usr/bin/wifi_schedule.sh /etc/hotplug.d/dhcp/10-clientmonitor-quarantine /usr/libexec/rpcd/adguard-overview /usr/libexec/rpcd/jiohome /usr/libexec/rpcd/luci.adguard_lan /usr/libexec/rpcd/luci.clientmonitor /usr/libexec/rpcd/openwrt.services /usr/share/rpcd/acl.d/clientmonitor.json /usr/share/rpcd/acl.d/adguard-overview.json /usr/share/rpcd/acl.d/luci-app-adguard-lan.json /usr/share/rpcd/acl.d/openwrt-services.json /usr/share/rpcd/acl.d/jiohome.json /usr/local/sbin/jiohome-apply.sh /usr/local/sbin/jiohome-backup.sh /usr/local/sbin/openhome-daily-update.sh /usr/local/sbin/jiohome-install-archive.sh /usr/local/sbin/jiohome-lib.sh /usr/local/sbin/jiohome-restore-previous.sh /usr/local/sbin/openhome-update-check.sh"
+log() { printf '[openhome] %s\n' "$*"; }
+warn() { printf '[openhome][WARN] %s\n' "$*" >&2; }
+die() { printf '[openhome][ERR] %s\n' "$*" >&2; exit 1; }
 
 # rel_of <abs-path> -> path relative to JIOHOME_ROOT
 rel_of() {

@@ -1,11 +1,11 @@
 #!/bin/sh
-# jiohome-os-smazumdar261-IN.sh
+# openhome-os-smazumdar261-IN.sh
 # OpenHome OS installer for OpenWrt routers over SSH.
 # Project: https://github.com/smazumdar261-IN/openhome-os
 # Supports both apk (OpenWrt 24.10+/25.12+) and opkg (older releases).
 #
 # Usage:
-#   sh jiohome-os-smazumdar261-IN.sh [options]
+#   sh openhome-os-smazumdar261-IN.sh [options]
 #
 #   --no-packages        never install packages
 #   --dry-run            print every action, change nothing
@@ -25,7 +25,7 @@
 # Any value you leave empty stays as its <YOUR_...> placeholder (except jiohome_qos,
 # which stays empty when JIO_MAC is unset so jiohome-qos-apply emits no warning).
 #
-# Feature registry (parsed by install_jiohome_router.py and --list-features):
+# Feature registry (parsed by install_openhome_router.py and --list-features):
 # Format: # @FEATURE <id>|<default:on|off>|<required:0|1>|<label>|<packages>|<description>
 # @FEATURE core_ui|on|1|Core Router Web Interface|rpcd rpcd-mod-file rpcd-mod-luci rpcd-mod-ucode rpcd-mod-iwinfo rpcd-mod-rpcsys ucode ucode-mod-fs lua libuci-lua libubus-lua luci-lib-jsonc curl jsonfilter luci-base uhttpd uhttpd-mod-ubus ca-bundle iwinfo iw wifi-scripts irqbalance rpcd-mod-rrdns luci-light|Main OpenHome OS web dashboard (/openhomeos & root /), 6h Wi-Fi channel optimizer, sysopt optimizer, and LuCI fallback.
 # @FEATURE client_monitor|on|0|Connected Devices & Parental Controls|conntrack|Shows phones/PCs with friendly names and brands, lets you pause/block devices, and tracks live speed.
@@ -420,15 +420,21 @@ else
         fi
         ln -sfn claudejioidu "$_lnk" || warn "Could not create $_lnk symlink"
     done
-    # Remove retired legacy logo PNGs if replaced by openhome-*.jpg
+    # Remove retired legacy logo PNGs & renamed pre-OpenHome filenames cleanly
     rm -f "$(target /www/claudejioidu/assets/jio-home-light-mode.png)" \
           "$(target /www/claudejioidu/assets/jio-home-dark-mode.png)" \
           "$(target /etc/luci-backups/claudejioidu/assets/jio-home-light-mode.png)" \
-          "$(target /etc/luci-backups/claudejioidu/assets/jio-home-dark-mode.png)" 2>/dev/null || true
+          "$(target /etc/luci-backups/claudejioidu/assets/jio-home-dark-mode.png)" \
+          "$(target /usr/libexec/jiohome-backend.lua)" \
+          "$(target /etc/luci-backups/jiohome-backend.lua)" \
+          "$(target /usr/sbin/jiohome-version-check)" \
+          "$(target /etc/luci-backups/jiohome-version-check)" \
+          "$(target /usr/local/sbin/jiohome-daily-update.sh)" \
+          "$(target /usr/local/sbin/jiohome-update-check.sh)" 2>/dev/null || true
 fi
 
 for f in \
-    /usr/libexec/jiohome-backend.lua \
+    /usr/libexec/openhome-backend.lua \
     /usr/libexec/rpcd/jiohome \
     /usr/share/rpcd/acl.d/jiohome.json \
     /usr/libexec/jiohome-monitor.sh \
@@ -438,14 +444,14 @@ for f in \
     /etc/sysctl.d/99-performance-buffers.conf \
     /usr/sbin/jiohome-check \
     /usr/sbin/jiohome-netcheck \
-    /usr/sbin/jiohome-version-check \
+    /usr/sbin/openhome-version-check \
     /usr/sbin/jiohome-sysoptd
 do
     deploy_file "$FILES$f" "$(target "$f")"
 done
 for l in \
-    jiohome-backend.lua rpcd/jiohome acl/jiohome.json \
-    jiohome-check jiohome-netcheck jiohome-version-check \
+    openhome-backend.lua rpcd/jiohome acl/jiohome.json \
+    jiohome-check jiohome-netcheck openhome-version-check \
     jiohome-sysopt jiohome-sysoptd
 do
     sync_lbu_only "$l"
@@ -718,12 +724,12 @@ else
             *wifi-channel-optimizer*) ;;
             *restore_luci_mods*)      feature_enabled restore_guard || continue ;;
             *zram*)                   feature_enabled restore_guard || continue ;;
-            *jiohome-daily-update*)
+            *openhome-daily-update*|*jiohome-daily-update*)
                 feature_enabled auto_updater || continue
-                if grep -qxF '0 12 * * * /usr/local/sbin/jiohome-daily-update.sh' "$CRON" 2>/dev/null; then
-                    grep -vxF '0 12 * * * /usr/local/sbin/jiohome-daily-update.sh' "$CRON" > "$CRON.tmp" && mv -f "$CRON.tmp" "$CRON"
+                if grep -q 'jiohome-daily-update\.sh' "$CRON" 2>/dev/null; then
+                    grep -v 'jiohome-daily-update\.sh' "$CRON" > "$CRON.tmp" && mv -f "$CRON.tmp" "$CRON"
                 fi
-                grep -q 'jiohome-daily-update\.sh' "$CRON" 2>/dev/null && continue
+                grep -q 'openhome-daily-update\.sh' "$CRON" 2>/dev/null && continue
                 ;;
         esac
         grep -qxF "$line" "$CRON" || printf '%s\n' "$line" >> "$CRON"
@@ -854,7 +860,7 @@ svc_purpose() {
         sqm)                   echo "CAKE Smart Queue Management against bufferbloat" ;;
         tinyproxy)             echo "lightweight HTTP/HTTPS proxy helper" ;;
         wifi-channel-optimizer) echo "checks every 6h for less-crowded Wi-Fi channels" ;;
-        jiohome-daily-update)  echo "checks GitHub every 6h for OpenHome OS updates" ;;
+        openhome-daily-update) echo "checks GitHub every 6h for OpenHome OS updates" ;;
         *)                     echo "system service" ;;
     esac
 }
@@ -1015,7 +1021,7 @@ if [ -n "$ACTIVE_SUMMARY" ]; then
 fi
 if [ -z "$DESTDIR" ] && [ "$DRY_RUN" -eq 0 ]; then
     printf '   * %-22s -> %s\n' "wifi-channel-optimizer" "$(svc_purpose wifi-channel-optimizer)"
-    feature_enabled auto_updater && printf '   * %-22s -> %s\n' "jiohome-daily-update" "$(svc_purpose jiohome-daily-update)"
+    feature_enabled auto_updater && printf '   * %-22s -> %s\n' "openhome-daily-update" "$(svc_purpose openhome-daily-update)"
     if feature_enabled wireguard_vps || feature_enabled dns_filtering || feature_enabled adguard_lan; then
         printf '   * %-22s -> %s\n' "wg-watchdog (auto)" "auto-starts on NextDNS / DoH / AdGuard Home enable"
     fi

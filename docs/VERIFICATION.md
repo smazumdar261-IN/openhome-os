@@ -1,13 +1,13 @@
 # Verification checklist — JIDU6801
 
-Run these on the fresh JIDU6801 after `sh jiohome-os-smazumdar261-IN.sh`.
+Run these on the fresh JIDU6801 after `sh openhome-os-smazumdar261-IN.sh`.
 Tick each line only when you saw the result.
 
 Before a real install, you can check the actions without changing anything:
 
 ```sh
-sh jiohome-os-smazumdar261-IN.sh --dry-run
-sh jiohome-os-smazumdar261-IN.sh --destdir /tmp/stage --no-packages
+sh openhome-os-smazumdar261-IN.sh --dry-run
+sh openhome-os-smazumdar261-IN.sh --destdir /tmp/stage --no-packages
 ```
 
 The second command writes only under `/tmp/stage`. It does not install packages,
@@ -24,7 +24,7 @@ and it does not enable services or restart rpcd/uhttpd.
 
 - [ ] Installer prints "Install complete."
 - [ ] No required package failed (only optional warnings are fine).
-- [ ] `ls /www/claudejioidu/app.js /usr/libexec/jiohome-backend.lua /usr/libexec/rpcd/jiohome` all exist.
+- [ ] `ls /www/claudejioidu/app.js /usr/libexec/openhome-backend.lua /usr/libexec/rpcd/jiohome` all exist.
 
 ## Frontend
 

@@ -152,7 +152,7 @@ function describeCronCmd(cmd) {
   if (c.includes('restore_luci_mods start')) return 'Verifies and restores custom OpenHome OS UI, RPCD and ACL files if overwritten.';
   if (c.includes('restore_luci_mods backup')) return 'Saves a daily backup snapshot of custom OpenHome OS UI files and configs.';
   if (c.includes('zram compact')) return 'Compacts compressed ZRAM swap memory to free RAM.';
-  if (c.includes('jiohome-daily-update')) return 'Checks GitHub every 6h for OpenHome OS dashboard updates (when auto-update is enabled).';
+  if (c.includes('openhome-daily-update') || c.includes('jiohome-daily-update')) return 'Checks GitHub every 6h for OpenHome OS dashboard updates (when auto-update is enabled).';
   if (c.includes('touch /etc/banner && reboot')) return 'Scheduled Auto Reboot (uses 70s boot-loop guard).';
   if (c.includes('wifi_schedule.sh')) return 'Applies Scheduled Wi-Fi Off / On radio state.';
   return '';

@@ -129,7 +129,7 @@ async function openSqmModal(wanDev) {
 
 async function fetchBuildCheck() {
   // No GNU timeout on many OpenWrt images; the check bounds itself with curl -m 8.
-  const r = await safeCall('openwrt.services', 'term_exec', { cmd: '/usr/sbin/jiohome-version-check' }).catch(() => null);
+  const r = await safeCall('openwrt.services', 'term_exec', { cmd: '/usr/sbin/openhome-version-check' }).catch(() => null);
   const txt = String(r?.output || r?.stdout || '').trim();
   const m = txt.match(/\{[\s\S]*\}/);
   if (!m) return null;

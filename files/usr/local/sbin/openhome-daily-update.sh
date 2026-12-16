@@ -1,5 +1,5 @@
 #!/bin/sh
-# jiohome-daily-update.sh -- scheduled & on-demand GitHub OTA updater.
+# openhome-daily-update.sh -- scheduled & on-demand GitHub OTA updater.
 # Reads auto_update, repo, branch from /etc/jiohome_update.conf (default ON).
 # Options: --check-only | --force | --now
 . "$(dirname "$0")/jiohome-lib.sh"
@@ -68,7 +68,7 @@ write_ota_state() {
     } > "$st_tmp" && mv -f "$st_tmp" "$STATE_FILE"
 }
 
-CHECK_OUT="$(sh "$SELF_DIR/jiohome-update-check.sh" 2>&1)"
+CHECK_OUT="$(sh "$SELF_DIR/openhome-update-check.sh" 2>&1)"
 printf '%s\n' "$CHECK_OUT"
 [ "$CHECK_ONLY" = "1" ] && exit 0
 
@@ -111,14 +111,14 @@ case "$CHECK_OUT" in
         BUNDLE=""
         for d in "$TMP/src" "$TMP/src"/*; do
             [ -d "$d" ] || continue
-            if [ -f "$d/jiohome-os-smazumdar261-IN.sh" ] && [ -f "$d/files/www/claudejioidu/index.html" ]; then
+            if [ -f "$d/openhome-os-smazumdar261-IN.sh" ] && [ -f "$d/files/www/claudejioidu/index.html" ]; then
                 BUNDLE="$d"
                 break
             fi
         done
         if [ -z "$BUNDLE" ]; then
-            write_ota_state "idle" "legacy_layout" "$REMOTE_SHA" "0" "1" "Archive missing jiohome-os-smazumdar261-IN.sh; skipped for safety"
-            warn "Archive does not contain jiohome-os-smazumdar261-IN.sh; aborting apply."
+            write_ota_state "idle" "legacy_layout" "$REMOTE_SHA" "0" "1" "Archive missing openhome-os-smazumdar261-IN.sh; skipped for safety"
+            warn "Archive does not contain openhome-os-smazumdar261-IN.sh; aborting apply."
             exit 0
         fi
 

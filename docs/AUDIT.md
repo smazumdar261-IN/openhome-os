@@ -42,7 +42,7 @@ Workspace copies: `~/claudejioidu-workspace/redesign/*` are working drafts. The 
 
 | Path | Role |
 |---|---|
-| `/usr/libexec/jiohome-backend.lua` (2277 lines) | Main backend: net/SQM/offload/DNS/NextDNS/WG/hardware/QoS |
+| `/usr/libexec/openhome-backend.lua` (2277 lines) | Main backend: net/SQM/offload/DNS/NextDNS/WG/hardware/QoS |
 | `/usr/libexec/rpcd/jiohome` | rpcd method map for `jiohome` |
 | `/usr/share/rpcd/acl.d/jiohome.json` | ACL for the `jiohome` ubus object |
 
@@ -74,20 +74,20 @@ Cron (`/etc/crontabs/root`):
 */15 * * * * /etc/init.d/restore_luci_mods start
 0 3 * * *  /etc/init.d/restore_luci_mods backup
 0 */6 * * * /etc/init.d/zram compact
-0 12 * * * /usr/local/sbin/jiohome-daily-update.sh
+0 12 * * * /usr/local/sbin/openhome-daily-update.sh
 ```
 
 Hotplug (custom): `iface/99-wg-dns-failover`, `iface/99-wg-vps-wan`, `iface/99-tinyproxy-wg`,
 `iface/99-jiohome-qos`, `iface/40-jiohome-qos`, `dhcp/99-jiohome-qos`,
 `dhcp/20-clientmonitor-vendor`, `dhcp/10-clientmonitor-quarantine`.
 
-`/usr/local/sbin/`: `jiohome-apply.sh`, `jiohome-backup.sh`, `jiohome-daily-update.sh`,
+`/usr/local/sbin/`: `jiohome-apply.sh`, `jiohome-backup.sh`, `openhome-daily-update.sh`,
 `jiohome-install-archive.sh`, `jiohome-lib.sh`, `jiohome-restore-previous.sh`,
-`jiohome-update-check.sh`.
+`openhome-update-check.sh`.
 
 Watchdogs / task scripts (`/usr/sbin/`): `wifi-channel-optimizer` (with `wifi-scan-adjust`
 symlink), `wg-watchdog.sh`, `jiohome-check`, `jiohome-netcheck`, `jiohome-qos-apply`,
-`jiohome-version-check`.
+`openhome-version-check`.
 
 `/etc/rc.local`: swap enable, blocked-MAC Wi-Fi ban replay, `restore_luci_mods start`.
 

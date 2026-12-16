@@ -118,11 +118,11 @@ do_restore() {
     # Jio Home OS web UI and jiohome backend
     restore_tree "$BACKUP_DIR/claudejioidu" "/www/claudejioidu"
     restore_file "$BACKUP_DIR/root-index.html" "/www/index.html" 644
-    if [ -d /www/claudejioidu ] && [ ! -L /www/jiohomeos ] && [ ! -e /www/jiohomeos ]; then
-        ln -s claudejioidu /www/jiohomeos 2>/dev/null || true
-        RESTORED=1
+    if [ -d /www/claudejioidu ]; then
+        [ ! -L /www/openhomeos ] && [ ! -e /www/openhomeos ] && { ln -s claudejioidu /www/openhomeos 2>/dev/null || true; RESTORED=1; }
+        [ ! -L /www/jiohomeos ] && [ ! -e /www/jiohomeos ] && { ln -s claudejioidu /www/jiohomeos 2>/dev/null || true; RESTORED=1; }
     fi
-    restore_file "$BACKUP_DIR/jiohome-backend.lua" "/usr/libexec/jiohome-backend.lua" 755
+    restore_file "$BACKUP_DIR/openhome-backend.lua" "/usr/libexec/openhome-backend.lua" 755
     restore_file "$BACKUP_DIR/rpcd/jiohome" "/usr/libexec/rpcd/jiohome" 755
     restore_file "$BACKUP_DIR/acl/jiohome.json" "/usr/share/rpcd/acl.d/jiohome.json" 644
 
@@ -134,7 +134,7 @@ do_restore() {
     restore_file "$BACKUP_DIR/jiohome-qos" "/etc/init.d/jiohome-qos" 755
     restore_file "$BACKUP_DIR/40-jiohome-qos" "/etc/hotplug.d/iface/40-jiohome-qos" 755
     restore_file "$BACKUP_DIR/jiohome-check" "/usr/sbin/jiohome-check" 755
-    restore_file "$BACKUP_DIR/jiohome-version-check" "/usr/sbin/jiohome-version-check" 755
+    restore_file "$BACKUP_DIR/openhome-version-check" "/usr/sbin/openhome-version-check" 755
     restore_file "$BACKUP_DIR/jiohome-netcheck" "/usr/sbin/jiohome-netcheck" 755
     restore_file "$BACKUP_DIR/jiohome-sysopt" "/etc/init.d/jiohome-sysopt" 755
     restore_file "$BACKUP_DIR/jiohome-sysoptd" "/usr/sbin/jiohome-sysoptd" 755
@@ -202,11 +202,11 @@ backup() {
     mkdir -p "$BACKUP_DIR/claudejioidu"
     [ -d /www/claudejioidu ] && tar -cf - -C /www/claudejioidu . 2>/dev/null | tar -xf - -C "$BACKUP_DIR/claudejioidu" 2>/dev/null
     [ -f /www/index.html ] && cp -f /www/index.html "$BACKUP_DIR/root-index.html"
-    [ -f /usr/libexec/jiohome-backend.lua ] && cp -f /usr/libexec/jiohome-backend.lua "$BACKUP_DIR/jiohome-backend.lua"
+    [ -f /usr/libexec/openhome-backend.lua ] && cp -f /usr/libexec/openhome-backend.lua "$BACKUP_DIR/openhome-backend.lua"
     [ -f /usr/libexec/rpcd/jiohome ] && cp -f /usr/libexec/rpcd/jiohome "$BACKUP_DIR/rpcd/jiohome"
     [ -f /usr/share/rpcd/acl.d/jiohome.json ] && cp -f /usr/share/rpcd/acl.d/jiohome.json "$BACKUP_DIR/acl/jiohome.json"
     # DNS failover, watchdog and health checks
-    for f in /usr/sbin/wg-watchdog.sh /etc/hotplug.d/iface/99-wg-dns-failover /etc/init.d/wg-watchdog /usr/sbin/jiohome-check /usr/sbin/jiohome-version-check /usr/sbin/jiohome-netcheck /usr/sbin/jiohome-qos-apply /etc/init.d/jiohome-qos /etc/hotplug.d/iface/40-jiohome-qos /etc/init.d/jiohome-sysopt /usr/sbin/jiohome-sysoptd; do
+    for f in /usr/sbin/wg-watchdog.sh /etc/hotplug.d/iface/99-wg-dns-failover /etc/init.d/wg-watchdog /usr/sbin/jiohome-check /usr/sbin/openhome-version-check /usr/sbin/jiohome-netcheck /usr/sbin/jiohome-qos-apply /etc/init.d/jiohome-qos /etc/hotplug.d/iface/40-jiohome-qos /etc/init.d/jiohome-sysopt /usr/sbin/jiohome-sysoptd; do
         [ -f "$f" ] && cp -f "$f" "$BACKUP_DIR/$(basename "$f")"
     done
     cp -f /etc/config/* "$BACKUP_DIR/config/"

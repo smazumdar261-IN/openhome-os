@@ -3,7 +3,7 @@
 Interactive OpenHome OS installer wrapper for fresh OpenWrt / JIDU6801 routers.
 
 Discovers available functions and flags directly from:
-  github-jiohome-os/jiohome-os-smazumdar261-IN.sh
+  github-jiohome-os/openhome-os-smazumdar261-IN.sh
 
 Project: https://github.com/smazumdar261-IN/openhome-os
 
@@ -36,7 +36,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 
 _HERE = Path(__file__).resolve().parent
-INSTALLER_NAME = "jiohome-os-smazumdar261-IN.sh"
+INSTALLER_NAME = "openhome-os-smazumdar261-IN.sh"
 DEFAULT_BUNDLE = _HERE if (_HERE / INSTALLER_NAME).is_file() else (_HERE / "github-jiohome-os")
 REMOTE_STAGE = "/tmp/jiohome-bundle"
 GITHUB_PROFILE = "https://github.com/smazumdar261-IN"
@@ -77,7 +77,7 @@ class Feature:
 
 
 def parse_installer_metadata(installer_path: Path) -> Tuple[List[Feature], List[str]]:
-    """Parse @FEATURE metadata and CLI flags directly from jiohome-os-smazumdar261-IN.sh."""
+    """Parse @FEATURE metadata and CLI flags directly from openhome-os-smazumdar261-IN.sh."""
     if not installer_path.is_file():
         raise FileNotFoundError(f"Installer script not found: {installer_path}")
 

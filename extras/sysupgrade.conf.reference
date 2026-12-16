@@ -60,7 +60,7 @@
 /www/openhomeos
 /www/jiohomeos
 /www/index.html
-/usr/libexec/jiohome-backend.lua
+/usr/libexec/openhome-backend.lua
 /usr/libexec/rpcd/jiohome
 /usr/share/rpcd/acl.d/jiohome.json
 /etc/init.d/jiohome-perf
@@ -75,7 +75,7 @@
 /usr/libexec/clientmonitor-backend.lua
 /usr/libexec/rpcd/luci.clientmonitor
 /usr/sbin/jiohome-check
-/usr/sbin/jiohome-version-check
+/usr/sbin/openhome-version-check
 /usr/sbin/jiohome-netcheck
 /usr/libexec/openwrt-services-backend.lua
 /usr/libexec/rpcd/openwrt.services

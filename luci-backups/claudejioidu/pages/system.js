@@ -239,7 +239,7 @@ export function registerSystemPages(register) {
         </div>
         ${adv('How GitHub auto-updates work', `
           <p style="margin:0 0 8px">Every push to the <code>${esc(ota.branch || 'main')}</code> branch of <code>${esc(ota.repo || 'smazumdar261-IN/openhome-os')}</code> updates the branch commit hash. Routers check that hash cleanly via <code>git-upload-pack</code> (no API rate limits).</p>
-          <p style="margin:0">When a new commit is detected, the router saves a rollback snapshot (<code>/etc/jiohome/previous.tar.gz</code>), downloads the archive, runs <code>jiohome-os-smazumdar261-IN.sh --no-packages</code> (preserving <code>/etc/config/*</code> and credentials), and reloads the dashboard automatically.</p>
+          <p style="margin:0">When a new commit is detected, the router saves a rollback snapshot (<code>/etc/jiohome/previous.tar.gz</code>), downloads the archive, runs <code>openhome-os-smazumdar261-IN.sh --no-packages</code> (preserving <code>/etc/config/*</code> and credentials), and reloads the dashboard automatically.</p>
         `)}`;
     };
 

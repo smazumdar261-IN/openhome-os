@@ -1,8 +1,8 @@
 #!/bin/sh
-# jiohome-update-check.sh -- check whether the upstream GitHub jiohome-os repo
+# openhome-update-check.sh -- check whether the upstream GitHub openhome-os repo
 # has a newer commit than the installed build. Read-only: never downloads or applies.
 # Uses GitHub git-upload-pack (no API rate limit) with API fallback, and verifies
-# that the remote branch contains jiohome-os-smazumdar261-IN.sh before flagging OTA.
+# that the remote branch contains openhome-os-smazumdar261-IN.sh before flagging OTA.
 . "$(dirname "$0")/jiohome-lib.sh"
 
 CONF="/etc/jiohome_update.conf"
@@ -92,9 +92,9 @@ if [ "$REMOTE_SHA" = "$LOCAL_SHA" ]; then
 fi
 
 # Safety guard: ensure upstream branch carries the new bundle installer before advertising OTA
-if ! http_head_ok "https://raw.githubusercontent.com/${REPO}/${BRANCH}/jiohome-os-smazumdar261-IN.sh"; then
-    write_state "idle" "legacy_layout" "0" "1" "Remote GitHub branch still has legacy layout; push github-jiohome-os to enable OTA"
-    log "RESULT: remote uses legacy layout (push github-jiohome-os to GitHub main to enable OTA)"
+if ! http_head_ok "https://raw.githubusercontent.com/${REPO}/${BRANCH}/openhome-os-smazumdar261-IN.sh"; then
+    write_state "idle" "legacy_layout" "0" "1" "Remote GitHub branch still has legacy layout; push openhome-os to enable OTA"
+    log "RESULT: remote uses legacy layout (push openhome-os to GitHub main to enable OTA)"
     exit 0
 fi
 

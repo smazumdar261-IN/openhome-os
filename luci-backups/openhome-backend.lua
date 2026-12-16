@@ -3315,7 +3315,7 @@ end
 local OTA_CONF = "/etc/jiohome_update.conf"
 local OTA_STATE = "/tmp/jiohome_ota_state"
 local OTA_LOCK = "/var/lock/jiohome-ota.lock"
-local OTA_CRON_BIN = "/usr/local/sbin/jiohome-daily-update.sh"
+local OTA_CRON_BIN = "/usr/local/sbin/openhome-daily-update.sh"
 
 local function parse_kv(path)
     local t = {}
@@ -3331,7 +3331,7 @@ end
 local function ota_cron_schedule()
     local c = read_file("/etc/crontabs/root") or ""
     for line in c:gmatch("[^\r\n]+") do
-        if line:find("jiohome-daily-update.sh", 1, true) then
+        if line:find("openhome-daily-update.sh", 1, true) or line:find("jiohome-daily-update.sh", 1, true) then
             if line:match("^0%s+%*/6%s+") then return "6h", line end
             if line:match("^0%s+%*/12%s+") then return "12h", line end
             return "daily", line
@@ -3437,7 +3437,7 @@ local function ota_config()
         local cur = read_file("/etc/crontabs/root") or ""
         local out = {}
         for line in cur:gmatch("[^\r\n]+") do
-            if not line:find("jiohome-daily-update.sh", 1, true) then
+            if not line:find("openhome-daily-update.sh", 1, true) and not line:find("jiohome-daily-update.sh", 1, true) then
                 table.insert(out, line)
             end
         end

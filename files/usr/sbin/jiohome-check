@@ -13,7 +13,7 @@ WEB_ROOT="/www/claudejioidu"
 PROTECTED_FILES="
 /usr/sbin/wg-watchdog.sh
 /usr/sbin/jiohome-check
-/usr/sbin/jiohome-version-check
+/usr/sbin/openhome-version-check
 /etc/hotplug.d/iface/99-wg-dns-failover
 /etc/init.d/wg-watchdog
 /etc/init.d/restore_luci_mods
@@ -83,14 +83,14 @@ for f in $PROTECTED_FILES; do
     MODE=$(ls -l "$f" 2>/dev/null | awk '{print $1}')
     BAD=0
     case "$f" in
-        *.sh|*/init.d/*|*/jiohome-check|*/jiohome-version-check) [ -x "$f" ] || BAD=1 ;;
+        *.sh|*/init.d/*|*/jiohome-check|*/openhome-version-check) [ -x "$f" ] || BAD=1 ;;
         *) [ -r "$f" ] || BAD=1 ;;
     esac
     if [ "$BAD" -eq 1 ]; then
         say "  bad:   $f ($MODE)"
         if [ "$DO_FIX" -eq 1 ]; then
             case "$f" in
-                *.sh|*/init.d/*|*/jiohome-check|*/jiohome-version-check) chmod 755 "$f" ;;
+                *.sh|*/init.d/*|*/jiohome-check|*/openhome-version-check) chmod 755 "$f" ;;
                 *) chmod 644 "$f" ;;
             esac
             say "  fixed: $f"
