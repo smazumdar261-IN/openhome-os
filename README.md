@@ -7,6 +7,10 @@
 
 > **If you like this project or find it useful on your OpenWrt router, please give it a ⭐ Star on GitHub (`smazumdar261-IN/jiohome-os`)!**
 
+<p align="center">
+  <img src="./screenshots/jiohome-os-thumbnail.jpg" alt="JioHOME OS — Consumer Router UI for OpenWrt" width="100%">
+</p>
+
 ---
 
 ## 💡 Why This Project Exists
