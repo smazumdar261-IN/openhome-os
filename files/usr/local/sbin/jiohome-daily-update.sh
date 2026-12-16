@@ -37,7 +37,7 @@ cleanup_ota() {
 }
 trap cleanup_ota EXIT
 
-REPO="smazumdar261-IN/jiohome-os"
+REPO="smazumdar261-IN/openhome-os"
 BRANCH="main"
 AUTO=1
 if [ -f "$CONF" ]; then

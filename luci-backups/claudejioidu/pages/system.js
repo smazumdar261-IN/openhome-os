@@ -221,11 +221,11 @@ export function registerSystemPages(register) {
               : ota.remote_sha
                 ? st('Up to date', 'good')
                 : st('Ready', 'good');
-      const repoUrl = `https://github.com/${ota.repo || 'smazumdar261-IN/jiohome-os'}`;
+      const repoUrl = `https://github.com/${ota.repo || 'smazumdar261-IN/openhome-os'}`;
       const canInstall = !ota.running && !ota.legacy_layout && Boolean(ota.remote_sha);
       return `
         <div class="kv-grid" style="margin-bottom:14px">
-          ${kv('GitHub Repository', `<a href="${esc(repoUrl)}" target="_blank" rel="noopener" class="mono">${esc(ota.repo || 'smazumdar261-IN/jiohome-os')} (${esc(ota.branch || 'main')})</a>`)}
+          ${kv('GitHub Repository', `<a href="${esc(repoUrl)}" target="_blank" rel="noopener" class="mono">${esc(ota.repo || 'smazumdar261-IN/openhome-os')} (${esc(ota.branch || 'main')})</a>`)}
           ${kv('Status', `${updBadge}${ota.message ? ` <span class="hint" style="margin-left:8px">${esc(ota.message)}</span>` : ''}`)}
           ${kv('Installed Build', `<span class="mono">${esc(ota.installed_version || 'unknown')}</span> <span class="hint">(commit: <code>${esc(shortSha(ota.local_sha))}</code>)</span>`)}
           ${kv('GitHub Head', `<span class="mono">${esc(shortSha(ota.remote_sha))}</span> <span class="hint">· Checked ${esc(fmtAgo(ota.last_check))}</span>`)}
@@ -238,7 +238,7 @@ export function registerSystemPages(register) {
           ${ib('restore', 'Restore previous OpenHome OS snapshot', { cls: '', attrs: `id="ota-rollback"${ota.has_rollback && !ota.running ? '' : ' disabled'}`, text: 'Rollback Previous' })}
         </div>
         ${adv('How GitHub auto-updates work', `
-          <p style="margin:0 0 8px">Every push to the <code>${esc(ota.branch || 'main')}</code> branch of <code>${esc(ota.repo || 'smazumdar261-IN/jiohome-os')}</code> updates the branch commit hash. Routers check that hash cleanly via <code>git-upload-pack</code> (no API rate limits).</p>
+          <p style="margin:0 0 8px">Every push to the <code>${esc(ota.branch || 'main')}</code> branch of <code>${esc(ota.repo || 'smazumdar261-IN/openhome-os')}</code> updates the branch commit hash. Routers check that hash cleanly via <code>git-upload-pack</code> (no API rate limits).</p>
           <p style="margin:0">When a new commit is detected, the router saves a rollback snapshot (<code>/etc/jiohome/previous.tar.gz</code>), downloads the archive, runs <code>jiohome-os-smazumdar261-IN.sh --no-packages</code> (preserving <code>/etc/config/*</code> and credentials), and reloads the dashboard automatically.</p>
         `)}`;
     };
@@ -364,7 +364,7 @@ export function registerSystemPages(register) {
       if (appBtn) {
         appBtn.onclick = () => confirmModal(
           'Install OpenHome OS from GitHub?',
-          `Download and apply commit ${shortSha(curOta.remote_sha)} from ${curOta.repo || 'smazumdar261-IN/jiohome-os'} (${curOta.branch || 'main'})? Existing router configs and credentials are preserved, and a rollback snapshot is saved first.`,
+          `Download and apply commit ${shortSha(curOta.remote_sha)} from ${curOta.repo || 'smazumdar261-IN/openhome-os'} (${curOta.branch || 'main'})? Existing router configs and credentials are preserved, and a rollback snapshot is saved first.`,
           'Download & Install',
           false,
           async () => {

@@ -302,9 +302,10 @@ label.toggle input:disabled+.track{opacity:.45}
 .jio-help div{margin-top:8px;text-align:left;padding:10px 12px;background:var(--panel-2);border-radius:10px}
 .jio-help summary span{margin-right:6px}.jio-help summary b{color:var(--accent-ink)}
 
-/* Jio Home brand logo: sidebar header and login screen */
-.brand-logo{width:150px;max-width:100%;height:auto;max-height:40px;object-fit:contain;display:block;flex-shrink:0}
-.auth-logo{width:min(330px,82%);height:auto;display:block;margin-bottom:30px;filter:drop-shadow(0 6px 18px rgba(5,60,80,.16))}
+/* OpenHome OS brand logo: sidebar header and login screen */
+.brand-logo{width:162px;max-width:100%;height:auto;max-height:42px;object-fit:contain;display:block;flex-shrink:0;border-radius:10px}
+.auth-logo{width:min(340px,84%);height:auto;display:block;margin-bottom:30px;border-radius:12px;filter:drop-shadow(0 6px 18px rgba(5,60,80,.14))}
+.jio-logo-light{mix-blend-mode:multiply}
 :root[data-theme=dark] .auth-logo{filter:drop-shadow(0 6px 18px rgba(0,0,0,.55))}
 .auth-logo.jio-logo-dark,.brand-logo.jio-logo-dark{display:none}
 :root[data-theme=dark] .auth-logo.jio-logo-dark,:root[data-theme=dark] .brand-logo.jio-logo-dark{display:block}

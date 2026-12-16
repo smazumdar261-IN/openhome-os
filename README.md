@@ -2,13 +2,13 @@
 
 <p align="center">
   <b>Developed by <a href="https://github.com/smazumdar261-IN">@smazumdar261-IN</a></b> ·
-  <a href="https://github.com/smazumdar261-IN/jiohome-os">GitHub Repository</a>
+  <a href="https://github.com/smazumdar261-IN/openhome-os">GitHub Repository</a>
 </p>
 
-> **If you like this project or find it useful on your OpenWrt router, please give it a ⭐ Star on GitHub (`smazumdar261-IN/jiohome-os`)!**
+> **If you like this project or find it useful on your OpenWrt router, please give it a ⭐ Star on GitHub (`smazumdar261-IN/openhome-os`)!**
 
 <p align="center">
-  <img src="./screenshots/jiohome-os-thumbnail.jpg" alt="OpenHome OS — Consumer Router UI for OpenWrt" width="100%">
+  <img src="./screenshots/openhome-os-thumbnail.jpg" alt="OpenHome OS — Consumer Router UI for OpenWrt" width="100%">
 </p>
 
 > **Educational Purpose & Non-Affiliation Notice:**
@@ -73,7 +73,7 @@ OpenHome OS organizes complex OpenWrt subsystems into clear, everyday router pag
   - Every service under **Services → Startup & Init Services** and every scheduled job under **Services → Scheduled Tasks** explains its purpose in plain English.
   - **`jiohome-sysopt`** low-CPU memory/thermal optimizer + **`zram-swap`** compressed RAM + **`restore_luci_mods`** keep your dashboard and customizations intact across reboots and upgrades.
 - **Automatic GitHub OTA Updates + Single-Slot Rollback (`System → Firmware & Backup`):**
-  - Routers check GitHub (`smazumdar261-IN/jiohome-os`) on a user-selectable schedule (default every 6 hours) via lightweight commit-hash checks, back up a rollback snapshot (`/etc/jiohome/previous.tar.gz`), install updates while preserving `/etc/config/*` and credentials, and let you roll back with one click.
+  - Routers check GitHub (`smazumdar261-IN/openhome-os`) on a user-selectable schedule (default every 6 hours) via lightweight commit-hash checks, back up a rollback snapshot (`/etc/jiohome/previous.tar.gz`), install updates while preserving `/etc/config/*` and credentials, and let you roll back with one click.
 
 ---
 
@@ -92,8 +92,8 @@ Works on Linux, macOS, and Windows (Python 3 standard library; supports SSH keys
 
 ```sh
 # 1. Clone the repository
-git clone https://github.com/smazumdar261-IN/jiohome-os.git
-cd jiohome-os
+git clone https://github.com/smazumdar261-IN/openhome-os.git
+cd openhome-os
 
 # 2. Launch the interactive installer
 python3 install_jiohome_router.py --host <ROUTER_LAN_IP>
@@ -118,7 +118,7 @@ Useful flags:
 
 ```sh
 # 1. Copy the repo bundle to the router
-scp -O -r jiohome-os root@<ROUTER_LAN_IP>:/tmp/github-jiohome-os
+scp -O -r openhome-os root@<ROUTER_LAN_IP>:/tmp/github-jiohome-os
 
 # 2. Connect to the router
 ssh root@<ROUTER_LAN_IP>
@@ -179,6 +179,6 @@ No real router IPs, MAC addresses, WireGuard keys, NextDNS profile IDs, or passw
 
 Original **OpenHome OS** web UI, backends, installers, and automation scripts are Copyright (c) 2026 **[@smazumdar261-IN](https://github.com/smazumdar261-IN)** under [`LICENSE`](./LICENSE):
 - **Free to use & enhance:** you may use, modify, and build enhancements on top of OpenHome OS.
-- **Mandatory visible tribute:** every fork, website, or modified Web UI **must** display visible attribution crediting **OpenHome OS by [@smazumdar261-IN](https://github.com/smazumdar261-IN)** (`https://github.com/smazumdar261-IN/jiohome-os`) on both its project page and in the web interface, and must mark modifications clearly.
+- **Mandatory visible tribute:** every fork, website, or modified Web UI **must** display visible attribution crediting **OpenHome OS by [@smazumdar261-IN](https://github.com/smazumdar261-IN)** (`https://github.com/smazumdar261-IN/openhome-os`) on both its project page and in the web interface, and must mark modifications clearly.
 - **Educational & non-commercial:** provided strictly for educational/personal OpenWrt learning without any third-party brand endorsement.
 - Upstream OpenWrt / LuCI helpers (`restore_luci_mods` and `luci-backups/view/*`) remain under their respective **Apache-2.0 / GPL-2.0** licenses.

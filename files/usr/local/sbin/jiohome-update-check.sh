@@ -10,7 +10,7 @@ VER_SHA_FILE="/etc/jiohome_version"
 VER_DATE_FILE="/usr/local/share/jiohome/version"
 STATE_FILE="/tmp/jiohome_ota_state"
 
-REPO="smazumdar261-IN/jiohome-os"
+REPO="smazumdar261-IN/openhome-os"
 BRANCH="main"
 if [ -f "$CONF" ]; then
     v="$(sed -n 's/^repo=//p' "$CONF" | tail -n1 | tr -d ' \t\r\n')"

@@ -5,7 +5,7 @@ Interactive OpenHome OS installer wrapper for fresh OpenWrt / JIDU6801 routers.
 Discovers available functions and flags directly from:
   github-jiohome-os/jiohome-os-smazumdar261-IN.sh
 
-Project: https://github.com/smazumdar261-IN/jiohome-os
+Project: https://github.com/smazumdar261-IN/openhome-os
 
 Supports passwordless SSH (key/agent) first via standard `ssh`, prompting for
 an SSH password only if key authentication fails (using `paramiko` or `pexpect`
@@ -40,7 +40,7 @@ INSTALLER_NAME = "jiohome-os-smazumdar261-IN.sh"
 DEFAULT_BUNDLE = _HERE if (_HERE / INSTALLER_NAME).is_file() else (_HERE / "github-jiohome-os")
 REMOTE_STAGE = "/tmp/jiohome-bundle"
 GITHUB_PROFILE = "https://github.com/smazumdar261-IN"
-GITHUB_REPO = "https://github.com/smazumdar261-IN/jiohome-os"
+GITHUB_REPO = "https://github.com/smazumdar261-IN/openhome-os"
 
 
 def print_banner() -> None:

@@ -1,7 +1,7 @@
 #!/bin/sh
 # jiohome-os-smazumdar261-IN.sh
 # OpenHome OS installer for OpenWrt routers over SSH.
-# Project: https://github.com/smazumdar261-IN/jiohome-os
+# Project: https://github.com/smazumdar261-IN/openhome-os
 # Supports both apk (OpenWrt 24.10+/25.12+) and opkg (older releases).
 #
 # Usage:
@@ -420,6 +420,11 @@ else
         fi
         ln -sfn claudejioidu "$_lnk" || warn "Could not create $_lnk symlink"
     done
+    # Remove retired legacy logo PNGs if replaced by openhome-*.jpg
+    rm -f "$(target /www/claudejioidu/assets/jio-home-light-mode.png)" \
+          "$(target /www/claudejioidu/assets/jio-home-dark-mode.png)" \
+          "$(target /etc/luci-backups/claudejioidu/assets/jio-home-light-mode.png)" \
+          "$(target /etc/luci-backups/claudejioidu/assets/jio-home-dark-mode.png)" 2>/dev/null || true
 fi
 
 for f in \
@@ -573,8 +578,10 @@ if feature_enabled auto_updater; then
     else
         if [ ! -f "$UPD_CONF" ]; then
             mkdir -p "$(dirname "$UPD_CONF")"
-            printf 'auto_update=1\nrepo=smazumdar261-IN/jiohome-os\nbranch=main\n' > "$UPD_CONF"
+            printf 'auto_update=1\nrepo=smazumdar261-IN/openhome-os\nbranch=main\n' > "$UPD_CONF"
             chmod 644 "$UPD_CONF" 2>/dev/null || true
+        elif grep -q '^repo=smazumdar261-IN/jiohome-os$' "$UPD_CONF" 2>/dev/null; then
+            sed 's|^repo=smazumdar261-IN/jiohome-os$|repo=smazumdar261-IN/openhome-os|' "$UPD_CONF" > "${UPD_CONF}.tmp" && mv -f "${UPD_CONF}.tmp" "$UPD_CONF"
         fi
         mkdir -p "$(dirname "$VER_SHARE")"
         if [ -f "$SCRIPT_DIR/VERSION" ]; then

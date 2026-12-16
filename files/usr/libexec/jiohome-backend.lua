@@ -3357,7 +3357,7 @@ local function build_ota_status()
     return {
         ok = true,
         auto_update = auto_on,
-        repo = (cfg.repo and cfg.repo ~= "") and cfg.repo or "smazumdar261-IN/jiohome-os",
+        repo = (cfg.repo and cfg.repo ~= "") and cfg.repo or "smazumdar261-IN/openhome-os",
         branch = (cfg.branch and cfg.branch ~= "") and cfg.branch or "main",
         schedule = sched,
         cron_line = cron_line,
@@ -3414,7 +3414,7 @@ local function ota_config()
     elseif not cfg.auto_update then
         cfg.auto_update = "1"
     end
-    cfg.repo = (cfg.repo and cfg.repo ~= "") and cfg.repo or "smazumdar261-IN/jiohome-os"
+    cfg.repo = (cfg.repo and cfg.repo ~= "") and cfg.repo or "smazumdar261-IN/openhome-os"
     if params.branch and trim(params.branch) ~= "" then
         local br = trim(params.branch)
         if not br:match("^[A-Za-z0-9._/%-]+$") then

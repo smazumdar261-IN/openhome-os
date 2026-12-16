@@ -13,7 +13,7 @@ import { registerSecurityPages } from './pages/security.js?v=15';
 import { registerFirewallPage } from './pages/firewall.js?v=4';
 import { registerDnsPages } from './pages/dns.js?v=17';
 import { registerServicePages } from './pages/services.js?v=13';
-import { registerSystemPages } from './pages/system.js?v=18';
+import { registerSystemPages } from './pages/system.js?v=19';
 import { confirmModal, detectModel } from './pages/shared.js?v=12';
 
 const GROUPS = [
@@ -170,8 +170,8 @@ function renderLogin(errMsg = '') {
         <div class="auth-hero-glow" aria-hidden="true"><i></i><i></i><i></i></div>
         <div class="auth-hero-body">
           <div class="auth-brand">
-            <img class="auth-logo jio-logo-light" src="./assets/jio-home-light-mode.png" alt="OpenHome OS — Smart Router Mesh OS">
-            <img class="auth-logo jio-logo-dark" src="./assets/jio-home-dark-mode.png" alt="OpenHome OS — Smart Router Mesh OS">
+            <img class="auth-logo jio-logo-light" src="./assets/openhome-light-mode.jpg?v=1" alt="OpenHome OS — Consumer Router UI for OpenWrt">
+            <img class="auth-logo jio-logo-dark" src="./assets/openhome-dark-mode.jpg?v=1" alt="OpenHome OS — Consumer Router UI for OpenWrt">
           </div>
           <h2>Experience smarter connectivity with complete control over your home network.</h2>
           <p class="lead">Everything runs on your router. Your data stays in your home.</p>
@@ -367,8 +367,8 @@ export function renderShell() {
   root().innerHTML = `
     <div class="app">
       <div class="brandbar">
-        <img class="brand-logo jio-logo-light" src="./assets/jio-home-light-mode.png" alt="OpenHome OS — Smart Router Mesh OS">
-        <img class="brand-logo jio-logo-dark" src="./assets/jio-home-dark-mode.png" alt="OpenHome OS — Smart Router Mesh OS">
+        <img class="brand-logo jio-logo-light" src="./assets/openhome-light-mode.jpg?v=1" alt="OpenHome OS — Consumer Router UI for OpenWrt">
+        <img class="brand-logo jio-logo-dark" src="./assets/openhome-dark-mode.jpg?v=1" alt="OpenHome OS — Consumer Router UI for OpenWrt">
       </div>
       <header class="topbar">
         <button type="button" class="tbtn hamburger" id="nav-open" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false">${ic('menu')}</button>

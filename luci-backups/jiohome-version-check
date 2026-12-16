@@ -4,7 +4,7 @@
 #   remote         = current commit on the upstream branch
 #   update_available = true when they differ
 
-REPO_SLUG="smazumdar261-IN/jiohome-os"
+REPO_SLUG="smazumdar261-IN/openhome-os"
 REPO_BRANCH="main"
 VER_FILE="/etc/jiohome_version"
 
