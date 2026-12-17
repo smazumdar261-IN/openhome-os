@@ -1,7 +1,7 @@
 // System pages: admin, leds, firmware, software, log, processes, doctor, ping, terminal
-import { ubusCall, uciGet, uciSet, uciAdd, uciCommit, fileRead, fileExec } from '../ubus.js?v=9';
+import { ubusCall, uciGet, uciSet, uciAdd, uciCommit, fileRead, fileExec } from '../ubus.js?v=11';
 import { esc, ic, head, panel, row, inp, sel, tg, tiles, kv, adv, seg, tbl, bd, fmtBytes, toast, openModal } from '../ui.js?v=9';
-import { safeCall, safeUci, findWanInterface, getWirelessStatus, confirmModal } from './shared.js?v=12';
+import { safeCall, safeUci, findWanInterface, getWirelessStatus, confirmModal } from './shared.js?v=13';
 
 const EXTRA_PKG_META = {
   'https-dns-proxy': { desc: 'Encrypted DNS (DoH) helper used by DNS presets and NextDNS.', cfg: 'DNS & Ad Blocking', href: '#dns' },

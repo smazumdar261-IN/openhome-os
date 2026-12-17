@@ -3,9 +3,9 @@
 // actions with tooltips, .cm-tiles summary cards, .cm-bar filter pills. Backend contracts are
 // unchanged: openwrt.services init_list / init_action / watchcat_apply / wol_wake / term_exec,
 // UCI (ksmbd, samba4, minidlna, watchcat, dhcp), /etc/crontabs/root and /etc/init.d/* scripts.
-import { ubusCall, uciGet, uciSet, uciAdd, uciCommit, fileRead, fileWrite, fileExec } from '../ubus.js?v=9';
+import { ubusCall, uciGet, uciSet, uciAdd, uciCommit, fileRead, fileWrite, fileExec } from '../ubus.js?v=11';
 import { esc, ic, head, panel, row, inp, sel, tg, acts, tbl, bd, toast, openModal } from '../ui.js?v=9';
-import { safeCall, safeUci, fetchSnapshot, confirmModal } from './shared.js?v=12';
+import { safeCall, safeUci, fetchSnapshot, confirmModal } from './shared.js?v=13';
 import { ico, iconBtn, statusDot, deviceIconSvg } from './icons.js?v=svc1';
 
 // ------------------------------------------------------------------------------------------------

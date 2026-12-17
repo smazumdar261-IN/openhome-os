@@ -145,6 +145,7 @@
         ],
         "network.interface.wan": [ "up", "down" ],
         "system": [ "reboot", "validate_firmware_image" ],
+        "uci": [ "rollback", "revert" ],
         "file": [ "write", "exec" ]
       },
       "file": {

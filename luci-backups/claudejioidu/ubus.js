@@ -5,16 +5,25 @@ const SID_KEY = 'untangled-session';
 const UBUS_ERRORS = ['OK', 'INVALID_COMMAND', 'INVALID_ARGUMENT', 'METHOD_NOT_FOUND', 'NOT_FOUND', 'NO_DATA', 'PERMISSION_DENIED', 'TIMEOUT', 'NOT_SUPPORTED', 'UNKNOWN', 'CONNECTION_FAILED'];
 
 let reqId = 1;
-let sid = (() => {
+function readStoredSid() {
   try {
     const s = sessionStorage.getItem(SID_KEY);
     if (s && /^[0-9a-f]{32}$/.test(s)) return s;
   } catch {}
   return ZERO_SID;
-})();
+}
+
+let sid = readStoredSid();
 
 let onAuthExpired = null;
 export function setAuthExpiredHandler(fn) { onAuthExpired = fn; }
+
+function currentSid() {
+  if (sid && sid !== ZERO_SID) return sid;
+  const stored = readStoredSid();
+  if (stored !== ZERO_SID) sid = stored;
+  return sid;
+}
 
 function saveSid(next) {
   sid = next || ZERO_SID;
@@ -79,8 +88,11 @@ async function checkAuthExpired(object, callSid) {
 
 export async function ubusCall(object, method, args = {}) {
   return withRpcSlot(async () => {
-    const callSid = object === 'session' && method === 'login' ? ZERO_SID : sid;
-    if (object !== 'session' && callSid === ZERO_SID) throw new UbusError(6, 'PERMISSION_DENIED');
+    const callSid = object === 'session' && method === 'login' ? ZERO_SID : currentSid();
+    if (object !== 'session' && callSid === ZERO_SID) {
+      onAuthExpired?.();
+      throw new UbusError(6, `PERMISSION_DENIED (${object}.${method})`);
+    }
     const res = await fetch(UBUS_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -101,7 +113,8 @@ export async function ubusCall(object, method, args = {}) {
         if (code === 6 && callSid !== ZERO_SID && object !== 'session') {
           await checkAuthExpired(object, callSid);
         }
-        throw new UbusError(code, UBUS_ERRORS[code] || `ubus error ${code}`);
+        const label = UBUS_ERRORS[code] || `ubus error ${code}`;
+        throw new UbusError(code, code === 6 ? `${label} (${object}.${method})` : label);
       }
       return payload;
     }
@@ -114,7 +127,7 @@ export async function ubusList(pattern) {
     const res = await fetch(UBUS_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: reqId++, method: 'list', params: [sid, pattern || '*'] })
+      body: JSON.stringify({ jsonrpc: '2.0', id: reqId++, method: 'list', params: [currentSid(), pattern || '*'] })
     });
     if (!res.ok) throw new UbusError(-1, `HTTP ${res.status}`);
     const data = await res.json();
@@ -142,7 +155,7 @@ export async function logout() {
 }
 
 export async function restoreSession() {
-  if (sid === ZERO_SID) return null;
+  if (currentSid() === ZERO_SID) return null;
   try {
     await ubusCall('session', 'access', {});
     try {

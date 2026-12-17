@@ -1,8 +1,8 @@
 // Client Monitor (v15): Devices & Protection, Fixed IP & Wake, Usage History, Blocked Days & Hours.
 // Backend/ubus contracts are unchanged (luci.clientmonitor, openwrt.services wol_wake, uci dhcp/firewall).
-import { ubusCall, uciGet, uciSet, uciAdd, uciDelete, uciCommit, fileExec } from '../ubus.js?v=9';
+import { ubusCall, uciGet, uciSet, uciAdd, uciDelete, uciCommit, fileExec } from '../ubus.js?v=11';
 import { esc, ic, head, panel, row, inp, sel, tg, seg, tbl, bd, sigHtml, deviceIcon, fmtBytes, toast, openModal } from '../ui.js?v=9';
-import { safeCall, safeUci, fetchSnapshot, confirmModal, promptModal } from './shared.js?v=12';
+import { safeCall, safeUci, fetchSnapshot, confirmModal, promptModal } from './shared.js?v=13';
 import { createLiveChart } from './livechart.js?v=1';
 import { ico, iconBtn, statusDot, deviceIconSvg, DEVICE_ICONS, DEVICE_ICON_LABELS } from './icons.js?v=5';
 

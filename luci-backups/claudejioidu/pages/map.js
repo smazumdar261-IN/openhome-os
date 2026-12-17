@@ -1,8 +1,8 @@
 // Network Map: Pure Claude SVG Topology + Offline Separation + Instant Inspector
-import { ubusCall } from '../ubus.js?v=9';
+import { ubusCall } from '../ubus.js?v=11';
 import { esc, ic, head, panel, tiles, kv, btn, bd, sigHtml, deviceIcon, fmtBytes, fmtSpeed, fmtDur, toast } from '../ui.js?v=9';
 import { statusDot, ico } from './icons.js?v=1';
-import { safeCall, fetchSnapshot, promptModal } from './shared.js?v=11';
+import { safeCall, fetchSnapshot, promptModal } from './shared.js?v=13';
 
 export function registerMapPage(register) {
   register('map', async (el, ctx) => {

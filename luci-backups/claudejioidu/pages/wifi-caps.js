@@ -3,7 +3,7 @@
 // openwrt.services `wifi_caps` backend call (files, processes, ubus objects, installed packages,
 // usteer live data) plus the wireless UCI config. Nothing is assumed: if the backend is older
 // than this UI, every state degrades to "unknown" instead of pretending.
-import { ubusCall } from '../ubus.js?v=9';
+import { ubusCall } from '../ubus.js?v=11';
 import { esc } from '../ui.js?v=9';
 
 const TTL_MS = 15000;

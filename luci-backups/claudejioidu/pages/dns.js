@@ -6,9 +6,9 @@
 // v11: mobile-first layout rebuild (DNS-V44 in styles.css). Markup-only changes: added layout/utility classes
 //      (dx-half, dx-stat, dx-mode, dx-admin, dx-linkcell, is-stack), Local-vs-VPS explanations, and the
 //      AdGuard footer buttons now stack instead of overflowing. No ids, data-* hooks or RPC calls changed.
-import { ubusCall } from '../ubus.js?v=9';
+import { ubusCall } from '../ubus.js?v=11';
 import { esc, ic, head, panel, bd, adv, toast, seg } from '../ui.js?v=9';
-import { safeCall, confirmModal } from './shared.js?v=10';
+import { safeCall, confirmModal } from './shared.js?v=13';
 
 const PRESETS = [
   { id: 'isp', name: 'ISP Default', desc: 'Use the DNS servers your internet provider sends. No filtering.', icon: 'globe' },

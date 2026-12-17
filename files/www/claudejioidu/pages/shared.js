@@ -1,5 +1,5 @@
 // Shared OpenWrt RPC & client-normalization helpers (single source of truth)
-import { ubusCall, ubusList, uciGet, fileRead, sanitizeName } from '../ubus.js?v=10';
+import { ubusCall, ubusList, uciGet, fileRead, sanitizeName } from '../ubus.js?v=11';
 import { esc, openModal, closeModal, inp } from '../ui.js?v=9';
 
 

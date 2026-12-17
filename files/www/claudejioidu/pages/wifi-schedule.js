@@ -1,8 +1,8 @@
 // Wi-Fi Schedule & Auto Reboot (v3): Scheduled Wi-Fi Off/On (/etc/config/wifi_schedule)
 // and Scheduled Auto Reboot (/etc/crontabs/root), plus full multi-rule visual editor.
-import { uciGet, uciSet, uciAdd, uciDelete, uciCommit, fileRead, fileWrite, fileExec } from '../ubus.js?v=9';
+import { uciGet, uciSet, uciAdd, uciDelete, uciCommit, fileRead, fileWrite, fileExec } from '../ubus.js?v=11';
 import { esc, ic, head, panel, row, inp, sel, tg, toast, openModal } from '../ui.js?v=9';
-import { confirmModal } from './shared.js?v=11';
+import { confirmModal } from './shared.js?v=13';
 import { ico, iconBtn } from './icons.js?v=1';
 import { loadCaps, chip } from './wifi-caps.js?v=1';
 

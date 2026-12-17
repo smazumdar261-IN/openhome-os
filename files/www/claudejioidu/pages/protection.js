@@ -1,9 +1,9 @@
 // Network Protection (General > aiprotect): AdGuard Home on this router (On Local)
 // or on a VPS over WireGuard (Via VPS), plus local DNS/IP filters.
 // v3: dual-method left card + router/firewall Protection & Bypass Summary.
-import { uciGet, uciSet, uciCommit, fileExec, fileRead } from '../ubus.js?v=9';
+import { uciGet, uciSet, uciCommit, fileExec, fileRead } from '../ubus.js?v=11';
 import { esc, ic, head, tg, adv, toast } from '../ui.js?v=9';
-import { safeCall } from './shared.js?v=11';
+import { safeCall } from './shared.js?v=13';
 import { ico, statusDot } from './icons.js?v=1';
 
 const nw = (t) => `<span class="nw">${esc(String(t))}</span>`;

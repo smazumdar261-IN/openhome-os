@@ -1,6 +1,6 @@
 // General pages: overview (+ complete LuCI-style Infrastructure/AdGuard/Wi-Fi/DDNS bento in Claude UI), aiprotect
 // (Traffic & Usage was merged into Client Monitor: live speed on Devices & Protection, history on Usage History)
-import { ubusCall, uciGet, uciSet, uciAdd, uciCommit, fileRead, fileExec } from '../ubus.js?v=9';
+import { ubusCall, uciGet, uciSet, uciAdd, uciCommit, fileRead, fileExec } from '../ubus.js?v=11';
 import { esc, ic, panel, row, inp, tg, tgBtn, tiles, kv, adv, seg, tbl, bd, deviceIcon, fmtBytes as fmtBytesRaw, fmtSpeed as fmtSpeedRaw, fmtDur as fmtDurRaw, toast, openModal } from '../ui.js?v=9';
 // Non-breaking space between number and unit: "33 GB", "10.6 Mbps" never split across lines.
 const NB = '\u00a0';
@@ -12,7 +12,7 @@ const flagOn = (v) => v === true || v === 1 || ['1', 'on', 'true', 'enabled', 'y
 const flagOff = (v) => v === false || v === 0 || ['0', 'off', 'false', 'disabled', 'no'].includes(String(v).toLowerCase());
 // panel() with a leading icon in the title (same markup otherwise)
 const ipanel = (icon, title, body, right = '', cls = '') => panel(title, body, right, cls).replace('<h2>', `<h2>${ic(icon)}`);
-import { safeCall, safeUci, fetchSnapshot } from './shared.js?v=12';
+import { safeCall, safeUci, fetchSnapshot } from './shared.js?v=13';
 import { createLiveChart } from './livechart.js?v=1';
 
 // Last known WAN rate, per browser tab. Kills the 0 Mbps flash on reload and on
