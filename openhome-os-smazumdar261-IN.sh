@@ -27,20 +27,20 @@
 #
 # Feature registry (parsed by install_openhome_router.py and --list-features):
 # Format: # @FEATURE <id>|<default:on|off>|<required:0|1>|<label>|<packages>|<description>
-# @FEATURE core_ui|on|1|Core Router Web Interface|rpcd rpcd-mod-file rpcd-mod-luci rpcd-mod-ucode rpcd-mod-iwinfo rpcd-mod-rpcsys ucode ucode-mod-fs lua libuci-lua libubus-lua luci-lib-jsonc curl jsonfilter luci-base uhttpd uhttpd-mod-ubus ca-bundle iwinfo iw wifi-scripts irqbalance rpcd-mod-rrdns luci-light|Main OpenHome OS web dashboard (/openhomeos & root /), 6h Wi-Fi channel optimizer, sysopt optimizer, and LuCI fallback.
-# @FEATURE client_monitor|on|1|Connected Devices & Parental Controls|conntrack|Shows phones/PCs with friendly names and brands, lets you pause/block devices, and tracks live speed.
-# @FEATURE smart_connect|on|1|Smart Wi-Fi Band Steering (usteer)|usteer luci-app-usteer|Helps devices roam smoothly between 2.4 GHz and 5 GHz (Wi-Fi channel optimizer stays active either way).
-# @FEATURE wifi_schedule|on|1|Scheduled Wi-Fi Off / On Timer||Lets you automatically turn Wi-Fi off overnight or while away and back on at set times.
-# @FEATURE dns_filtering|on|1|Ad Blocking & Encrypted DNS (NextDNS)|https-dns-proxy adblock-fast luci-app-adblock-fast|One-click safe DNS presets, encrypted NextDNS protection, and automatic loop-free DNS failover.
-# @FEATURE adguard_lan|on|0|Per-Device AdGuard Filtering||Lets you route chosen home devices through AdGuard Home and view filtering stats.
-# @FEATURE qos_sqm|on|1|Smart Speed Fairness & Priority (QoS)|sqm-scripts kmod-sched-cake|Keeps video calls and gaming smooth when someone else downloads large files.
-# @FEATURE traffic_monitor|on|1|Monthly Data & Usage History|nlbwmon luci-app-nlbwmon|Records daily and monthly data usage per device so you can see who uses the most data.
-# @FEATURE wireguard_vps|on|0|VPN Tunnel & Backup DNS Failover|wireguard-tools kmod-wireguard tinyproxy|Adds WireGuard VPN tools, proxy helper, and automatic backup DNS if the tunnel drops.
-# @FEATURE network_tools|on|0|Dual WAN Backup, DDNS, WOL & Terminal|mwan3 ddns-scripts watchcat etherwake ttyd|Backup internet failover, dynamic domain updates, auto connection recovery, Wake-on-LAN, and web terminal.
-# @FEATURE protection_upnp_dlna|on|0|Intrusion Blocker, UPnP & USB Media|banip miniupnpd-nftables minidlna|Blocks malicious IPs, enables gaming UPnP, and shares USB storage over DLNA.
-# @FEATURE restore_guard|on|1|Settings Protection & Memory Cleanup|zram-swap|Keeps custom UI pages intact after reboots/updates, runs daily backups, and cleans memory every 6 hours.
-# @FEATURE auto_updater|on|1|Automatic Dashboard Updates & Rollback||Checks daily for OpenHome OS dashboard updates and keeps a quick rollback copy if needed.
-# @FEATURE extra_optional|on|0|Extra File Sharing & OpenVPN|openvpn-openssl ksmbd-server|SMB file server and OpenVPN; safely skipped if your firmware feed lacks kernel drivers.
+# @FEATURE core_ui|on|1|Easy Router Dashboard & Optimizer|rpcd rpcd-mod-file rpcd-mod-luci rpcd-mod-ucode rpcd-mod-iwinfo rpcd-mod-rpcsys ucode ucode-mod-fs lua libuci-lua libubus-lua luci-lib-jsonc curl jsonfilter luci-base uhttpd uhttpd-mod-ubus ca-bundle iwinfo iw wifi-scripts irqbalance rpcd-mod-rrdns luci-light|Replaces complex LuCI menus with a clean phone/PC-friendly dashboard (/openhomeos), automatic Wi-Fi channel check every 6 hours, and memory/cooling care.
+# @FEATURE client_monitor|on|1|See Connected Devices & Pause Internet|conntrack|Shows every phone, TV, and PC by name and brand, live speeds, and lets you pause or block any device with one click.
+# @FEATURE smart_connect|on|1|Single Wi-Fi Name for 2.4G & 5G (Smart Connect)|usteer luci-app-usteer|Combines 2.4 GHz and 5 GHz under one Wi-Fi name and automatically moves each device to the faster, cleaner signal.
+# @FEATURE wifi_schedule|on|1|Wi-Fi Sleep Timer (Auto Off / On)||Automatically turns home Wi-Fi off during bedtime or away hours and turns it back on cleanly.
+# @FEATURE dns_filtering|on|1|Ad Blocking & Safe Internet DNS|https-dns-proxy adblock-fast luci-app-adblock-fast|Blocks annoying ads, trackers, and unsafe websites for the whole house using NextDNS, AdGuard, Cloudflare, or Quad9 — with automatic ISP backup if DNS goes down.
+# @FEATURE adguard_lan|on|0|Choose Which Devices Use AdGuard| |Lets you turn AdGuard filtering on or off per phone, TV, or computer instead of all-or-nothing.
+# @FEATURE qos_sqm|on|1|Smooth Video Calls & Lag-Free Gaming|sqm-scripts kmod-sched-cake|Prevents big downloads or updates from slowing down Zoom calls, movies, or online games.
+# @FEATURE traffic_monitor|on|1|Daily & Monthly Data Usage History|nlbwmon luci-app-nlbwmon|Tracks how much internet data each device and the whole home use each day and month.
+# @FEATURE wireguard_vps|on|0|Private VPN Tunnel & DNS Failover|wireguard-tools kmod-wireguard tinyproxy|Lets you connect your router to a personal WireGuard server/VPS with automatic backup DNS.
+# @FEATURE network_tools|on|0|Backup Internet, Wake PC & Tools|mwan3 ddns-scripts watchcat etherwake ttyd|Supports second backup internet connection, Wake-on-LAN, Dynamic DNS, and built-in web terminal.
+# @FEATURE protection_upnp_dlna|on|0|Attack Blocker, Gaming Ports & Media Share|banip miniupnpd-nftables minidlna|Blocks known hacker IPs, opens game console ports automatically, and streams USB drives to smart TVs.
+# @FEATURE restore_guard|on|1|Auto Memory Relief & Settings Protection|zram-swap|Compresses memory cleanly, backs up settings every night, and protects your OpenHome dashboard across reboots.
+# @FEATURE auto_updater|on|1|Automatic OpenHome OS Updates & Undo||Automatically checks GitHub every 6 hours for improvements and keeps a 1-click undo snapshot.
+# @FEATURE extra_optional|on|0|USB File Sharing & OpenVPN|openvpn-openssl ksmbd-server|Lets you share a plugged-in USB drive with Windows/Mac computers or run OpenVPN (safely skipped if unsupported).
 
 set -u
 
@@ -909,7 +909,7 @@ for svc in $CUSTOM_SVCS; do
             _jpreset=$(uci -q get jiohome_dns.settings.preset 2>/dev/null || echo "")
             if [ -z "$JIO_WG_IP" ]; then
                 case "$_jpreset" in
-                    nextdns|cloudflare|quad9|adguard-home) ;;
+                    nextdns|cloudflare|quad9|adguard|adguard-home) ;;
                     *)
                         warn "Skipped $svc: auto-activates when NextDNS/DoH or AdGuard is enabled in UI ($_purp)"
                         continue
@@ -978,7 +978,7 @@ for pair in "https-dns-proxy https-dns-proxy.@https-dns-proxy[0].enabled" \
     _enable_it=0
     case "$svc" in
         https-dns-proxy)
-            case "$_jpreset_boot" in nextdns|cloudflare|quad9) [ "$uval" = "1" ] && _enable_it=1 ;; esac
+            case "$_jpreset_boot" in nextdns|cloudflare|quad9|adguard) [ "$uval" = "1" ] && _enable_it=1 ;; esac
             ;;
         *)
             [ "$uval" = "1" ] && _enable_it=1

@@ -10,7 +10,7 @@ SERVERS_FILE="/tmp/dnsmasq.servers"
 # NextDNS/DoH or Local AdGuard mode: the WireGuard interface failover must not touch it.
 _PRESET=$(uci -q get jiohome_dns.settings.preset 2>/dev/null || echo "")
 case "$_PRESET" in
-    nextdns|cloudflare|quad9) exit 0 ;;
+    nextdns|cloudflare|quad9|adguard) exit 0 ;;
     adguard-home)
         [ "$(uci -q get jiohome_dns.settings.adguard_mode 2>/dev/null)" = "local" ] && exit 0
         ;;

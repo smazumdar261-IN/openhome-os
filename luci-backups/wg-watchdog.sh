@@ -61,7 +61,7 @@ read_cfg() {
 
     PRESET=$(uci -q get jiohome_dns.settings.preset 2>/dev/null || echo "")
     case "$PRESET" in
-        nextdns|cloudflare|quad9)
+        nextdns|cloudflare|quad9|adguard)
             MODE="doh"
             PRIMARY_LINE="server=127.0.0.1#5053"
             return 0

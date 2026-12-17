@@ -21,7 +21,10 @@ except ImportError:
     curses = None
 import getpass
 import io
+import json
 import os
+import queue
+import random
 import re
 import shlex
 import shutil
@@ -32,9 +35,11 @@ import sys
 import tarfile
 import tempfile
 import textwrap
+import threading
+import time
 import urllib.error
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
@@ -47,28 +52,66 @@ REMOTE_STAGE = "/tmp/jiohome-bundle"
 GITHUB_PROFILE = "https://github.com/smazumdar261-IN"
 GITHUB_REPO = "https://github.com/smazumdar261-IN/openhome-os"
 
+DNS_OPTIONS = [
+    ("adguard", "AdGuard Ad-Blocking (Recommended, Free)", "Blocks most ads & trackers automatically for every device — no account needed."),
+    ("nextdns", "NextDNS (Free Account — Custom Stats & Filters)", "Cloud ad/tracker blocker with free my.nextdns.io dashboard (300k queries/mo)."),
+    ("quad9", "Quad9 Security (Malware & Scam Protection)", "Blocks dangerous phishing, virus, and scam websites automatically."),
+    ("cloudflare", "Cloudflare Fast (Speed & Privacy)", "Fast, private encrypted DNS for faster browsing (does not block ads)."),
+    ("adguard-local", "AdGuard Home (Local on This Router)", "Runs full AdGuard Home directly on the router (for routers with extra storage/RAM)."),
+    ("adguard-vps", "AdGuard Home (Free VPS over WireGuard)", "Connect to your own AdGuard Home on a free cloud VPS (search YouTube: Oracle Free VPS + WireGuard OpenWrt)."),
+    ("isp", "ISP Default (Standard Provider DNS)", "Uses your normal internet provider DNS with no extra filtering."),
+]
 
-def print_banner() -> None:
-    """Display the OpenHome OS attribution banner cleanly."""
+
+@dataclass
+class DnsConfig:
+    mode: str = "isp"  # isp | adguard | cloudflare | quad9 | nextdns | adguard-local | adguard-vps
+    nd_label: str = "Home"
+    nd_profile: str = ""
+    nd_api_key: str = ""
+    vps_host: str = ""
+
+
+def _matrix_rain_intro(width: int = 66) -> None:
+    """Brief ~0.6s green Matrix rain burst on interactive TTY terminals."""
+    if not sys.stdout.isatty():
+        return
+    chars = "01OPENHOME$#@*<>+=~"
+    greens = ("\033[32m", "\033[1;32m", "\033[92m")
+    try:
+        cols = max(40, min(width, shutil.get_terminal_size((width, 24)).columns - 2))
+        for _ in range(5):
+            line = "".join(random.choice(greens) + (random.choice(chars) if random.random() < 0.35 else " ") for _ in range(cols))
+            print(f"{line}\033[0m")
+            time.sleep(0.09)
+    except Exception:
+        pass
+
+
+def print_banner(animate: bool = False) -> None:
+    """Display the Matrix-styled green OpenHome OS attribution banner."""
     tty = sys.stdout.isatty()
-    c_cyan = "\033[1;36m" if tty else ""
-    c_bold = "\033[1m" if tty else ""
+    c_m = "\033[1;32m" if tty else ""
+    c_dim_g = "\033[32m" if tty else ""
+    c_bold = "\033[1;92m" if tty else ""
     c_gold = "\033[1;33m" if tty else ""
-    c_dim = "\033[2m" if tty else ""
     c_rst = "\033[0m" if tty else ""
+    if animate and tty:
+        _matrix_rain_intro(66)
     w = 64
-    top = "+" + "-" * w + "+"
+    top = "+" + "=" * w + "+"
     def row(text: str, color: str = "") -> str:
         pad = max(0, w - 2 - len(text))
-        return f"| {color}{text}{c_rst if color else ''}{' ' * pad} |"
-    print(f"{c_cyan}{top}{c_rst}")
-    print(row("OpenHome OS  -  OpenWrt Router Installer", c_bold + c_cyan))
-    print(row(f"Developed by : {GITHUB_PROFILE}"))
-    print(row(f"Project Link : {GITHUB_REPO}"))
+        return f"{c_dim_g}|{c_rst} {color}{text}{c_rst if color else ''}{' ' * pad} {c_dim_g}|{c_rst}"
+    print(f"{c_m}{top}{c_rst}")
+    print(row(" [ OPENHOME OS ]  Consumer Router Installer for OpenWrt", c_bold))
+    print(row("   01001111 01110000 01100101 01101110 01001000 01101111", c_dim_g))
+    print(row(f"Developed by : {GITHUB_PROFILE}", c_m))
+    print(row(f"Project Link : {GITHUB_REPO}", c_m))
     print(row("If you like it, please rate / star my project on GitHub!", c_gold))
-    print(f"{c_cyan}{top}{c_rst}")
+    print(f"{c_m}{top}{c_rst}")
     if tty:
-        print(f"{c_dim}  Runs locally on your router. No telemetry, automatic DNS failover.{c_rst}\n")
+        print(f"{c_dim_g}  100% local on your router · Zero telemetry · Auto DNS failover{c_rst}\n")
 
 
 @dataclass
@@ -384,23 +427,46 @@ class RouterSession:
 
 
 def curses_select_features(features: List[Feature]) -> Optional[List[Feature]]:
-    """Interactive arrow-key + Space checklist using curses. Returns None if cancelled."""
+    """Interactive mouse + keyboard Matrix-green feature checklist using curses."""
     selected = [f.enabled for f in features]
 
     def _ui(stdscr) -> Optional[List[bool]]:
         curses.curs_set(0)
         stdscr.keypad(True)
+        has_colors = False
+        if curses.has_colors():
+            curses.start_color()
+            try:
+                curses.use_default_colors()
+                curses.init_pair(1, curses.COLOR_GREEN, -1)
+                curses.init_pair(2, curses.COLOR_YELLOW, -1)
+                curses.init_pair(3, curses.COLOR_BLACK, curses.COLOR_GREEN)
+                has_colors = True
+            except Exception:
+                pass
+        try:
+            curses.mousemask(curses.ALL_MOUSE_EVENTS | getattr(curses, "REPORT_MOUSE_POSITION", 0))
+        except Exception:
+            pass
+
         idx = 0
         scroll = 0
+        notice = "Not sure what to pick? Everything is ready — press Enter (or click [INSTALL])!"
         while True:
             stdscr.erase()
             max_y, max_x = stdscr.getmaxyx()
-            header = "OpenHome OS Feature Selector  [Up/Down: move | Space: toggle | a: all | n: minimal | Enter: install | q: quit]"
-            stdscr.addnstr(0, 0, header, max_x - 1, curses.A_BOLD)
-            stdscr.addnstr(1, 0, "-" * min(len(header), max_x - 1), max_x - 1)
+            c_hdr = (curses.color_pair(1) | curses.A_BOLD) if has_colors else curses.A_BOLD
+            c_btn = curses.color_pair(3) | curses.A_BOLD if has_colors else curses.A_REVERSE
+            c_warn = curses.color_pair(2) if has_colors else curses.A_BOLD
 
-            footer_rows = 6
-            list_rows = max(4, max_y - 2 - footer_rows)
+            header = "OpenHome OS Features  (Click / Tap or Up/Down + Space · Enter = Install All)"
+            stdscr.addnstr(0, 0, header, max_x - 1, c_hdr)
+            stdscr.addnstr(1, 0, notice, max_x - 1, c_warn)
+            stdscr.addnstr(2, 0, "=" * max(10, max_x - 1), max_x - 1, curses.color_pair(1) if has_colors else 0)
+
+            footer_rows = 7
+            list_start = 3
+            list_rows = max(4, max_y - list_start - footer_rows)
             if idx < scroll:
                 scroll = idx
             elif idx >= scroll + list_rows:
@@ -412,30 +478,68 @@ def curses_select_features(features: List[Feature]) -> Optional[List[Feature]]:
                     break
                 f = features[fi]
                 mark = "[*]" if f.required else ("[x]" if selected[fi] else "[ ]")
-                req_tag = " (required)" if f.required else ""
+                req_tag = " (Required)" if f.required else ""
                 line = f" {mark} {f.label}{req_tag}"
-                attr = curses.A_REVERSE if fi == idx else curses.A_NORMAL
-                stdscr.addnstr(2 + row_i, 0, line.ljust(max_x - 1), max_x - 1, attr)
+                attr = curses.A_REVERSE if fi == idx else (curses.color_pair(1) if (has_colors and selected[fi]) else curses.A_NORMAL)
+                stdscr.addnstr(list_start + row_i, 0, line.ljust(max_x - 1), max_x - 1, attr)
 
             cur = features[idx]
-            fy = 2 + list_rows
-            stdscr.addnstr(fy, 0, "-" * (max_x - 1), max_x - 1)
-            pkgs = ", ".join(cur.packages) if cur.packages else "(scripts & settings only)"
-            stdscr.addnstr(fy + 1, 0, f"{cur.label} ({cur.id})  |  Packages: {pkgs}", max_x - 1, curses.A_BOLD)
+            fy = list_start + list_rows
+            stdscr.addnstr(fy, 0, "-" * max(10, max_x - 1), max_x - 1, curses.color_pair(1) if has_colors else 0)
+            stdscr.addnstr(fy + 1, 0, f"What this does: {cur.label}", max_x - 1, c_hdr)
             wrapped = textwrap.wrap(cur.description, max(20, max_x - 2))[:2]
             for wi, wline in enumerate(wrapped):
                 stdscr.addnstr(fy + 2 + wi, 0, wline, max_x - 1)
             cnt = sum(1 for v in selected if v)
             stdscr.addnstr(fy + 4, 0, f"Selected: {cnt}/{len(features)} features", max_x - 1)
+
+            btn_y = min(max_y - 1, fy + 5)
+            btn_install = " [ INSTALL SELECTED / ALL ] "
+            btn_all = " [ SELECT ALL ] "
+            btn_quit = " [ QUIT ] "
+            x_inst = 1
+            x_all = x_inst + len(btn_install) + 2
+            x_quit = x_all + len(btn_all) + 2
+            if x_inst + len(btn_install) < max_x:
+                stdscr.addnstr(btn_y, x_inst, btn_install, max_x - 1 - x_inst, c_btn)
+            if x_all + len(btn_all) < max_x:
+                stdscr.addnstr(btn_y, x_all, btn_all, max_x - 1 - x_all, curses.A_BOLD)
+            if x_quit + len(btn_quit) < max_x:
+                stdscr.addnstr(btn_y, x_quit, btn_quit, max_x - 1 - x_quit, curses.A_DIM)
             stdscr.refresh()
 
             ch = stdscr.getch()
-            if ch in (curses.KEY_UP, ord("k")):
+            if ch == curses.KEY_MOUSE:
+                try:
+                    _, mx, my, _, _ = curses.getmouse()
+                except Exception:
+                    continue
+                if list_start <= my < list_start + list_rows:
+                    clicked = scroll + (my - list_start)
+                    if 0 <= clicked < len(features):
+                        idx = clicked
+                        if features[idx].required:
+                            notice = f"'{features[idx].label}' is required for core OpenWrt features."
+                        else:
+                            selected[idx] = not selected[idx]
+                            notice = "Click [INSTALL] or press Enter when ready."
+                elif my == btn_y:
+                    if x_inst <= mx < x_inst + len(btn_install):
+                        return selected
+                    if x_all <= mx < x_all + len(btn_all):
+                        for i in range(len(features)):
+                            selected[i] = True
+                        notice = "All features selected!"
+                    elif x_quit <= mx < x_quit + len(btn_quit):
+                        return None
+            elif ch in (curses.KEY_UP, ord("k")):
                 idx = (idx - 1) % len(features)
             elif ch in (curses.KEY_DOWN, ord("j")):
                 idx = (idx + 1) % len(features)
             elif ch == ord(" "):
-                if not features[idx].required:
+                if features[idx].required:
+                    notice = f"'{features[idx].label}' is required for core OpenWrt features."
+                else:
                     selected[idx] = not selected[idx]
             elif ch in (ord("a"), ord("A")):
                 for i in range(len(features)):
@@ -457,15 +561,16 @@ def curses_select_features(features: List[Feature]) -> Optional[List[Feature]]:
 
 
 def plain_select_features(features: List[Feature]) -> Optional[List[Feature]]:
-    """Numbered toggle checklist fallback for non-curses terminals."""
+    """Simple everyday checklist fallback for terminals without curses."""
     while True:
-        print("\nAvailable OpenHome OS Functions:")
+        print("\n=== Choose OpenHome OS Features ===")
+        print("If you aren't sure what to pick, just press Enter to install EVERYTHING.\n")
         for i, f in enumerate(features, 1):
             mark = "[*]" if f.required else ("[x]" if f.enabled else "[ ]")
-            req_tag = " (required)" if f.required else ""
+            req_tag = " (Required — Always On)" if f.required else ""
             print(f"  {i:2d}. {mark} {f.label}{req_tag}")
             print(f"      {f.description}")
-        print("\nCommands: enter numbers (e.g. '3,14') to toggle, 'all', 'min', 'q' to quit, or Enter to continue:")
+        print("\nPress Enter to install all, type numbers (e.g. '6,9') to toggle, or 'q' to quit:")
         ans = input("> ").strip().lower()
         if ans == "":
             return features
@@ -487,11 +592,430 @@ def plain_select_features(features: List[Feature]) -> Optional[List[Feature]]:
             if 1 <= num <= len(features):
                 f = features[num - 1]
                 if f.required:
-                    print(f"  '{f.label}' is required and stays enabled.")
+                    print(f"  '{f.label}' is required for OpenHome OS and stays checked.")
                 else:
                     f.enabled = not f.enabled
             else:
                 print(f"Number out of range: {num}")
+
+
+def select_dns_interactive() -> DnsConfig:
+    """Beginner-friendly interactive DNS selection & NextDNS/AdGuard setup wizard."""
+    print("\n=== Choose Your Router's DNS (Privacy & Ad Blocking) ===")
+    print("Not sure? Pick 1 (AdGuard Ad-Blocking) or press Enter for ISP Default.")
+    print("(You can change or switch your DNS anytime later under Security -> DNS & Ad Blocking.)\n")
+    for idx, (_key, title, desc) in enumerate(DNS_OPTIONS, 1):
+        print(f"  {idx}. {title}")
+        print(f"     {desc}")
+
+    while True:
+        raw = input("\nChoose DNS option [1-7, or Enter for 7 (ISP Default)]: ").strip()
+        if raw == "":
+            mode = "isp"
+            break
+        if raw.isdigit() and 1 <= int(raw) <= len(DNS_OPTIONS):
+            mode = DNS_OPTIONS[int(raw) - 1][0]
+            break
+        print("Please enter a number from 1 to 7.")
+
+    cfg = DnsConfig(mode=mode)
+    if mode == "nextdns":
+        print("\n--- NextDNS Free Setup Guide (No VPS Needed) ---")
+        print("1. Open https://my.nextdns.io and sign up for a FREE account (300,000 queries/month).")
+        print("2. On your NextDNS Setup tab, copy your 6-character 'ID' (e.g. a1b2c3).")
+        print("3. Optional (for live usage/quota charts on Overview): click your email top-right -> Account -> API -> copy API Key.")
+        lbl = input("\n  Account Name/Label (optional, default 'Home'): ").strip()
+        if lbl:
+            cfg.nd_label = lbl[:40]
+        while True:
+            pid = input("  Enter your 6-character NextDNS Profile ID (or press Enter to set up later in Web UI): ").strip().replace(" ", "")
+            if not pid:
+                print("  >> Skipped for now — you can enter your NextDNS ID anytime under Security -> DNS & Ad Blocking.")
+                cfg.mode = "isp"
+                break
+            if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{1,19}", pid):
+                cfg.nd_profile = pid
+                cfg.nd_api_key = input("  Enter NextDNS API Key (optional, press Enter to skip): ").strip()
+                break
+            print("  Profile ID should only contain letters, numbers, or dashes.")
+    elif mode == "adguard-vps":
+        print("\n--- AdGuard Home on Free VPS + WireGuard ---")
+        print("Tip: You can run AdGuard Home completely free on Oracle Cloud Free Tier!")
+        print("Search YouTube for: \"How to install AdGuard Home on Oracle Free VPS and connect WireGuard to OpenWrt\".")
+        cfg.vps_host = input("  Enter your VPS AdGuard WireGuard IP (optional — press Enter to configure later in Web UI): ").strip()
+    elif mode == "adguard-local":
+        print("\n>> Selected AdGuard Home (Local on router). Note: requires local AdGuardHome binary installed on the router.")
+
+    print("  Note: You can change your DNS anytime later from Security -> DNS & Ad Blocking.")
+    return cfg
+
+
+def apply_dns_on_router(session: RouterSession, dns_cfg: DnsConfig, log_fn: Callable[[str], None]) -> None:
+    """Configure the selected DNS preset / NextDNS / AdGuard setup cleanly on the router."""
+    if not dns_cfg or dns_cfg.mode == "isp":
+        return
+    if dns_cfg.mode == "nextdns" and dns_cfg.nd_profile:
+        log_fn(f"Applying NextDNS profile ({dns_cfg.nd_profile}) + loop-free failover...")
+        payload = {
+            "active": 1,
+            "accounts": [
+                {
+                    "label": dns_cfg.nd_label or "Home",
+                    "profile": dns_cfg.nd_profile,
+                    "api_key": dns_cfg.nd_api_key or "",
+                }
+            ],
+        }
+        cred_json = json.dumps(payload)
+        remote_cred = (
+            "cat > /etc/nextdns-overview.cred && chmod 600 /etc/nextdns-overview.cred"
+        )
+        rc, _, err = session.run(remote_cred, stdin_bytes=(cred_json + "\n").encode("utf-8"), timeout=20)
+        if rc != 0:
+            log_fn(f"!! Could not write /etc/nextdns-overview.cred: {err.strip()}")
+            return
+        rc2, out2, err2 = session.run("ubus call jiohome dns_apply '{\"preset\":\"nextdns\"}'", timeout=60)
+        ok2 = False
+        try:
+            ok2 = bool(json.loads(out2).get("ok"))
+        except Exception:
+            ok2 = '"ok":true' in out2.replace(" ", "")
+        if rc2 == 0 and ok2:
+            log_fn("NextDNS active with automatic ISP DNS failover enabled.")
+        else:
+            log_fn(f"!! NextDNS saved; apply from Security -> DNS & Ad Blocking ({(err2 or out2).strip()}).")
+        return
+
+    if dns_cfg.mode in ("adguard", "cloudflare", "quad9"):
+        log_fn(f"Enabling {dns_cfg.mode} DNS + loop-free failover...")
+        rc, out, err = session.run(
+            f"ubus call jiohome dns_apply {shlex.quote(json.dumps({'preset': dns_cfg.mode}))}",
+            timeout=90,
+        )
+        ok_p = False
+        try:
+            ok_p = bool(json.loads(out).get("ok"))
+        except Exception:
+            ok_p = '"ok":true' in out.replace(" ", "")
+        if rc == 0 and ok_p:
+            log_fn(f"DNS set to {dns_cfg.mode} cleanly.")
+        else:
+            log_fn(f"!! Could not auto-enable {dns_cfg.mode} now ({(err or out).strip()}). Set it in Security -> DNS & Ad Blocking.")
+        return
+
+    if dns_cfg.mode == "adguard-local":
+        log_fn("Saving AdGuard Home (Local on router) preference...")
+        rc, out, err = session.run(
+            "ubus call jiohome adguard_home_save '{\"mode\":\"local\",\"port\":5335}'",
+            timeout=20,
+        )
+        if rc == 0:
+            rc2, out2, _ = session.run("ubus call jiohome dns_apply '{\"preset\":\"adguard-home\"}'", timeout=30)
+            ok_l = False
+            try:
+                ok_l = bool(json.loads(out2).get("ok"))
+            except Exception:
+                ok_l = '"ok":true' in out2.replace(" ", "")
+            if rc2 == 0 and ok_l:
+                log_fn("Local AdGuard Home enabled with automatic failover.")
+            else:
+                log_fn("!! Local AdGuard preference saved (install AdGuardHome on router first, then click Use this AdGuard in Security -> DNS).")
+        return
+
+    if dns_cfg.mode == "adguard-vps":
+        if dns_cfg.vps_host:
+            log_fn("Saving AdGuard Home (VPS / WireGuard) settings...")
+            save_arg = json.dumps({"mode": "vps", "host": dns_cfg.vps_host, "port": 53})
+            rc, out, err = session.run(f"ubus call jiohome adguard_home_save {shlex.quote(save_arg)}", timeout=20)
+            if rc == 0:
+                log_fn("VPS AdGuard host saved. Configure wg_vps in VPN & Tailscale, then activate under Security -> DNS & Ad Blocking.")
+            else:
+                log_fn(f"!! Could not save VPS AdGuard host: {(err or out).strip()}")
+        else:
+            log_fn("VPS AdGuard skipped for now — set your VPS IP anytime under Security -> DNS & Ad Blocking.")
+
+
+def run_tkinter_wizard(features: List[Feature], bundle_dir: Path, prefill_host: str = "") -> Optional[int]:
+    """
+    Launch a mouse + keyboard clickable Matrix-themed desktop installer window (tkinter).
+    Returns exit code int, or None if tkinter cannot initialize a display.
+    """
+    try:
+        import tkinter as tk
+        from tkinter import messagebox, scrolledtext
+    except Exception:
+        return None
+
+    try:
+        root = tk.Tk()
+    except Exception:
+        return None
+
+    BG = "#07100c"
+    PANEL = "#0c1812"
+    FG = "#d1fae5"
+    ACC = "#22c55e"
+    ACC_BRT = "#4ade80"
+    MUTED = "#86efac"
+    WARN = "#fbbf24"
+    BORDER = "#14532d"
+
+    root.title("OpenHome OS — OpenWrt Router Installer")
+    root.configure(bg=BG)
+    root.geometry("880x760")
+    root.minsize(740, 620)
+
+    exit_code_holder = {"code": 0}
+    log_q: "queue.Queue[Tuple[str, object]]" = queue.Queue()
+
+    # Scrollable container so smaller laptop screens still reach Install smoothly
+    canvas = tk.Canvas(root, bg=BG, highlightthickness=0)
+    vbar = tk.Scrollbar(root, orient="vertical", command=canvas.yview)
+    body = tk.Frame(canvas, bg=BG)
+    body_id = canvas.create_window((0, 0), window=body, anchor="nw")
+    canvas.configure(yscrollcommand=vbar.set)
+    vbar.pack(side="right", fill="y")
+    canvas.pack(side="left", fill="both", expand=True)
+
+    def _on_cfg(_e=None):
+        canvas.configure(scrollregion=canvas.bbox("all"))
+        canvas.itemconfig(body_id, width=max(680, canvas.winfo_width() - 8))
+
+    body.bind("<Configure>", _on_cfg)
+    canvas.bind("<Configure>", _on_cfg)
+    canvas.bind_all("<MouseWheel>", lambda e: canvas.yview_scroll(int(-1 * (e.delta / 120)), "units"))
+
+    # Matrix Header Banner
+    hdr = tk.Frame(body, bg=PANEL, highlightbackground=ACC, highlightthickness=1, padx=14, pady=10)
+    hdr.pack(fill="x", padx=14, pady=(12, 8))
+    tk.Label(hdr, text="[ OPENHOME OS ]  Consumer Router Installer for OpenWrt", fg=ACC_BRT, bg=PANEL, font=("Monospace", 13, "bold")).pack(anchor="w")
+    tk.Label(hdr, text=f"Developed by: {GITHUB_PROFILE}   |   {GITHUB_REPO}", fg=MUTED, bg=PANEL, font=("Monospace", 9)).pack(anchor="w", pady=(2, 0))
+    tk.Label(hdr, text="If you like it, please rate / star my project on GitHub and share with your OpenWrt friends!", fg=WARN, bg=PANEL, font=("Sans", 9, "bold")).pack(anchor="w", pady=(3, 0))
+
+    # Step 1: Cables & Target Router
+    s1 = tk.Frame(body, bg=PANEL, highlightbackground=BORDER, highlightthickness=1, padx=12, pady=10)
+    s1.pack(fill="x", padx=14, pady=6)
+    tk.Label(s1, text="1. Connect Cables & Router IP", fg=ACC_BRT, bg=PANEL, font=("Sans", 10, "bold")).pack(anchor="w")
+    tk.Label(s1, text="• Connect LAN cable (this computer -> OpenWrt LAN port) AND WAN internet cable (Internet -> OpenWrt WAN port).", fg=FG, bg=PANEL, font=("Sans", 9)).pack(anchor="w", pady=(3, 6))
+
+    cables_var = tk.BooleanVar(value=True)
+    tk.Checkbutton(s1, text="LAN & WAN internet cables are connected (required so OpenWrt packages can download)", variable=cables_var, fg=ACC_BRT, bg=PANEL, selectcolor=BG, activebackground=PANEL, activeforeground=ACC_BRT, font=("Sans", 9, "bold")).pack(anchor="w", pady=(0, 6))
+
+    row_ip = tk.Frame(s1, bg=PANEL)
+    row_ip.pack(fill="x")
+    tk.Label(row_ip, text="Router IP:", fg=FG, bg=PANEL).pack(side="left")
+    host_var = tk.StringVar(value=prefill_host or "192.168.1.1")
+    tk.Entry(row_ip, textvariable=host_var, width=18, bg=BG, fg=ACC_BRT, insertbackground=ACC_BRT, relief="flat", highlightbackground=BORDER, highlightthickness=1).pack(side="left", padx=(6, 16))
+    tk.Label(row_ip, text="SSH Password (if set, else blank):", fg=FG, bg=PANEL).pack(side="left")
+    pw_var = tk.StringVar(value="")
+    tk.Entry(row_ip, textvariable=pw_var, show="*", width=18, bg=BG, fg=ACC_BRT, insertbackground=ACC_BRT, relief="flat", highlightbackground=BORDER, highlightthickness=1).pack(side="left", padx=6)
+
+    # Step 2: Features (mouse + keyboard clickable)
+    s2 = tk.Frame(body, bg=PANEL, highlightbackground=BORDER, highlightthickness=1, padx=12, pady=10)
+    s2.pack(fill="x", padx=14, pady=6)
+    s2_top = tk.Frame(s2, bg=PANEL)
+    s2_top.pack(fill="x")
+    tk.Label(s2_top, text="2. Choose OpenHome OS Features", fg=ACC_BRT, bg=PANEL, font=("Sans", 10, "bold")).pack(side="left")
+    tk.Label(s2_top, text="  (Not sure? Keep all checked and click Install!)", fg=WARN, bg=PANEL, font=("Sans", 9)).pack(side="left")
+
+    feat_vars: List[Tuple[Feature, tk.BooleanVar]] = []
+    for f in features:
+        v = tk.BooleanVar(value=f.enabled)
+        feat_vars.append((f, v))
+        fr = tk.Frame(s2, bg=PANEL)
+        fr.pack(fill="x", pady=1)
+        tag = " (Required — Always On)" if f.required else ""
+        cb = tk.Checkbutton(
+            fr,
+            text=f"{f.label}{tag}",
+            variable=v,
+            state="disabled" if f.required else "normal",
+            disabledforeground=MUTED,
+            fg=FG,
+            bg=PANEL,
+            selectcolor=BG,
+            activebackground=PANEL,
+            activeforeground=ACC_BRT,
+            font=("Sans", 9, "bold"),
+        )
+        cb.pack(anchor="w")
+        tk.Label(fr, text=f"    {f.description}", fg="#9ca3af", bg=PANEL, font=("Sans", 8), wraplength=780, justify="left").pack(anchor="w")
+
+    # Step 3: Simple DNS Setup
+    s3 = tk.Frame(body, bg=PANEL, highlightbackground=BORDER, highlightthickness=1, padx=12, pady=10)
+    s3.pack(fill="x", padx=14, pady=6)
+    tk.Label(s3, text="3. Choose Internet DNS & Ad Blocking (Simple Guide)", fg=ACC_BRT, bg=PANEL, font=("Sans", 10, "bold")).pack(anchor="w")
+    tk.Label(s3, text="You can change or switch your DNS anytime later from Security -> DNS & Ad Blocking.", fg=WARN, bg=PANEL, font=("Sans", 9)).pack(anchor="w", pady=(1, 6))
+
+    dns_var = tk.StringVar(value="adguard")
+    extra_frame = tk.Frame(s3, bg=BG, highlightbackground=BORDER, highlightthickness=1, padx=10, pady=8)
+    nd_label_var = tk.StringVar(value="Home")
+    nd_prof_var = tk.StringVar(value="")
+    nd_key_var = tk.StringVar(value="")
+    vps_ip_var = tk.StringVar(value="")
+
+    def _refresh_dns_extra(*_args):
+        for child in extra_frame.winfo_children():
+            child.destroy()
+        m = dns_var.get()
+        if m == "nextdns":
+            tk.Label(extra_frame, text="NextDNS Free Account Setup (No VPS Needed — 300,000 queries/month free at https://my.nextdns.io):", fg=ACC_BRT, bg=BG, font=("Sans", 9, "bold")).pack(anchor="w")
+            tk.Label(extra_frame, text="• Profile ID: Sign in at my.nextdns.io -> Setup tab -> copy the 6-character 'ID'.\n• API Key (optional, for Overview charts): click your email top-right -> Account -> API -> copy API Key.", fg=FG, bg=BG, font=("Sans", 8), justify="left").pack(anchor="w", pady=(2, 6))
+            r1 = tk.Frame(extra_frame, bg=BG)
+            r1.pack(fill="x", pady=2)
+            tk.Label(r1, text="Label:", fg=FG, bg=BG, width=11, anchor="w").pack(side="left")
+            tk.Entry(r1, textvariable=nd_label_var, width=16, bg=PANEL, fg=ACC_BRT, insertbackground=ACC_BRT).pack(side="left", padx=(0, 12))
+            tk.Label(r1, text="Profile ID:", fg=FG, bg=BG, width=10, anchor="w").pack(side="left")
+            tk.Entry(r1, textvariable=nd_prof_var, width=14, bg=PANEL, fg=ACC_BRT, insertbackground=ACC_BRT).pack(side="left", padx=(0, 12))
+            tk.Label(r1, text="API Key (opt):", fg=FG, bg=BG).pack(side="left")
+            tk.Entry(r1, textvariable=nd_key_var, show="*", width=20, bg=PANEL, fg=ACC_BRT, insertbackground=ACC_BRT).pack(side="left", padx=4)
+            extra_frame.pack(fill="x", pady=(6, 0))
+        elif m == "adguard-vps":
+            tk.Label(extra_frame, text="AdGuard Home on a Free VPS + WireGuard:", fg=ACC_BRT, bg=BG, font=("Sans", 9, "bold")).pack(anchor="w")
+            tk.Label(extra_frame, text="Search YouTube for: \"How to install AdGuard Home on Oracle Free VPS and connect WireGuard to OpenWrt\".\nEnter your VPS AdGuard WireGuard IP below, or leave blank to configure later in the Web UI:", fg=FG, bg=BG, font=("Sans", 8), justify="left").pack(anchor="w", pady=(2, 6))
+            r2 = tk.Frame(extra_frame, bg=BG)
+            r2.pack(fill="x")
+            tk.Label(r2, text="VPS Tunnel IP (optional):", fg=FG, bg=BG).pack(side="left")
+            tk.Entry(r2, textvariable=vps_ip_var, width=22, bg=PANEL, fg=ACC_BRT, insertbackground=ACC_BRT).pack(side="left", padx=8)
+            extra_frame.pack(fill="x", pady=(6, 0))
+        elif m == "adguard-local":
+            tk.Label(extra_frame, text="Local AdGuard Home runs directly on your router (requires AdGuardHome installed on router storage).", fg=MUTED, bg=BG, font=("Sans", 8)).pack(anchor="w")
+            extra_frame.pack(fill="x", pady=(6, 0))
+        else:
+            extra_frame.pack_forget()
+
+    for key, title, desc in DNS_OPTIONS:
+        tk.Radiobutton(
+            s3,
+            text=f"{title} — {desc}",
+            variable=dns_var,
+            value=key,
+            command=_refresh_dns_extra,
+            fg=FG,
+            bg=PANEL,
+            selectcolor=BG,
+            activebackground=PANEL,
+            activeforeground=ACC_BRT,
+            font=("Sans", 9),
+            anchor="w",
+            wraplength=800,
+            justify="left",
+        ).pack(fill="x", anchor="w")
+    _refresh_dns_extra()
+
+    # Step 4: Actions + Live Output
+    s4 = tk.Frame(body, bg=BG, padx=14, pady=8)
+    s4.pack(fill="both", expand=True)
+    btn_row = tk.Frame(s4, bg=BG)
+    btn_row.pack(fill="x", pady=(0, 6))
+    install_btn = tk.Button(btn_row, text="Install OpenHome OS Now", bg=ACC, fg="#031208", font=("Sans", 10, "bold"), padx=16, pady=6, cursor="hand2")
+    install_btn.pack(side="left")
+    all_btn = tk.Button(btn_row, text="Select All", bg=PANEL, fg=FG, padx=10, pady=6, command=lambda: [v.set(True) for _f, v in feat_vars])
+    all_btn.pack(side="left", padx=8)
+    close_btn = tk.Button(btn_row, text="Quit", bg=PANEL, fg=FG, padx=10, pady=6, command=root.destroy)
+    close_btn.pack(side="right")
+
+    log_box = scrolledtext.ScrolledText(s4, height=11, bg="#030a06", fg=ACC_BRT, font=("Monospace", 9), relief="flat", highlightbackground=BORDER, highlightthickness=1)
+    log_box.pack(fill="both", expand=True)
+
+    def _append_log(txt: str) -> None:
+        log_box.insert("end", txt + "\n")
+        log_box.see("end")
+
+    def _poll_q() -> None:
+        try:
+            while True:
+                kind, payload = log_q.get_nowait()
+                if kind == "log":
+                    _append_log(str(payload))
+                elif kind == "done":
+                    ok_res, msg_res = payload  # type: ignore
+                    install_btn.configure(state="normal", text="Install OpenHome OS Now")
+                    exit_code_holder["code"] = 0 if ok_res else 2
+                    if ok_res:
+                        messagebox.showinfo(
+                            "OpenHome OS Installed!",
+                            f"{msg_res}\n\n"
+                            "Reminder: You can change your DNS anytime from Security -> DNS & Ad Blocking.\n\n"
+                            f"Please rate / star my project on GitHub:\n{GITHUB_REPO}\n"
+                            "And please share it with your OpenWrt friends!",
+                        )
+                    else:
+                        messagebox.showerror("Install Failed", str(msg_res))
+        except queue.Empty:
+            pass
+        if root.winfo_exists():
+            root.after(120, _poll_q)
+
+    def _start_install() -> None:
+        if not cables_var.get():
+            messagebox.showwarning("Connect Cables First", "Please plug LAN (PC <-> Router) and WAN (Internet <-> Router) cables before installing.")
+            return
+        try:
+            target_host = validate_host(host_var.get())
+        except ValueError as exc:
+            messagebox.showerror("Invalid Router IP", str(exc))
+            return
+
+        sel_ids = [f.id for f, v in feat_vars if f.required or v.get()]
+        d_cfg = DnsConfig(
+            mode=dns_var.get(),
+            nd_label=nd_label_var.get().strip() or "Home",
+            nd_profile=nd_prof_var.get().strip().replace(" ", ""),
+            nd_api_key=nd_key_var.get().strip(),
+            vps_host=vps_ip_var.get().strip(),
+        )
+        if d_cfg.mode == "nextdns" and not d_cfg.nd_profile:
+            messagebox.showinfo("NextDNS Profile Skipped", "No Profile ID entered — router will stay on ISP Default for now. You can add your NextDNS ID anytime under Security -> DNS & Ad Blocking.")
+            d_cfg.mode = "isp"
+
+        install_btn.configure(state="disabled", text="Installing...")
+        log_box.delete("1.0", "end")
+
+        def _worker() -> None:
+            session = RouterSession(host=target_host, user="root", port=22)
+            try:
+                log_q.put(("log", f">> Connecting to root@{target_host}:22 ..."))
+                session.connect(lambda: pw_var.get())
+                log_q.put(("log", f">> Connected via {session.mode}."))
+                info = fetch_preflight(session)
+                log_q.put(("log", f">> Target: {info.get('MODEL', '?')} | OpenWrt {info.get('RELEASE', '?')} | wan={info.get('WAN_ROUTE', '?')}"))
+                if info.get("WAN_ROUTE") == "down":
+                    log_q.put(("log", "!! Warning: router reports no default WAN route; package downloads may fail."))
+                log_q.put(("log", ">> Uploading OpenHome OS bundle..."))
+                tar_bytes = build_tar_gz_bytes(bundle_dir, include_deploy_conf=False)
+                session.upload_bundle(tar_bytes, REMOTE_STAGE)
+                env_prefix = f"JIO_WG_IP={shlex.quote(d_cfg.vps_host)} " if (d_cfg.mode == "adguard-vps" and d_cfg.vps_host) else ""
+                remote_exec = f"{env_prefix}sh {shlex.quote(REMOTE_STAGE + '/' + INSTALLER_NAME)} --features {shlex.quote(','.join(sel_ids))}"
+                log_q.put(("log", ">> Running installer on router (please wait)..."))
+
+                def _on_ln(ln: str, _is_err: bool) -> None:
+                    clean = re.sub(r"\x1b\[[0-9;]*m", "", ln).strip()
+                    if clean:
+                        log_q.put(("log", f"  {clean}"))
+
+                rc, _o, _e = session.run(remote_exec, on_line=_on_ln, timeout=600)
+                session.run(f"rm -rf {shlex.quote(REMOTE_STAGE)}", timeout=15)
+                if rc != 0:
+                    log_q.put(("done", (False, f"Installer exited with code {rc}. Check log above.")))
+                    return
+
+                apply_dns_on_router(session, d_cfg, lambda m: log_q.put(("log", f">> {m}")))
+                ok, msg = verify_web_ui(target_host, session)
+                log_q.put(("log", f">> {msg}"))
+                log_q.put(("done", (ok, msg)))
+            except Exception as exc:
+                log_q.put(("log", f"xx Error: {exc}"))
+                log_q.put(("done", (False, str(exc))))
+            finally:
+                session.close()
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    install_btn.configure(command=_start_install)
+    root.after(120, _poll_q)
+    root.mainloop()
+    return exit_code_holder["code"]
 
 
 def select_features_interactive(features: List[Feature], force_plain: bool = False) -> Optional[List[Feature]]:
@@ -666,12 +1190,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--list-features", action="store_true", help="Print discovered features from installer and exit")
     parser.add_argument("--no-packages", action="store_true", help="Pass --no-packages to installer")
     parser.add_argument("--dry-run", action="store_true", help="Pass --dry-run to installer")
-    parser.add_argument("--plain-menu", action="store_true", help="Use numbered text menu instead of curses")
+    parser.add_argument("--tui", action="store_true", help="Force terminal UI instead of desktop GUI window")
+    parser.add_argument("--plain-menu", action="store_true", help="Use numbered text menu instead of curses/GUI")
     parser.add_argument("--verbose", action="store_true", help="Stream full installer output without filtering")
     parser.add_argument("-y", "--yes", action="store_true", help="Skip final confirmation prompt")
     args = parser.parse_args(argv)
 
-    print_banner()
+    print_banner(animate=not (args.list_features or args.yes or args.dry_run))
     temp_bundle_dir: Optional[Path] = None
     try:
         bundle_dir = args.bundle
@@ -698,12 +1223,26 @@ def main(argv: Optional[List[str]] = None) -> int:
 
         print(f"Bundle: {bundle_dir} ({len(features)} functions discovered)\n")
 
+        # Launch native mouse+keyboard desktop window when GUI display + tkinter exist
+        if (
+            not args.tui
+            and not args.plain_menu
+            and not args.yes
+            and not args.dry_run
+            and not args.no_packages
+            and not args.features
+            and sys.stdin.isatty()
+        ):
+            gui_rc = run_tkinter_wizard(features, bundle_dir, prefill_host=args.host or "")
+            if gui_rc is not None:
+                return gui_rc
+
         if not args.yes and not args.dry_run and not args.no_packages:
             if not early_wan_port_warning():
                 return 0
 
         try:
-            raw_host = args.host or input("\nTarget OpenWrt router IP: ")
+            raw_host = args.host or input("\nTarget OpenWrt router IP (e.g. 192.168.1.1): ")
             host = validate_host(raw_host)
         except (ValueError, EOFError, KeyboardInterrupt) as exc:
             print(f"\nAborted: {exc}", file=sys.stderr)
@@ -727,6 +1266,10 @@ def main(argv: Optional[List[str]] = None) -> int:
             if chosen is None:
                 print("Cancelled.")
                 return 0
+
+        dns_cfg = DnsConfig(mode="isp")
+        if not args.yes and not args.dry_run and sys.stdin.isatty():
+            dns_cfg = select_dns_interactive()
 
         selected_ids = [f.id for f in features if f.enabled]
         print("\nSelected functions:")
@@ -756,8 +1299,15 @@ def main(argv: Optional[List[str]] = None) -> int:
                     effective_no_packages = True
 
             env_vars: Dict[str, str] = {}
+            if dns_cfg.mode == "adguard-vps" and dns_cfg.vps_host:
+                env_vars["JIO_WG_IP"] = dns_cfg.vps_host
             if not args.yes and sys.stdin.isatty():
-                env_vars = prompt_optional_placeholders()
+                if dns_cfg.mode != "adguard-vps":
+                    env_vars.update(prompt_optional_placeholders())
+                else:
+                    ont_ip = input("  ISP/ONT gateway IP for failover check (optional, press Enter to skip): ").strip()
+                    if ont_ip:
+                        env_vars["JIO_ONT_IP"] = ont_ip
                 ans = input(f"\nProceed with install on {host}? [y/N]: ").strip().lower()
                 if ans not in ("y", "yes"):
                     print("Cancelled.")
@@ -802,9 +1352,11 @@ def main(argv: Optional[List[str]] = None) -> int:
                 print("\n>> Dry-run completed cleanly (no changes applied).")
                 return 0
 
+            apply_dns_on_router(session, dns_cfg, lambda m: print(f">> {m}"))
             ok, msg = verify_web_ui(host, session)
             print(f"\n{'>>' if ok else '!!'} {msg}")
             if ok:
+                print("!! Tip: You can change your DNS anytime from the Security tab -> DNS & Ad Blocking.")
                 print("\n" + "+" + "-" * 64 + "+")
                 print("| Thank you for installing OpenHome OS!                          |")
                 print("| Please rate / star my project on GitHub if you like it:        |")
