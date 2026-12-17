@@ -87,11 +87,21 @@ tune_vm() {
 		''|*[!0-9]*) return 0 ;;
 	esac
 	[ "$m" -gt 0 ] || return 0
-	v=$(( m / 8 ))
-	[ "$v" -ge 2048 ] || v=2048
+	# Keep kernel reserve watermark modest (~8MB on >=256MB boards, ~4MB on smaller)
+	# so Linux MemAvailable reflects real headroom instead of inflating pressure.
+	if [ "$m" -ge 262144 ]; then
+		v=8192
+	else
+		v=$(( m / 64 ))
+		[ "$v" -ge 4096 ] || v=4096
+	fi
 	set_sysctl min_free_kbytes "$v"
-	set_sysctl swappiness 10
-	set_sysctl vfs_cache_pressure 100
+	if grep -q 'zram' /proc/swaps 2>/dev/null; then
+		set_sysctl swappiness 90
+	else
+		set_sysctl swappiness 20
+	fi
+	set_sysctl vfs_cache_pressure 150
 }
 
 collect() {
