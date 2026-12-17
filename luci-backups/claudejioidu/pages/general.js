@@ -685,20 +685,7 @@ export function registerGeneralPages(register) {
           <button type="button" class="btn sm pill" data-ov-disable="1">${ic('pause')} Disable / Stop</button>
         </div>`, bd('Router-local', 'good'), 'ov-adg-min');
 
-      // 6. Client Monitor summary (top header action area) & Dynamic DNS card
-      const cmSummary = `<div class="ov-cm-top">
-        <div class="ov-cm-top-h">${ic('users')}<span>Client Monitor</span></div>
-        <div class="ov-cm-top-stats">
-          <span><b>${onlineClients.length}</b> online</span>
-          <span><b>${snap.clients.length}</b> known</span>
-          <span><b>${blockedCnt}</b> blocked</span>
-          <span class="nw">↓ <b id="ov-cm-dl">${rate.ready ? fmtSpeed(rxBps) : MEASURING}</b></span>
-          <span class="nw">↑ <b id="ov-cm-ul">${rate.ready ? fmtSpeed(txBps) : MEASURING}</b></span>
-          <span class="nw"><b>${fmtBytes(totMeasured)}</b> measured</span>
-          <span class="nw"><b>${(leasesRes?.dhcp_leases || []).length}</b> leases</span>
-        </div>
-        <a class="btn sm pill primary" href="#client-monitor">${ic('users')} Open</a>
-      </div>`;
+      // 6. Overview header actions (Client Monitor bar removed)
 
       const ddnsEntries = Object.entries(ddnsCfg || {}).filter(([, v]) => v?.['.type'] === 'service');
       const ddnsPanel = ipanel('refresh', 'Dynamic DNS', ddnsEntries.length ? `<div class="ov-ddns-grid${ddnsEntries.length === 1 ? ' one' : ''}">${ddnsEntries.map(([id, cfg]) => {
@@ -823,7 +810,6 @@ export function registerGeneralPages(register) {
       const ovHead = `<div class="page-head ov-head">
         <div class="ov-head-title"><div class="breadcrumb">General</div><h1>Overview</h1><p>Live router status, hardware health, DNS filtering telemetry, and Wi-Fi controls.</p></div>
         <div class="ov-head-actions">
-          <div id="ov-cm-slot" class="ov-cm-slot">${cmSummary}</div>
           <div class="ph-act">${headActions}</div>
         </div>
       </div>`;
@@ -839,7 +825,6 @@ export function registerGeneralPages(register) {
         patch('ov-wan-slot', wanHtml);
         patch('ov-ports-slot', portsHtml);
         patch('ov-wifi-slot', wifiHtml);
-        patch('ov-cm-slot', cmSummary);
         patch('ov-svc-slot', svcFull);
         patch('ov-info-slot', routerInfoPanel);
         patch('ov-trio-slot', trioHtml);
