@@ -229,7 +229,11 @@ export function registerWifiPages(registerRoute) {
   }
 
   const isGuestIface = (x) => (Array.isArray(x.network) ? x.network[0] : x.network) === 'guest';
-  const slotTitleOf = (n, ssid) => `SSID ${n}${ssid ? ` · ${ssid}` : ''}`;
+  const slotTitleOf = (n, ssid, { empty = false, off = false } = {}) => {
+    if (empty) return `SSID ${n} (Empty slot)`;
+    if (!ssid) return `SSID ${n} (Unnamed${off ? ', Off' : ''})`;
+    return `SSID ${n} · ${ssid}${off ? ' (Off)' : ''}`;
+  };
   // Three logical SSID slots. A slot is the nth interface (ordered the same way on every
   // radio), so SSID 1..3 appear once even when a slot runs on both 2.4 GHz and 5 GHz.
   const orderedOn = (data, radioId) => orderSlots((data?.byRadio || {})[radioId] || []);
@@ -242,7 +246,9 @@ export function registerWifiPages(registerRoute) {
         if (ifc) members.push(ifc);
       }
       const ssid = members[0]?.ssid || '';
-      slots.push({ key: `slot-${n}`, n, ssid, members, title: slotTitleOf(n, ssid) });
+      const empty = members.length === 0;
+      const off = !empty && members.every((m) => boolVal(m, 'disabled', false));
+      slots.push({ key: `slot-${n}`, n, ssid, members, title: slotTitleOf(n, ssid, { empty, off }) });
     }
     return slots;
   };
@@ -413,7 +419,10 @@ export function registerWifiPages(registerRoute) {
       const slots = [];
       for (let n = 1; n <= SLOT_COUNT; n++) slots.push({ key: `slot-${n}`, n, ifc: ordered[n - 1] || null });
       if (!slots.some((s) => s.key === slotSel)) slotSel = slots[0]?.key || '';
-      const titleOf = (s) => slotTitleOf(s.n, s.ifc?.ssid || '');
+      const titleOf = (s) => slotTitleOf(s.n, s.ifc?.ssid || '', {
+        empty: !s.ifc,
+        off: Boolean(s.ifc && boolVal(s.ifc, 'disabled', false)),
+      });
 
       const emptySlotCard = (s, title) => {
         const ns = `n-${s.key}`;
@@ -583,6 +592,10 @@ export function registerWifiPages(registerRoute) {
       for (const i of (data.byRadio[radio.id] || [])) {
         const x = draftI[i.id];
         if (!x || locked.has(i.ssid)) continue;
+        if (x.disabled !== '1' && !String(x.ssid || '').trim()) {
+          toast(`Enter a network name (SSID) for ${i.id} or turn off Enable SSID`);
+          return;
+        }
         if (x.encryption !== 'none' && x.key && x.key.length < 8) { toast(`The password for ${x.ssid || i.id} must have 8 or more characters`); return; }
       }
       const guestUse = (data.byRadio[radio.id] || []).filter((i) => isGuestIface(draftI[i.id] || i));
@@ -610,7 +623,7 @@ export function registerWifiPages(registerRoute) {
           const x = draftI[i.id];
           if (!x || locked.has(i.ssid)) continue;
           const vals = {
-            disabled: x.disabled, ssid: x.ssid, network: x.network, encryption: x.encryption,
+            disabled: x.disabled, ssid: String(x.ssid || '').trim(), network: x.network, encryption: x.encryption,
             ieee80211w: x.ieee80211w, hidden: x.hidden, wmm: x.wmm,
             ieee80211r: x.ieee80211r, ieee80211k: x.ieee80211k,
             rrm_neighbor_report: x.rrm_neighbor_report, rrm_beacon_report: x.rrm_beacon_report,

@@ -607,11 +607,16 @@ export function registerGeneralPages(register) {
           </div>`;
         }).join('')}</div>`, bd('Smart Connect Active', 'good'), 'ov-sc') : '';
       const renderBandCard = (bandTitle, bandKey) => {
-        const allBand = snap.ssids.filter((s) => s.band === bandKey);
+        const allBand = snap.ssids.filter((s) => s.band === bandKey && s.mode !== 'sta');
         const bandSsids = allBand.filter((s) => !mergedIds.has(s.id));
+        const activeNamed = allBand.filter((s) => !s.disabled && s.ssid && s.ssid !== '(unnamed)');
+        const hasSc = allBand.some((s) => mergedIds.has(s.id));
         const bandLive = sysWifi.filter((w) => (bandKey === '2.4 GHz' ? w.band === '2g' : w.band === '5g'));
         const w0 = bandLive[0] || {};
         const anyUp = allBand.some((s) => !s.disabled && s.up);
+        const countBadge = bandSsids.length === 0 && hasSc
+          ? '<span class="badge nw">Smart Connect only</span>'
+          : `<span class="badge nw">${activeNamed.length} active${allBand.length > activeNamed.length ? ` · ${allBand.length} configured` : ''}</span>`;
         return ipanel('wifi', bandTitle, `
           <div class="kv2">
             <div>${kv([
@@ -628,15 +633,22 @@ export function registerGeneralPages(register) {
           ${bandSsids.map((s) => {
             const lw = sysWifi.find((w) => w.dev === s.ifname || (w.essid === s.ssid && w.band === (bandKey === '2.4 GHz' ? '2g' : '5g')));
             const devCnt = Math.max(s.clients, Number(lw?.clients || 0));
+            const hasName = Boolean(s.ssid && s.ssid !== '(unnamed)');
+            const ssidLabel = hasName
+              ? `<b>${esc(s.ssid)}</b>`
+              : `<b style="color:var(--warn-ink)">(Unnamed SSID)</b>`;
+            const hintLine = hasName
+              ? `Security: ${esc(lw?.encryption || s.encryption || '—')}`
+              : `No SSID set (${esc(s.id)}) — name or remove it in Wi-Fi Settings`;
             return `<div class="ssid">
               <div class="nm">
-                <div><b>${esc(s.ssid)}</b>${bd(s.network === 'guest' ? 'Guest' : 'Main')}${devCnt ? bd(`${devCnt} device${devCnt === 1 ? '' : 's'}`, 'good') : '<span class="sub">0 devices</span>'}</div>
-                <div class="hint">Security: ${esc(lw?.encryption || s.encryption || '—')}</div>
+                <div>${ssidLabel}${bd(s.network === 'guest' ? 'Guest' : 'Main')}${devCnt ? bd(`${devCnt} device${devCnt === 1 ? '' : 's'}`, 'good') : '<span class="sub">0 devices</span>'}</div>
+                <div class="hint">${hintLine}</div>
               </div>
-              <div class="r">${tgBtn(!s.disabled, `Toggle ${s.ssid}`, `data-sid="${esc(s.id)}"`)}<span class="bssid">BSSID: ${esc(lw?.bssid || '—')}</span></div>
+              <div class="r">${tgBtn(!s.disabled, `Toggle ${hasName ? s.ssid : s.id}`, `data-sid="${esc(s.id)}"`)}<span class="bssid">BSSID: ${esc(lw?.bssid || '—')}</span></div>
             </div>`;
           }).join('') || `<div class="ov-sc-empty">${ic('mesh')}<span>Only the Smart Connect SSID is broadcast on this band.</span></div>`}
-        `, `${bd(anyUp ? 'On' : 'Off', anyUp ? 'good' : '')} <span class="badge nw">${allBand.length} SSID${allBand.length === 1 ? '' : 's'}</span>`);
+        `, `${bd(anyUp ? 'On' : 'Off', anyUp ? 'good' : '')} ${countBadge}`);
       };
 
       const dnsFallbackPanel = ipanel('shield', 'DNS Filtering', `
