@@ -32,6 +32,10 @@ Everything runs **100% locally on your router** using OpenWrt's native `uhttpd`,
 
 Browse all screenshots in [`screenshots/`](./screenshots).
 
+| One-Line Terminal Banner & System Check | Split-Pane Desktop Installer App |
+|---|---|
+| ![Installer Terminal Banner](./screenshots/Screenshot_from_2026-12-17_14-08-00.png) | ![Desktop Installer App](./screenshots/Screenshot_from_2026-12-17_14-00-05.png) |
+
 | Light Mode Overview | Dark Mode Overview |
 |---|---|
 | ![Overview Light Mode](./screenshots/Screenshot_from_2026-12-17_01-08-41.png) | ![Overview Dark Mode](./screenshots/Screenshot_from_2026-12-17_01-10-10.png) |
@@ -175,6 +179,28 @@ Sign in with username **`root`** and your router password (leave blank if your f
 Once installed with `auto_updater` (enabled by default):
 - Open **System -> Firmware & Backup** (`#firmware`) to inspect the current build/commit SHA, toggle **Automatic GitHub updates**, change the interval (`Every 6 hours`, `Every 12 hours`, `Once daily`), trigger **Check GitHub Now / Update Now**, or click **Rollback Previous**.
 - Existing router UCI configs (`/etc/config/*`), Wi-Fi SSIDs/passwords, client labels, and credential files (`/etc/adguard-overview.cred`, `/etc/nextdns-overview.cred`) are never overwritten during updates.
+
+### Updating an Older / Pre-OTA Install from Any Terminal (Windows, macOS, Linux, Android Termux)
+
+If you installed an earlier version before **Automatic GitHub Updates** existed in the Web UI, run these lines in any terminal (all commands after `ssh` run directly inside OpenWrt's built-in shell—no extra PC tools needed):
+
+```sh
+# 1. Log in to your router over SSH (e.g. root@192.168.1.1)
+ssh root@<ROUTER_LAN_IP>
+
+# 2. Create a clean temporary folder on the router
+rm -rf /tmp/oh_upd && mkdir -p /tmp/oh_upd && cd /tmp/oh_upd
+
+# 3. Download the latest OpenHome OS release bundle
+curl -4 -fsSL https://github.com/smazumdar261-IN/openhome-os/archive/refs/heads/main.tar.gz -o a.tgz || wget -O a.tgz https://github.com/smazumdar261-IN/openhome-os/archive/refs/heads/main.tar.gz
+
+# 4. Extract and run the upgrader (preserves Wi-Fi, client names & credentials)
+tar -xzf a.tgz && cd openhome-os-*
+sh openhome-os-smazumdar261-IN.sh
+
+# 5. Clean up temporary files and hard-refresh browser (Ctrl+Shift+R)
+cd / && rm -rf /tmp/oh_upd
+```
 
 ---
 
