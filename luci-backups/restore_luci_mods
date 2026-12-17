@@ -115,12 +115,15 @@ do_restore() {
     restore_file "$BACKUP_DIR/openwrt-services-backend.lua" "/usr/libexec/openwrt-services-backend.lua" 755
     restore_file "$BACKUP_DIR/acl/openwrt-services.json" "/usr/share/rpcd/acl.d/openwrt-services.json" 644
 
-    # Jio Home OS web UI and jiohome backend
-    restore_tree "$BACKUP_DIR/claudejioidu" "/www/claudejioidu"
+    # OpenHome OS web UI and jiohome backend (/claudejioidu stays disabled unless UCI enables it)
+    [ -L /www/openhomeos ] && { rm -f /www/openhomeos; RESTORED=1; }
+    restore_tree "$BACKUP_DIR/claudejioidu" "/www/openhomeos"
     restore_file "$BACKUP_DIR/root-index.html" "/www/index.html" 644
-    if [ -d /www/claudejioidu ]; then
-        [ ! -L /www/openhomeos ] && [ ! -e /www/openhomeos ] && { ln -s claudejioidu /www/openhomeos 2>/dev/null || true; RESTORED=1; }
-        [ ! -L /www/jiohomeos ] && [ ! -e /www/jiohomeos ] && { ln -s claudejioidu /www/jiohomeos 2>/dev/null || true; RESTORED=1; }
+    if [ -d /www/openhomeos ]; then
+        [ ! -L /www/jiohomeos ] && [ ! -e /www/jiohomeos ] && { ln -s openhomeos /www/jiohomeos 2>/dev/null || true; RESTORED=1; }
+        if [ "$(uci -q get jiohome.web.enable_claudejioidu 2>/dev/null)" = "1" ]; then
+            [ ! -L /www/claudejioidu ] && [ ! -e /www/claudejioidu ] && { ln -s openhomeos /www/claudejioidu 2>/dev/null || true; RESTORED=1; }
+        fi
     fi
     restore_file "$BACKUP_DIR/openhome-backend.lua" "/usr/libexec/openhome-backend.lua" 755
     restore_file "$BACKUP_DIR/rpcd/jiohome" "/usr/libexec/rpcd/jiohome" 755
@@ -197,10 +200,14 @@ backup() {
     [ -f /usr/libexec/rpcd/openwrt.services ] && cp -f /usr/libexec/rpcd/openwrt.services "$BACKUP_DIR/rpcd/openwrt.services"
     [ -f /usr/libexec/openwrt-services-backend.lua ] && cp -f /usr/libexec/openwrt-services-backend.lua "$BACKUP_DIR/openwrt-services-backend.lua"
     [ -f /usr/share/rpcd/acl.d/openwrt-services.json ] && cp -f /usr/share/rpcd/acl.d/openwrt-services.json "$BACKUP_DIR/acl/openwrt-services.json"
-    # Jio Home OS web UI and jiohome backend
+    # OpenHome OS web UI and jiohome backend
     rm -rf "$BACKUP_DIR/claudejioidu"
     mkdir -p "$BACKUP_DIR/claudejioidu"
-    [ -d /www/claudejioidu ] && tar -cf - -C /www/claudejioidu . 2>/dev/null | tar -xf - -C "$BACKUP_DIR/claudejioidu" 2>/dev/null
+    if [ -d /www/openhomeos ]; then
+        tar -cf - -C /www/openhomeos . 2>/dev/null | tar -xf - -C "$BACKUP_DIR/claudejioidu" 2>/dev/null
+    elif [ -d /www/claudejioidu ]; then
+        tar -cf - -C /www/claudejioidu . 2>/dev/null | tar -xf - -C "$BACKUP_DIR/claudejioidu" 2>/dev/null
+    fi
     [ -f /www/index.html ] && cp -f /www/index.html "$BACKUP_DIR/root-index.html"
     [ -f /usr/libexec/openhome-backend.lua ] && cp -f /usr/libexec/openhome-backend.lua "$BACKUP_DIR/openhome-backend.lua"
     [ -f /usr/libexec/rpcd/jiohome ] && cp -f /usr/libexec/rpcd/jiohome "$BACKUP_DIR/rpcd/jiohome"

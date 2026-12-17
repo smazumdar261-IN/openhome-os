@@ -6,7 +6,7 @@
 . "$(dirname "$0")/jiohome-lib.sh"
 
 require_cmd tar
-[ -d "$JIOHOME_ROOT/www/claudejioidu" ] || warn "no /www/claudejioidu on this router"
+[ -d "$JIOHOME_ROOT/www/openhomeos" ] || [ -d "$JIOHOME_ROOT/www/claudejioidu" ] || warn "no /www/openhomeos on this router"
 
 # Use the current manifest if present, otherwise collect it
 if [ ! -s "$MANIFEST" ]; then

@@ -56,8 +56,7 @@
 /etc/ttyd.key
 /etc/config/ttyd
 /etc/clientmonitor_names.json
-/www/claudejioidu/
-/www/openhomeos
+/www/openhomeos/
 /www/jiohomeos
 /www/index.html
 /usr/libexec/openhome-backend.lua

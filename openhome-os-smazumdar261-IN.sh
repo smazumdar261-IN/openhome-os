@@ -406,25 +406,35 @@ sync_lbu_only() {
 
 # ---- deploy frontend, backend, scripts and hotplug hooks by feature -------
 say "Deploying Core OpenHome OS Web UI & backends"
-deploy_tree_dir "$FILES/www/claudejioidu" "$(target /www/claudejioidu)"
+if [ "$DRY_RUN" -ne 1 ] && [ -L "$(target /www/openhomeos)" ]; then
+    rm -f "$(target /www/openhomeos)"
+fi
+deploy_tree_dir "$FILES/www/claudejioidu" "$(target /www/openhomeos)"
 deploy_tree_dir "$LBU/claudejioidu" "$(target /etc/luci-backups/claudejioidu)"
 deploy_file "$FILES/www/index.html" "$(target /www/index.html)"
 sync_lbu_only root-index.html
 if [ "$DRY_RUN" -eq 1 ]; then
-    printf '   [dry-run] symlink %s & %s -> claudejioidu\n' "$(target /www/openhomeos)" "$(target /www/jiohomeos)"
+    printf '   [dry-run] install %s; symlink %s -> openhomeos; /claudejioidu disabled unless enabled\n' "$(target /www/openhomeos)" "$(target /www/jiohomeos)"
 else
     mkdir -p "$(target /www)"
-    for _lnk in "$(target /www/openhomeos)" "$(target /www/jiohomeos)"; do
-        if [ -d "$_lnk" ] && [ ! -L "$_lnk" ]; then
-            rm -rf "$_lnk"
-        fi
-        ln -sfn claudejioidu "$_lnk" || warn "Could not create $_lnk symlink"
-    done
+    _jlnk="$(target /www/jiohomeos)"
+    if [ -d "$_jlnk" ] && [ ! -L "$_jlnk" ]; then
+        rm -rf "$_jlnk"
+    fi
+    ln -sfn openhomeos "$_jlnk" || warn "Could not create $_jlnk symlink"
+    _clnk="$(target /www/claudejioidu)"
+    _en_cl="${JIOHOME_ENABLE_CLAUDEJIOIDU:-$(uci -q get jiohome.web.enable_claudejioidu 2>/dev/null || echo 0)}"
+    if [ "$_en_cl" = "1" ]; then
+        [ -d "$_clnk" ] && [ ! -L "$_clnk" ] && rm -rf "$_clnk"
+        ln -sfn openhomeos "$_clnk" || warn "Could not create $_clnk symlink"
+    elif [ -L "$_clnk" ]; then
+        rm -f "$_clnk" 2>/dev/null || true
+    fi
     # Remove retired legacy logo PNGs/JPEGs & renamed pre-OpenHome filenames cleanly
-    rm -f "$(target /www/claudejioidu/assets/jio-home-light-mode.png)" \
-          "$(target /www/claudejioidu/assets/jio-home-dark-mode.png)" \
-          "$(target /www/claudejioidu/assets/openhome-light-mode.jpg)" \
-          "$(target /www/claudejioidu/assets/openhome-dark-mode.jpg)" \
+    rm -f "$(target /www/openhomeos/assets/jio-home-light-mode.png)" \
+          "$(target /www/openhomeos/assets/jio-home-dark-mode.png)" \
+          "$(target /www/openhomeos/assets/openhome-light-mode.jpg)" \
+          "$(target /www/openhomeos/assets/openhome-dark-mode.jpg)" \
           "$(target /etc/luci-backups/claudejioidu/assets/jio-home-light-mode.png)" \
           "$(target /etc/luci-backups/claudejioidu/assets/jio-home-dark-mode.png)" \
           "$(target /etc/luci-backups/claudejioidu/assets/openhome-light-mode.jpg)" \

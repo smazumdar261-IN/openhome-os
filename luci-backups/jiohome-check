@@ -9,7 +9,7 @@
 DO_FIX=0
 [ "$1" = "fix" ] && DO_FIX=1
 
-WEB_ROOT="/www/claudejioidu"
+WEB_ROOT="/www/openhomeos"
 PROTECTED_FILES="
 /usr/sbin/wg-watchdog.sh
 /usr/sbin/jiohome-check
@@ -114,7 +114,7 @@ else
     [ "$DO_FIX" -eq 1 ] && /etc/init.d/uhttpd restart >/dev/null 2>&1 && say "  fixed: uhttpd restarted"
 fi
 
-CODE=$(curl -s -m 3 -o /dev/null -w '%{http_code}' "http://127.0.0.1/claudejioidu/index.html" 2>/dev/null || echo "000")
+CODE=$(curl -s -m 3 -o /dev/null -w '%{http_code}' "http://127.0.0.1/openhomeos/index.html" 2>/dev/null || echo "000")
 case "$CODE" in
     200|301|302|307) say "  ok:    local web request returns $CODE" ;;
     *) say "  warn:  local web request returns $CODE" ;;
