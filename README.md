@@ -34,7 +34,7 @@ Everything runs **100% locally on your router** using OpenWrt's native `uhttpd`,
   - **Role-First Setup (`Main Router` | `Mesh Node`):** Always installed by default under **Smart Connect, EasyMesh & Roaming** (`usteer` with `local_mode='0'` enabled out of the box).
   - **Wireless True Mesh (`802.11s` + `802.11k/v/r` + `usteer`):** Encrypted `sae` mesh backhaul with automatic Node DHCP lock/backup/revert and LAN IP collision protection.
   - **LAN True Mesh & Reversible WAN-as-LAN Toggle:** One-click node IP/MAC/hostname announcement into **Client Monitor** (`Mesh Node` badge), **Add Wired Node by IP** probe (with stock OpenWrt copy-paste script fallback), and a reversible **Use WAN port as LAN port** switch (`jiohome_mesh.wan` backup).
-  - **Mesh Node UI Lockdown:** Automatically dims Network, Security, and Wi-Fi settings on nodes with `Managed by <Main Router IP>` badges and a route-guard card linking directly to the Main Router UI.
+  - **Mesh Node UI Lockdown:** Just like commercial consumer mesh systems, when a router runs as a **Mesh Node**, the entire **Wi-Fi & mesh** group is locked **except EasyMesh & Roaming and Channel Analysis**, the **Network** group is completely locked, and the **Security** group is completely locked—because all of those settings are handled only by the **Main Router**. Each locked item shows a `Managed by <Main Router IP>` badge and a route-guard card linking directly to the Main Router UI.
 - **One-Line Cross-Platform Installer + Split-Pane Desktop App (`go` / `go.ps1`):** Works across **Linux, macOS, Windows, and Android Termux**, displays a clean Matrix banner, automatically checks and temporarily installs missing UI helpers (and removes them on exit), and opens a spacious side-by-side mouse/keyboard installer (features on the left, guided DNS setup on the right).
 - **Guided DNS, Auto-Analytics & Quota Protection:**
   - **NextDNS:** Step-by-step free setup (`my.nextdns.io`), automatic **10,000-entry `dnsmasq` cache** (`min_cache_ttl=600`, `max_cache_ttl=86400`) to protect the 300,000/month free limit, and live **Overview** charts.
@@ -63,9 +63,17 @@ Browse all screenshots in [`screenshots/`](./screenshots).
 |---|---|
 | ![Login Screen](./screenshots/Screenshot_from_2026-12-17_00-29-11.png) | ![Client Monitor](./screenshots/Screenshot_from_2026-12-17_00-32-13.png) |
 
-| EasyMesh & Seamless Roaming (`usteer`) | One-Click DNS, NextDNS & AdGuard Home |
+| Main Router — Wireless True Mesh (`#mesh`) | Main Router — LAN True Mesh (`#mesh`) |
 |---|---|
-| ![EasyMesh and Roaming](./screenshots/Screenshot_from_2026-12-17_00-34-05.png) | ![DNS and Ad Blocking](./screenshots/Screenshot_from_2026-12-17_00-36-29.png) |
+| ![Main Router Wireless True Mesh](./screenshots/easymesh-main-router-wireless-mesh.png) | ![Main Router LAN True Mesh](./screenshots/easymesh-main-router-lan-mesh.png) |
+
+| Mesh Node — Wireless True Mesh (Sidebar Locked) | Mesh Node — LAN True Mesh (`WAN → LAN` + Announcement) |
+|---|---|
+| ![Mesh Node Wireless True Mesh](./screenshots/easymesh-mesh-node-wireless-mesh.png) | ![Mesh Node LAN True Mesh](./screenshots/easymesh-mesh-node-lan-mesh.png) |
+
+| One-Click DNS, NextDNS & AdGuard Home | Smart Connect & Channel Analysis |
+|---|---|
+| ![DNS and Ad Blocking](./screenshots/Screenshot_from_2026-12-17_00-36-29.png) | ![EasyMesh and Roaming](./screenshots/Screenshot_from_2026-12-17_00-34-05.png) |
 
 ---
 
@@ -82,8 +90,9 @@ OpenHome OS organizes complex OpenWrt subsystems into clear, everyday router pag
 - **Interactive Network Map & Client Monitor (`conntrack`):**
   - Clickable SVG topology grouped by 5 GHz, 2.4 GHz, Wired LAN, and Offline devices.
   - Friendly device naming, vendor lookup, live per-device speeds, and one-click parental Pause/Block controls.
-- **Smart Wi-Fi, Mesh & Automated Scheduling:**
-  - Unified 2.4 GHz / 5 GHz controls, **Smart Connect** (`usteer`) 802.11k/v/r roaming setup, and wired second-router EasyMesh helper.
+- **Smart Wi-Fi, True Mesh & Automated Scheduling:**
+  - Unified 2.4 GHz / 5 GHz controls, **Smart Connect** (`usteer`) `802.11k/v/r` roaming, **Wireless True Mesh** (`802.11s` SAE), and **LAN True Mesh** (wired backhaul, Client Monitor `Mesh Node` tagging, reversible WAN-port-as-LAN toggle).
+  - **Consumer-Grade Mesh Node Lockdown:** When a router acts as a **Mesh Node**, **Wi-Fi & mesh** (excluding **EasyMesh & Roaming** and **Channel Analysis**), the entire **Network** group, and the entire **Security** group are locked (`Managed by <Main Router IP>`) because the Main Router handles all routing, DHCP, firewall, DNS, and SSID settings—while **General**, **EasyMesh & Roaming**, **Channel Analysis**, **Services**, and **System** remain unlocked.
   - **6-Hour Wi-Fi Channel Optimizer (`wifi-channel-optimizer`):** Runs automatically every 6 hours (with Smart Connect either on or off) and switches only when interference drops by >= 25% on clean non-DFS channels.
   - **Scheduled Wi-Fi Off / On Timer & Scheduled Auto-Reboot:** Configure weekly or overnight Wi-Fi quiet hours and scheduled router reboots right from **Wi-Fi & Mesh** (desktop and mobile).
 - **One-Click DNS, Ad Blocking & Automatic Loop-Free Failover:**
