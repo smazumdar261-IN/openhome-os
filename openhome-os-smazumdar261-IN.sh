@@ -970,6 +970,11 @@ else
             uci set dhcp.lan.force='1' >/dev/null 2>&1 && uci commit dhcp >/dev/null 2>&1 || true
         fi
     fi
+    if [ -z "$DESTDIR" ] && [ "$DRY_RUN" -eq 0 ] && [ -x /etc/init.d/rogue-dhcp-guard ]; then
+        /etc/init.d/rogue-dhcp-guard enable >/dev/null 2>&1 || true
+        /etc/init.d/rogue-dhcp-guard restart >/dev/null 2>&1 || /etc/init.d/rogue-dhcp-guard start >/dev/null 2>&1 || true
+        say "   active: rogue-dhcp-guard — $(svc_purpose rogue-dhcp-guard)"
+    fi
 fi
 feature_enabled smart_connect && BOOT_SVCS="$BOOT_SVCS usteer"
 feature_enabled traffic_monitor && BOOT_SVCS="$BOOT_SVCS nlbwmon"

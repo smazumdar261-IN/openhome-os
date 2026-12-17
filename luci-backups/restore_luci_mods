@@ -118,6 +118,12 @@ do_restore() {
     restore_file "$BACKUP_DIR/rogue-dhcp-guard" "/etc/init.d/rogue-dhcp-guard" 755
     restore_file "$BACKUP_DIR/15-rogue-dhcp-guard-iface" "/etc/hotplug.d/iface/15-rogue-dhcp-guard" 755
     restore_file "$BACKUP_DIR/15-rogue-dhcp-guard-net" "/etc/hotplug.d/net/15-rogue-dhcp-guard" 755
+    if [ -x /etc/init.d/rogue-dhcp-guard ] && [ "$(uci -q get dhcp.lan.ignore 2>/dev/null || echo 0)" != "1" ] && [ "$(uci -q get jiohome_mesh.state.role 2>/dev/null || echo main)" != "node" ]; then
+        if ! /etc/init.d/rogue-dhcp-guard enabled >/dev/null 2>&1; then
+            /etc/init.d/rogue-dhcp-guard enable >/dev/null 2>&1 || true
+            /etc/init.d/rogue-dhcp-guard start >/dev/null 2>&1 || true
+        fi
+    fi
 
     # OpenHome OS web UI and jiohome backend (/claudejioidu stays disabled unless UCI enables it)
     [ -L /www/openhomeos ] && { rm -f /www/openhomeos; RESTORED=1; }
