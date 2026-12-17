@@ -88,13 +88,18 @@ OpenHome OS organizes complex OpenWrt subsystems into clear, everyday router pag
 
 ### Method 1: One-Line Terminal Installer (No `git clone` Needed — Recommended)
 
-Connect your PC to the router's **LAN** port and plug internet into the router's **WAN** port, then paste this single command into your Linux/macOS terminal (`python3`, `curl`, `tar` required):
+Connect your PC/phone to the router's **LAN** (or Wi-Fi) and plug internet into the router's **WAN** port, then paste the command for your platform:
 
-```bash
-curl -sL https://github.com/smazumdar261-IN/openhome-os/raw/main/go|bash
-```
+- **Linux / macOS / Android Termux / Windows (Git Bash or WSL):**
+  ```bash
+  curl -4 -sL https://github.com/smazumdar261-IN/openhome-os/raw/main/go|bash
+  ```
+- **Windows PowerShell (Windows 10/11 built-in):**
+  ```powershell
+  irm https://github.com/smazumdar261-IN/openhome-os/raw/main/go.ps1|iex
+  ```
 
-*(Or `bash <(curl -sL https://github.com/smazumdar261-IN/openhome-os/raw/main/go)`. It shows the OpenHome OS banner, reminds you to plug WAN first, lets you review features—with everything selected by default—installs required OpenWrt capabilities, and verifies `/openhomeos`.)*
+*(Auto-installs dependencies on Termux if needed, shows the OpenHome OS banner, reminds you to connect LAN + WAN cables first, selects all features by default with core OpenWrt capabilities locked on, installs packages, and verifies `/openhomeos`.)*
 
 ---
 

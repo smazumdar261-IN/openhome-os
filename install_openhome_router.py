@@ -15,7 +15,10 @@ with Dropbear-safe `tar` streaming—no SFTP required).
 from __future__ import annotations
 
 import argparse
-import curses
+try:
+    import curses
+except ImportError:
+    curses = None
 import getpass
 import io
 import os
@@ -139,8 +142,8 @@ def build_tar_gz_bytes(bundle_dir: Path, include_deploy_conf: bool = False) -> b
                 if fname == "deploy.conf" and not include_deploy_conf:
                     continue
                 fpath = Path(root) / fname
-                rel = fpath.relative_to(bundle_dir)
-                tf.add(fpath, arcname=str(rel), recursive=False)
+                rel = fpath.relative_to(bundle_dir).as_posix()
+                tf.add(fpath, arcname=rel, recursive=False)
     return buf.getvalue()
 
 
@@ -151,9 +154,11 @@ class RouterSession:
         self.host = host
         self.user = user
         self.port = port
-        self.mode: Optional[str] = None  # "ssh" or "paramiko" or "pexpect"
+        self.mode: Optional[str] = None  # "ssh", "ssh_askpass", "paramiko", or "pexpect"
         self.password: Optional[str] = None
         self._paramiko_client = None
+        self._askpass_dir: Optional[Path] = None
+        self._askpass_path: Optional[Path] = None
 
     def _base_ssh_cmd(self, batch: bool = True) -> List[str]:
         cmd = [
@@ -195,6 +200,22 @@ class RouterSession:
         if not self.password:
             raise PermissionError("No SSH password provided.")
 
+        # Try standard OpenSSH + SSH_ASKPASS first (works on Linux, macOS, Termux & Windows without third-party packages)
+        if shutil.which("ssh"):
+            try:
+                self._prepare_askpass()
+                self.mode = "ssh_askpass"
+                rc, out, err = self.run("echo __JIO_SSH_OK__", timeout=15)
+                if rc == 0 and "__JIO_SSH_OK__" in out:
+                    return
+                if "permission denied" in (err or "").lower():
+                    raise PermissionError(f"SSH password rejected for {self.user}@{self.host}.")
+            except PermissionError:
+                self.mode = None
+                raise
+            except Exception:
+                self.mode = None
+
         try:
             import paramiko  # type: ignore
 
@@ -226,8 +247,22 @@ class RouterSession:
                 raise ConnectionError(f"SSH login failed: {(err or out).strip()}")
         except ImportError as exc:
             raise RuntimeError(
-                "Passwordless SSH failed and neither 'paramiko' nor 'pexpect' is installed."
+                "SSH password auth failed via built-in ssh and neither 'paramiko' nor 'pexpect' is installed."
             ) from exc
+
+    def _prepare_askpass(self) -> None:
+        if self._askpass_path is not None and self._askpass_path.is_file():
+            return
+        d = Path(tempfile.mkdtemp(prefix="oh_ap_"))
+        self._askpass_dir = d
+        if os.name == "nt":
+            ap = d / "ap.cmd"
+            ap.write_text("@echo off\necho %OPENHOME_SSH_PW%\n", encoding="utf-8")
+        else:
+            ap = d / "ap.sh"
+            ap.write_text("#!/bin/sh\nprintf '%s\\n' \"$OPENHOME_SSH_PW\"\n", encoding="utf-8")
+            os.chmod(ap, 0o700)
+        self._askpass_path = ap
 
     def close(self) -> None:
         if self._paramiko_client is not None:
@@ -236,6 +271,10 @@ class RouterSession:
             except Exception:
                 pass
             self._paramiko_client = None
+        if self._askpass_dir is not None:
+            shutil.rmtree(self._askpass_dir, ignore_errors=True)
+            self._askpass_dir = None
+            self._askpass_path = None
 
     def run(
         self,
@@ -244,12 +283,28 @@ class RouterSession:
         on_line: Optional[Callable[[str, bool], None]] = None,
         timeout: int = 300,
     ) -> Tuple[int, str, str]:
-        if self.mode == "ssh":
+        if self.mode in ("ssh", "ssh_askpass"):
+            use_askpass = self.mode == "ssh_askpass"
+            env = None
+            popen_extra: Dict[str, object] = {}
+            if use_askpass:
+                self._prepare_askpass()
+                env = os.environ.copy()
+                env.setdefault("DISPLAY", ":0")
+                env["SSH_ASKPASS"] = str(self._askpass_path)
+                env["SSH_ASKPASS_REQUIRE"] = "force"
+                env["OPENHOME_SSH_PW"] = self.password or ""
+                if os.name == "nt":
+                    popen_extra["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+                else:
+                    popen_extra["start_new_session"] = True
             proc = subprocess.Popen(
-                self._base_ssh_cmd(batch=True) + [remote_cmd],
+                self._base_ssh_cmd(batch=not use_askpass) + [remote_cmd],
                 stdin=subprocess.PIPE if stdin_bytes is not None else subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
+                env=env,
+                **popen_extra,
             )
             if stdin_bytes is not None:
                 out_b, err_b = proc.communicate(input=stdin_bytes, timeout=timeout)
@@ -440,7 +495,7 @@ def plain_select_features(features: List[Feature]) -> Optional[List[Feature]]:
 
 
 def select_features_interactive(features: List[Feature], force_plain: bool = False) -> Optional[List[Feature]]:
-    if not force_plain and sys.stdin.isatty() and sys.stdout.isatty():
+    if curses is not None and not force_plain and sys.stdin.isatty() and sys.stdout.isatty():
         try:
             return curses_select_features(features)
         except Exception:
