@@ -13,7 +13,7 @@ import { registerSecurityPages } from './pages/security.js?v=16';
 import { registerFirewallPage } from './pages/firewall.js?v=5';
 import { registerDnsPages } from './pages/dns.js?v=18';
 import { registerServicePages } from './pages/services.js?v=15';
-import { registerSystemPages } from './pages/system.js?v=22';
+import { registerSystemPages } from './pages/system.js?v=23';
 import { confirmModal, detectModel } from './pages/shared.js?v=13';
 
 const GROUPS = [

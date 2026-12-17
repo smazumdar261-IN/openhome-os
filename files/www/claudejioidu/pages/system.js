@@ -91,40 +91,63 @@ export function registerSystemPages(register) {
         await ubusCall('system', 'reboot', {});
         toast('Router is rebooting…');
       });
-      el.querySelector('.js-sys-save').onclick = async () => {
-        if (sysEntry?.[0]) {
-          await uciSet('system', sysEntry[0], {
-            hostname: el.querySelector('#ad-host').value.trim() || 'OpenHome',
-            zonename: el.querySelector('#ad-zn').value.trim() || 'UTC',
-          });
+      el.querySelector('.js-sys-save').onclick = async (e) => {
+        const b = e.currentTarget;
+        b.disabled = true;
+        try {
+          if (sysEntry?.[0]) {
+            await uciSet('system', sysEntry[0], {
+              hostname: el.querySelector('#ad-host').value.trim() || 'OpenHome',
+              zonename: el.querySelector('#ad-zn').value.trim() || 'UTC',
+            });
+          }
+          const ntp = el.querySelector('#ad-ntp').value.split(/[,\s]+/).map((x) => x.trim()).filter(Boolean);
+          if (sysCfg.ntp && ntp.length) await uciSet('system', 'ntp', { server: ntp });
+          await uciCommit('system');
+          await fileExec('/etc/init.d/system', ['restart']).catch(() => null);
+          toast('System settings saved');
+          load();
+        } catch (err) {
+          toast(`Failed: ${err.message}`);
+          b.disabled = false;
         }
-        const ntp = el.querySelector('#ad-ntp').value.split(/[,\s]+/).map((x) => x.trim()).filter(Boolean);
-        if (sysCfg.ntp && ntp.length) await uciSet('system', 'ntp', { server: ntp });
-        await uciCommit('system');
-        await fileExec('/etc/init.d/system', ['restart']).catch(() => null);
-        toast('System settings saved');
-        load();
       };
-      el.querySelector('#ad-pw-save').onclick = async () => {
+      el.querySelector('#ad-pw-save').onclick = async (e) => {
         const p1 = el.querySelector('#ad-p1').value;
         const p2 = el.querySelector('#ad-p2').value;
         if (p1.length < 4) { toast('Password must be at least 4 characters'); return; }
         if (p1 !== p2) { toast('Passwords do not match'); return; }
-        await ubusCall('luci', 'setPassword', { username: 'root', password: p1 })
-          .catch(() => ubusCall('rpc-sys', 'password_set', { user: 'root', password: p1 }));
-        el.querySelector('#ad-p1').value = '';
-        el.querySelector('#ad-p2').value = '';
-        toast('Root password updated');
+        const b = e.currentTarget;
+        b.disabled = true;
+        try {
+          await ubusCall('luci', 'setPassword', { username: 'root', password: p1 })
+            .catch(() => ubusCall('rpc-sys', 'password_set', { user: 'root', password: p1 }));
+          el.querySelector('#ad-p1').value = '';
+          el.querySelector('#ad-p2').value = '';
+          toast('Root password updated');
+        } catch (err) {
+          toast(`Password update failed: ${err.message}`);
+        } finally {
+          b.disabled = false;
+        }
       };
-      el.querySelector('#ad-ssh-save')?.addEventListener('click', async () => {
+      el.querySelector('#ad-ssh-save')?.addEventListener('click', async (e) => {
         if (!dbEntry) return;
-        await uciSet('dropbear', dbEntry[0], {
-          PasswordAuth: el.querySelector('#ad-sshpw').checked ? 'on' : 'off',
-          Port: el.querySelector('#ad-port').value.trim() || '22',
-        });
-        await uciCommit('dropbear');
-        await fileExec('/etc/init.d/dropbear', ['restart']).catch(() => null);
-        toast('SSH settings updated');
+        const b = e.currentTarget;
+        b.disabled = true;
+        try {
+          await uciSet('dropbear', dbEntry[0], {
+            PasswordAuth: el.querySelector('#ad-sshpw').checked ? 'on' : 'off',
+            Port: el.querySelector('#ad-port').value.trim() || '22',
+          });
+          await uciCommit('dropbear');
+          await fileExec('/etc/init.d/dropbear', ['restart']).catch(() => null);
+          toast('SSH settings updated');
+        } catch (err) {
+          toast(`Failed: ${err.message}`);
+        } finally {
+          b.disabled = false;
+        }
       });
     };
     await load();
@@ -225,10 +248,12 @@ export function registerSystemPages(register) {
       const canInstall = !ota.running && !ota.legacy_layout && Boolean(ota.remote_sha);
       return `
         <div class="kv-grid" style="margin-bottom:14px">
-          ${kv('GitHub Repository', `<a href="${esc(repoUrl)}" target="_blank" rel="noopener" class="mono">${esc(ota.repo || 'smazumdar261-IN/openhome-os')} (${esc(ota.branch || 'main')})</a>`)}
-          ${kv('Status', `${updBadge}${ota.message ? ` <span class="hint" style="margin-left:8px">${esc(ota.message)}</span>` : ''}`)}
-          ${kv('Installed Build', `<span class="mono">${esc(ota.installed_version || 'unknown')}</span> <span class="hint">(commit: <code>${esc(shortSha(ota.local_sha))}</code>)</span>`)}
-          ${kv('GitHub Head', `<span class="mono">${esc(shortSha(ota.remote_sha))}</span> <span class="hint">· Checked ${esc(fmtAgo(ota.last_check))}</span>`)}
+          ${kv([
+            ['GitHub Repository', `<a href="${esc(repoUrl)}" target="_blank" rel="noopener" class="mono">${esc(ota.repo || 'smazumdar261-IN/openhome-os')} (${esc(ota.branch || 'main')})</a>`],
+            ['Status', `${updBadge}${ota.message ? ` <span class="hint" style="margin-left:8px">${esc(ota.message)}</span>` : ''}`],
+            ['Installed Build', `<span class="mono">${esc(ota.installed_version || 'unknown')}</span> <span class="hint">(commit: <code>${esc(shortSha(ota.local_sha))}</code>)</span>`],
+            ['GitHub Head', `<span class="mono">${esc(shortSha(ota.remote_sha))}</span> <span class="hint">· Checked ${esc(fmtAgo(ota.last_check))}</span>`],
+          ])}
         </div>
         ${row('Automatic GitHub updates', tg(Boolean(ota.auto_update), ota.auto_update ? 'On' : 'Off', 'Toggle automatic GitHub updates', 'id="ota-auto"'), 'When enabled, this router checks GitHub on schedule and installs new pushes automatically while keeping your settings and credentials.')}
         ${row('Check schedule', sel([['6h', 'Every 6 hours (Recommended)'], ['12h', 'Every 12 hours'], ['daily', 'Once daily (04:00)']], ota.schedule || '6h', 'id="ota-sched"'), 'Uses a lightweight commit check; downloads an archive only when a new commit is pushed.')}
