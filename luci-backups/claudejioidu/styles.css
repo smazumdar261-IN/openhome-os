@@ -906,7 +906,20 @@ label.toggle input:disabled+.track{opacity:.45}
 .ov2 .ov-svc-stack>.panel{min-width:0;display:flex;flex-direction:column}
 .ov2 .ov-svc-stack>.panel>.panel-b{flex:1;display:flex;flex-direction:column}
 .ov2 .ov-svc-stack>.panel .acts2{margin-top:auto}
+.ov2 .ov-svc-grid .adg-kpis{margin:6px 0 10px;gap:8px}
+.ov2 .ov-svc-grid .adg-kpi{padding:9px 12px}
+.ov2 .ov-svc-grid .adg-kpi .v{font-size:20px;margin:1px 0 4px}
+.ov2 .ov-svc-grid .adg-kpi svg{height:24px}
+.ov2 .ov-dns-kv{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 16px}
+.ov2 .ov-dns-kv .kv{padding:6px 0}
+.ov2 .ov-dns-cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:6px}
+.ov2 .ov-dns-cols .ov-subh{margin-top:2px}
+.ov2 .ov-ddns-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.ov2 .ov-ddns-grid.one{grid-template-columns:minmax(0,1fr)}
+.ov2 .ov-ddns-grid .wifi-sub{padding:10px 12px}
+.ov2 .ov-ddns-grid .kv{padding:5px 0}
 @media (max-width:1100px){.ov2 .ov-svc-grid{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:699px){.ov2 .ov-dns-kv,.ov2 .ov-dns-cols,.ov2 .ov-ddns-grid{grid-template-columns:minmax(0,1fr)}}
 
 /* Per-device QoS limits (jiohome-qos) */
 .panel .qosdev-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:6px 0}

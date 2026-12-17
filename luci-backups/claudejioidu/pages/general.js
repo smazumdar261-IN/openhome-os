@@ -477,7 +477,7 @@ export function registerGeneralPages(register) {
       const adgQ = Number(adg.num_dns_queries || 0);
       const adgB = Number(adg.num_blocked_filtering || 0);
       const adgPct = adgQ > 0 ? ((adgB / adgQ) * 100).toFixed(2) : '0.00';
-      const topBlk = (Array.isArray(adg.top_blocked_domains) ? adg.top_blocked_domains : []).slice(0, 3).map((o) => { const [k, v] = Object.entries(o)[0] || ['', 0]; return [k, Number(v || 0)]; });
+      const topBlk = (Array.isArray(adg.top_blocked_domains) ? adg.top_blocked_domains : []).slice(0, 2).map((o) => { const [k, v] = Object.entries(o)[0] || ['', 0]; return [k, Number(v || 0)]; });
       const topCli = (Array.isArray(adg.top_clients) ? adg.top_clients : []).slice(0, 2).map((o) => { const [k, v] = Object.entries(o)[0] || ['', 0]; return [k, Number(v || 0)]; });
       const cliTotal = topCli.reduce((a, x) => a + x[1], 0) || 1;
       const topUp = (Array.isArray(adg.top_upstreams_responses) ? adg.top_upstreams_responses : []).map((o) => Object.entries(o)[0] || ['', 0]);
@@ -495,26 +495,24 @@ export function registerGeneralPages(register) {
       const adgAdminUrl = /^https?:\/\//i.test(String(adg.admin_url || ''))
         ? (String(adg.admin_url).includes('127.0.0.1') ? `http://${location.hostname}:3000` : String(adg.admin_url))
         : (adgWhere === 'Router' ? `http://${location.hostname}:3000` : 'http://adguard.lan');
-      const adgPanel = ipanel('shield','AdGuard Home', `
-        <div class="hint" style="margin:0 0 8px">DNS filtering · last 24 hours · <a href="${esc(adgAdminUrl)}" target="_blank" rel="noopener">${esc(adgAdminUrl)}</a></div>
+      const adgPanel = ipanel('shield', 'AdGuard Home', `
+        <div class="hint" style="margin:0 0 6px">Last 24h · <a href="${esc(adgAdminUrl)}" target="_blank" rel="noopener">${esc(adgAdminUrl)}</a></div>
         <div class="adg-kpis">
           <div class="adg-kpi"><div class="k">DNS Queries</div><div class="v" style="color:var(--accent-ink)">${adgQ.toLocaleString()}</div>${adgTrendQ ? miniSparkSvg(adgQs, 'var(--accent)') : ''}</div>
-          <div class="adg-kpi"><div class="k">Blocked</div><div class="v" style="color:var(--crit-ink)">${adgB.toLocaleString()}</div>${adgTrendB ? miniSparkSvg(adgBs, 'var(--crit)') : ''}</div>
+          <div class="adg-kpi"><div class="k">Blocked · ${adgPct}%</div><div class="v" style="color:var(--crit-ink)">${adgB.toLocaleString()}</div>${adgTrendB ? miniSparkSvg(adgBs, 'var(--crit)') : ''}</div>
         </div>
-        ${bar('Blocked by filters', `${adgPct}%`, parseFloat(adgPct), 'var(--crit)')}
-        ${kv([
-          ['Malware / phishing blocked', String(adg.num_replaced_safebrowsing ?? 0)],
-          ['Adult sites blocked', String(adg.num_replaced_parental ?? 0)],
-          ['Avg. processing time', adg.avg_processing_time ? `${Math.max(1, Math.round(Number(adg.avg_processing_time) * 1000))}${NB}ms` : '—'],
-        ])}
-        ${topBlk.length ? `<div class="ov-subh">Top blocked domains</div>${topBlk.map(([d, c]) => bar(d, `${c.toLocaleString()} (${((c / Math.max(1, adgB)) * 100).toFixed(1)}%)`, adgB ? (c / adgB) * 100 : 0, 'var(--crit)')).join('')}` : ''}
-        ${topCli.length ? `<div class="ov-subh">Top clients</div>${topCli.map(([ip, c]) => bar(ip, `${c.toLocaleString()} (${((c / cliTotal) * 100).toFixed(1)}%)`, (c / cliTotal) * 100, '#6366f1')).join('')}` : ''}
-        ${(topUp[0] || fastUp) ? kv([
-          ...(topUp[0] ? [['Top upstream', `<span class="mono">${esc(String(topUp[0][0]).replace(':53', ''))} · ${Math.round((Number(topUp[0][1]) / upSum) * 100)}%</span>`]] : []),
-          ...(fastUp ? [['Fastest upstream', `<span class="mono">${esc(String(fastUp[0]).replace(':53', ''))} · ${Math.round(Number(fastUp[1]) * 1000)}${NB}ms</span>`]] : []),
-        ]) : ''}
-        <div class="acts2" style="margin-top:12px"><a class="btn sm pill" href="${esc(adgAdminUrl)}" target="_blank" rel="noopener">${ic('globe')} Open AdGuard</a><button type="button" class="btn sm pill" data-ov-disable="1">${ic('pause')} Disable / Stop</button></div>
-      `, bd(adgOk ? (adg.protection_enabled ? 'Protection on' : 'Paused') : 'Offline', adgOk && adg.protection_enabled ? 'good' : 'warn'));
+        <div class="ov-dns-kv">
+          <div class="kv"><span class="l">Malware / Adult</span><span class="r">${esc(String(adg.num_replaced_safebrowsing ?? 0))} / ${esc(String(adg.num_replaced_parental ?? 0))}</span></div>
+          <div class="kv"><span class="l">Avg. latency</span><span class="r">${adg.avg_processing_time ? `${Math.max(1, Math.round(Number(adg.avg_processing_time) * 1000))}${NB}ms` : '—'}</span></div>
+          ${topUp[0] ? `<div class="kv"><span class="l">Top upstream</span><span class="r mono">${esc(String(topUp[0][0]).replace(':53', ''))} · ${Math.round((Number(topUp[0][1]) / upSum) * 100)}%</span></div>` : ''}
+          ${fastUp ? `<div class="kv"><span class="l">Fastest upstream</span><span class="r mono">${esc(String(fastUp[0]).replace(':53', ''))} · ${Math.round(Number(fastUp[1]) * 1000)}${NB}ms</span></div>` : ''}
+        </div>
+        ${(topBlk.length || topCli.length) ? `<div class="ov-dns-cols">
+          ${topBlk.length ? `<div><div class="ov-subh">Top blocked</div>${topBlk.map(([d, c]) => bar(d, `${c.toLocaleString()} (${((c / Math.max(1, adgB)) * 100).toFixed(1)}%)`, adgB ? (c / adgB) * 100 : 0, 'var(--crit)')).join('')}</div>` : ''}
+          ${topCli.length ? `<div><div class="ov-subh">Top clients</div>${topCli.map(([ip, c]) => bar(ip, `${c.toLocaleString()} (${((c / cliTotal) * 100).toFixed(1)}%)`, (c / cliTotal) * 100, '#6366f1')).join('')}</div>` : ''}
+        </div>` : ''}
+        <div class="acts2" style="margin-top:10px"><a class="btn sm pill" href="${esc(adgAdminUrl)}" target="_blank" rel="noopener">${ic('globe')} Open AdGuard</a><button type="button" class="btn sm pill" data-ov-disable="1">${ic('pause')} Disable / Stop</button></div>
+      `, bd(adgOk ? (adg.protection_enabled ? 'Protection on' : 'Paused') : 'Offline', adgOk && adg.protection_enabled ? 'good' : 'warn'), 'ov-dns-compact');
 
       // NextDNS Card: cloud DNS filtering with the free-tier quota bar.
       // Shown instead of the AdGuard Home card whenever NextDNS is active/used.
@@ -527,8 +525,8 @@ export function registerGeneralPages(register) {
       const ndQuota = Number(nd.quota_limit || 300000);
       const ndUsedPct = ndQuota > 0 ? Math.min(100, (ndTotal / ndQuota) * 100) : 0;
       const ndStatus = String(nd.quota_status || 'unknown');
-      const ndTop = (Array.isArray(nd.top_blocked) ? nd.top_blocked : []).slice(0, 4);
-      const ndClients = (Array.isArray(nd.top_clients) ? nd.top_clients : []).slice(0, 3);
+      const ndTop = (Array.isArray(nd.top_blocked) ? nd.top_blocked : []).slice(0, 2);
+      const ndClients = (Array.isArray(nd.top_clients) ? nd.top_clients : []).slice(0, 2);
       const ndCliSum = ndClients.reduce((a, c) => a + Number(c.queries || 0), 0) || 1;
       const ndSlots = Array.isArray(nd.slots) ? nd.slots : [];
       const ndActiveSlot = Number(nd.active_slot || nd.slot || 1);
@@ -560,23 +558,23 @@ export function registerGeneralPages(register) {
             ${kv([['Router DNS', ndDnsActive ? bd('NextDNS DoH active', 'good') : bd('Not applied on router', 'warn')]])}
             <div class="acts2" style="margin-top:10px"><a class="btn sm pill" href="#dns">${ic('shield')} ${nd.error ? 'Check NextDNS accounts' : 'Add API key'}</a></div>
           </div>`
-          : `<div class="hint" style="margin:0 0 8px">Cloud DNS filtering · current month · ${esc(ndName)} · <span class="mono">${esc(nd.profile || '')}</span></div>
+          : `<div class="hint" style="margin:0 0 6px">Current month · ${esc(ndName)} · <span class="mono">${esc(nd.profile || '')}</span></div>
           <div class="adg-kpis">
             <div class="adg-kpi"><div class="k">DNS Queries</div><div class="v" style="color:var(--accent-ink)">${ndTotal.toLocaleString()}</div></div>
-            <div class="adg-kpi"><div class="k">Blocked</div><div class="v" style="color:var(--crit-ink)">${ndBlocked.toLocaleString()}</div></div>
+            <div class="adg-kpi"><div class="k">Blocked · ${ndPct.toFixed(2)}%</div><div class="v" style="color:var(--crit-ink)">${ndBlocked.toLocaleString()}</div></div>
           </div>
-          ${bar('Blocked by filters', `${ndPct.toFixed(2)}%`, ndPct, 'var(--crit)')}
           ${bar('Monthly free quota', `${ndTotal.toLocaleString()} / ${ndQuota.toLocaleString()}`, ndUsedPct, ndStatus === 'exhausted' ? 'var(--crit)' : ndStatus === 'warning' ? 'var(--warn)' : 'var(--accent)')}
-          ${kv([
-            ['Active account', esc(ndName)],
-            ['Router DNS', ndDnsActive ? bd('NextDNS DoH active', 'good') : bd('Saved (not applied)', 'warn')],
-            ['Queries left this month', Math.max(0, ndQuota - ndTotal).toLocaleString()],
-          ])}
-          ${ndTop.length ? `<div class="ov-subh">Top blocked domains</div>${ndTop.map((d) => bar(d.domain, `${Number(d.queries || 0).toLocaleString()} (${ndBlocked ? (((Number(d.queries) || 0) / ndBlocked) * 100).toFixed(1) : '0.0'}%)`, ndBlocked ? ((Number(d.queries) || 0) / ndBlocked) * 100 : 0, 'var(--crit)')).join('')}` : ''}
-          ${ndClients.length ? `<div class="ov-subh">Top clients</div>${ndClients.map((c) => bar(c.name || c.id || 'Device', `${Number(c.queries || 0).toLocaleString()} (${((Number(c.queries || 0) / ndCliSum) * 100).toFixed(1)}%)`, (Number(c.queries || 0) / ndCliSum) * 100, '#6366f1')).join('')}` : ''}
+          <div class="ov-dns-kv">
+            <div class="kv"><span class="l">Router DNS</span><span class="r">${ndDnsActive ? bd('Active', 'good') : bd('Saved', 'warn')}</span></div>
+            <div class="kv"><span class="l">Quota left</span><span class="r">${Math.max(0, ndQuota - ndTotal).toLocaleString()}</span></div>
+          </div>
+          ${(ndTop.length || ndClients.length) ? `<div class="ov-dns-cols">
+            ${ndTop.length ? `<div><div class="ov-subh">Top blocked</div>${ndTop.map((d) => bar(d.domain, `${Number(d.queries || 0).toLocaleString()} (${ndBlocked ? (((Number(d.queries) || 0) / ndBlocked) * 100).toFixed(1) : '0.0'}%)`, ndBlocked ? ((Number(d.queries) || 0) / ndBlocked) * 100 : 0, 'var(--crit)')).join('')}</div>` : ''}
+            ${ndClients.length ? `<div><div class="ov-subh">Top clients</div>${ndClients.map((c) => bar(c.name || c.id || 'Device', `${Number(c.queries || 0).toLocaleString()} (${((Number(c.queries || 0) / ndCliSum) * 100).toFixed(1)}%)`, (Number(c.queries || 0) / ndCliSum) * 100, '#6366f1')).join('')}</div>` : ''}
+          </div>` : ''}
           ${ndWarn}
-          <div class="acts2" style="margin-top:12px"><a class="btn sm pill" href="#dns">${ic('sliders')} Manage NextDNS accounts</a>${ndActive ? `<button type="button" class="btn sm pill" data-ov-disable="1">${ic('pause')} Disable / Stop</button>` : ''}</div>`;
-      const ndPanel = ipanel('shield', 'NextDNS', ndBody, ndBadge, 'ov-nd-card');
+          <div class="acts2" style="margin-top:10px"><a class="btn sm pill" href="#dns">${ic('sliders')} Manage NextDNS</a>${ndActive ? `<button type="button" class="btn sm pill" data-ov-disable="1">${ic('pause')} Disable / Stop</button>` : ''}</div>`;
+      const ndPanel = ipanel('shield', 'NextDNS', ndBody, ndBadge, 'ov-nd-card ov-dns-compact');
 
       // 5. Side-by-Side 2.4 GHz Wi-Fi & 5 GHz Wi-Fi Panels (matching 11-23-38 + interactive switches)
       const sysWifi = Array.isArray(ov?.wifi) ? ov.wifi : [];
@@ -703,22 +701,21 @@ export function registerGeneralPages(register) {
       </div>`;
 
       const ddnsEntries = Object.entries(ddnsCfg || {}).filter(([, v]) => v?.['.type'] === 'service');
-      const ddnsPanel = ipanel('refresh','Dynamic DNS', ddnsEntries.length ? ddnsEntries.map(([id, cfg]) => {
+      const ddnsPanel = ipanel('refresh', 'Dynamic DNS', ddnsEntries.length ? `<div class="ov-ddns-grid${ddnsEntries.length === 1 ? ' one' : ''}">${ddnsEntries.map(([id, cfg]) => {
         const st = ddnsSt?.[id] || {};
         const en = String(cfg.enabled || '0') === '1';
-        return `<div class="wifi-sub" style="margin-top:0;margin-bottom:10px">
+        return `<div class="wifi-sub" style="margin:0">
           <div class="wifi-sub-h">
             <b>${esc(id)}</b>
             <div>${bd(cfg.ip_network || 'wan')} ${bd(st.pid ? 'Running' : en ? 'Enabled' : 'Disabled', st.pid ? 'good' : en ? 'warn' : '')}</div>
           </div>
           ${kv([
-            ['Domain name', `<span class="mono">${esc(cfg.lookup_host || cfg.domain || '—')}</span>`],
-            ['Registered IP', `<span class="mono">${esc(st.ip || 'No data')}</span>`],
-            ['Next update', esc(st.next_update || (en ? 'Pending' : 'Disabled'))],
+            ['Domain', `<span class="mono">${esc(cfg.lookup_host || cfg.domain || '—')}</span>`],
+            ['IP · Next', `<span class="mono">${esc(st.ip || 'No data')}</span> · ${esc(st.next_update || (en ? 'Pending' : 'Off'))}`],
           ])}
         </div>`;
-      }).join('') : `<div class="empty" style="padding:20px">No DDNS services configured. <a href="#ddns">Add Dynamic DNS →</a></div>`,
-      `<a class="btn sm pill" href="#ddns">Configure</a>`);
+      }).join('')}</div>` : `<div class="empty" style="padding:14px">No DDNS services configured. <a href="#ddns">Add Dynamic DNS →</a></div>`,
+      `<a class="btn sm pill" href="#ddns">Configure</a>`, 'ov-ddns-card');
 
       // System Optimizer (jiohome-sysopt) live daemon telemetry from sys_overview.sysopt
       const so = ov?.sysopt || {};
@@ -736,14 +733,14 @@ export function registerGeneralPages(register) {
         : '—';
       const soPressure = Number(so.mem_pressure) === 1 ? 'High' : 'Normal';
       const sysoptPanel = ipanel('pulse', 'System Optimizer', `
-        ${kv([
-          ['Thermal state', bd(soLabel, soTone)],
-          ['Peak temperature', soTemp != null ? bd(`${soTemp}${NB}°C`, soTemp > 75 ? 'crit' : soTemp > 60 ? 'warn' : 'good') : '—'],
-          ...(soGov.length > 0 ? [['CPU governor', `<span class="mono">${esc(soGov)}</span>`]] : []),
-          ['MemAvailable', soMemTxt],
-          ['Memory pressure', bd(soPressure, Number(so.mem_pressure) === 1 ? 'warn' : 'good')],
-        ])}
-        <div class="acts2" style="margin-top:12px">
+        <div class="ov-dns-kv">
+          <div class="kv"><span class="l">Thermal</span><span class="r">${bd(soLabel, soTone)}</span></div>
+          <div class="kv"><span class="l">Peak temp</span><span class="r">${soTemp != null ? bd(`${soTemp}${NB}°C`, soTemp > 75 ? 'crit' : soTemp > 60 ? 'warn' : 'good') : '—'}</span></div>
+          ${soGov.length > 0 ? `<div class="kv"><span class="l">Governor</span><span class="r mono">${esc(soGov)}</span></div>` : ''}
+          <div class="kv"><span class="l">Pressure</span><span class="r">${bd(soPressure, Number(so.mem_pressure) === 1 ? 'warn' : 'good')}</span></div>
+          <div class="kv"><span class="l">MemAvailable</span><span class="r">${esc(soMemTxt)}</span></div>
+        </div>
+        <div class="acts2" style="margin-top:10px">
           <a class="btn sm pill" href="#processes">${ic('chip')} Processes</a>
           <a class="btn sm pill" href="#log">${ic('file')} System Log</a>
         </div>
