@@ -159,8 +159,15 @@ export function registerDnsPages(register) {
       const adgPort = Number(adgRaw.port) || (adgMode === 'vps' ? 53 : 5335);
       const adgAdmin = adgRaw.admin_url || '';
       const adgActive = Boolean(adgRaw.active || st.adguard_active);
-      const adgLocalBadge = adgRaw.local_running ? bd('Running', 'good') : adgRaw.local_installed ? bd('Installed, stopped', 'warn') : bd('Not installed', 'warn');
-      const adgVpsBadge = adgActive && adgMode === 'vps' ? bd('In use', 'good') : adgRaw.reachable ? bd('Reachable', 'good') : bd('Not reachable', 'warn');
+      const adgLocalBadge = adgRaw.local_running ? bd('Running', 'good')
+        : adgRaw.local_installed ? bd('Installed, stopped', 'warn')
+          : adgMode === 'vps' ? bd('Optional (VPS active)') : bd('Not installed', 'warn');
+      const vpsCfg = Boolean(adgHost || adgRaw.vps_configured);
+      const adgVpsBadge = !vpsCfg
+        ? bd('Not configured', 'warn')
+        : adgActive && adgMode === 'vps'
+          ? `${bd('In use', 'good')} ${adgRaw.reachable ? bd('Reachable', 'good') : bd('Unreachable', 'warn')}`
+          : (adgRaw.reachable ? bd('Reachable', 'good') : bd('Not reachable', 'warn'));
       const adgAdminLink = /^https?:\/\//i.test(adgAdmin)
         ? `<a class="dx-btn" href="${esc(adgAdmin)}" target="_blank" rel="noopener">${I.open}<span>Open admin</span></a>`
         : '<span class="hint">Set the admin address to get a link.</span>';

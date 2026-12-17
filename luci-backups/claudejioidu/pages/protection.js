@@ -73,7 +73,7 @@ export function registerProtectionPage(register) {
       const homeKnown = Boolean(adgHome);
       // adguard_home_status is the source of the configured method; if it is
       // unavailable, fall back to the VPS host flag from the LAN plugin.
-      const mode = String(adgHome?.mode || '').toLowerCase() === 'vps'
+      const mode = String(adgHome?.mode || adgLan?.adguard_mode || '').toLowerCase() === 'vps'
         || (!homeKnown && Boolean(adgLan?.adguard_configured)) ? 'vps' : 'local';
       const methodLabel = mode === 'vps' ? 'Via VPS' : 'On Local';
       const localInstalled = Boolean(adgHome?.local_installed);
@@ -86,9 +86,10 @@ export function registerProtectionPage(register) {
       const vpsConfigured = vpsHost !== '' || Boolean(adgHome?.vps_configured) || Boolean(adgLan?.adguard_configured);
       const vpsLabel = vpsHost
         ? (vpsPort && vpsPort !== 53 ? `${vpsHost}#${vpsPort}` : vpsHost)
-        : 'Not configured';
-      const tunnelUp = Boolean(adgLan?.wg_up);
-      const dnsOk = Boolean(adgLan?.adguard_dns_ok);
+        : 'Address not set';
+      const tunnelUp = Boolean(adgLan?.wg_up ?? adgHome?.wg_up);
+      const nftActive = Boolean(adgLan?.nft_rules_active ?? adgHome?.nft_rules_active);
+      const dnsOk = Boolean(adgLan?.adguard_dns_ok || (mode === 'vps' && adgHome?.reachable));
       const hs = adgLan?.handshake_age_sec;
       const devs = Array.isArray(adgLan?.devices) ? adgLan.devices : [];
       const filtered = devs.filter((d) => d.adguard_enabled).length;
@@ -124,14 +125,17 @@ export function registerProtectionPage(register) {
 
       const step = (kind, icon, title, line) => `<li class="np-step ${kind}"><span class="np-step-ic">${ico(icon)}</span><div><b>${title}</b><small>${line}</small></div>${statusDot(kind === 'ok' ? 'on' : kind === 'crit' ? 'crit' : kind === 'warn' ? 'warn' : 'off', kind === 'ok' ? 'OK' : kind === 'crit' ? 'Down' : kind === 'warn' ? 'Check' : 'Unknown')}</li>`;
 
-      const localState = !homeKnown ? 'No data' : !localInstalled ? 'Not installed' : localRunning ? 'Running' : 'Not running';
+      const localState = !homeKnown ? 'No data'
+        : mode === 'vps'
+          ? (localInstalled ? (localRunning ? 'Running (standby)' : 'Installed (VPS active)') : 'Standby (using VPS)')
+          : (!localInstalled ? 'Not installed' : localRunning ? 'Running' : 'Not running');
       const localStepKind = !homeKnown ? 'na' : localRunning ? 'ok' : localInstalled ? 'crit' : 'na';
       const localFilterKind = !homeKnown || !localRunning ? 'na' : !adgReach ? 'na' : adgOn ? 'ok' : 'warn';
       const chain = mode === 'vps'
         ? `<ol class="np-chain" aria-label="DNS path">
-            ${step('ok', 'chip', 'Router', vpsConfigured ? `Forwards LAN DNS to ${esc(vpsLabel)}` : 'Waiting for a VPS AdGuard address')}
-            ${step(!lanKnown ? 'na' : tunnelUp ? 'ok' : 'crit', 'tunnel', 'WireGuard · wg_vps', !lanKnown ? 'No data' : tunnelUp ? `Handshake ${hs != null ? `${esc(hs)} s ago` : 'recent'}` : 'No recent handshake')}
-            ${step(!lanKnown ? 'na' : !vpsConfigured ? 'na' : dnsOk ? 'ok' : 'warn', 'dns', `AdGuard DNS · ${esc(vpsLabel)}`, !lanKnown ? 'No data' : !vpsConfigured ? 'Not configured' : dnsOk ? 'Answering lookups' : 'Not answering')}
+            ${step('ok', 'chip', 'Router', vpsConfigured ? `Forwards LAN DNS to ${esc(vpsLabel)}${nftActive ? ' · nftables active' : ''}` : 'Waiting for a VPS AdGuard address')}
+            ${step(!lanKnown && !homeKnown ? 'na' : tunnelUp ? 'ok' : 'crit', 'tunnel', 'WireGuard · wg_vps', !lanKnown && !homeKnown ? 'No data' : tunnelUp ? `Handshake ${hs != null ? `${esc(hs)} s ago` : 'active'}` : 'Tunnel disconnected')}
+            ${step(!lanKnown && !homeKnown ? 'na' : !vpsConfigured ? 'warn' : dnsOk ? 'ok' : 'warn', 'dns', `AdGuard DNS · ${esc(vpsLabel)}`, !lanKnown && !homeKnown ? 'No data' : !vpsConfigured ? 'VPS DNS address not set' : dnsOk ? 'Answering lookups' : 'Configured, not answering')}
             ${step(!adgReach ? 'na' : adgOn ? 'ok' : 'warn', 'shield', 'Filtering', !adgReach ? 'API unreachable' : adgOn ? `Protection on${adgOv.version ? ` · ${esc(adgOv.version)}` : ''}` : 'Paused')}
           </ol>`
         : `<ol class="np-chain" aria-label="DNS path">
@@ -196,16 +200,21 @@ export function registerProtectionPage(register) {
       const banipState = layerState('banip');
       const activeLocalLayers = [adblockState, banipState].filter((s) => s.label === 'Active').length;
       const sumRow = (label, value, sub = '') => `<div class="np-sum-row"><span class="k">${esc(label)}</span><span class="v">${value}${sub ? `<small>${esc(sub)}</small>` : ''}</span></div>`;
-      const wgText = !lanKnown ? 'No data' : tunnelUp ? 'Up' : mode === 'vps' ? 'Down' : 'Not in use';
-      const localText = !homeKnown ? 'No data' : !localInstalled ? 'Not installed' : localRunning ? 'Running' : 'Not running';
+      const wgText = !lanKnown && !homeKnown ? 'No data' : tunnelUp ? 'Connected' : mode === 'vps' ? 'Down' : 'Not in use';
+      const localText = !homeKnown ? 'No data'
+        : mode === 'vps'
+          ? (localInstalled ? (localRunning ? 'Running' : 'Standby') : 'VPS active')
+          : (!localInstalled ? 'Not installed' : localRunning ? 'Running' : 'Not running');
+      const localSub = mode === 'vps' && !localInstalled ? ' · local binary not needed' : ` · port ${localPort}`;
+      const localChipClass = localRunning ? 'on' : (mode === 'vps' && !localInstalled ? 'na' : 'off');
       const summaryCard = `<section class="panel gcard np-summary">
         <div class="gc-top"><div class="devicon">${ic('block')}</div><b>Protection &amp; Bypass Summary</b></div>
         <p class="gc-desc">Router, firewall and device-filter state — readable even when AdGuard or NextDNS analytics are unavailable.</p>
         <div class="np-sum-rows">
           ${sumRow('Method / state', `<span class="badge ${mode === 'vps' ? 'acc' : ''}">${methodLabel}</span> <span class="statechip np-st ${running ? 'on' : 'off'}">${ic(running ? 'check' : 'x')}${running ? 'Running' : 'Not running'}</span>`)}
           ${sumRow('WireGuard · wg_vps', `<span class="statechip np-st ${tunnelUp ? 'on' : 'off'}">${ic(tunnelUp ? 'check' : 'x')}${wgText}</span>`, mode === 'vps' && hs != null ? ` · Handshake ${hs}s ago` : '')}
-          ${sumRow('Local AdGuard', `<span class="statechip np-st ${localRunning ? 'on' : 'off'}">${ic(localRunning ? 'check' : 'x')}${localText}</span>`, ` · port ${localPort}`)}
-          ${sumRow('Devices filtered', `<b>${filtered}</b> of ${devs.length}`, ` · ${bypassed} bypassed`)}
+          ${sumRow('Local AdGuard', `<span class="statechip np-st ${localChipClass}">${ic(localRunning ? 'check' : mode === 'vps' && !localInstalled ? 'shield' : 'x')}${localText}</span>`, localSub)}
+          ${sumRow('Devices filtered', `<b>${filtered}</b> of ${devs.length}`, ` · ${bypassed} bypassed${nftActive ? ' · nftables active' : ''}`)}
           ${sumRow('Local layers', `<span class="np-badge-row"><span class="badge ${adblockState.cls}">Adblock ${adblockState.label}</span><span class="np-sep">·</span><span class="badge ${banipState.cls}">BanIP ${banipState.label}</span></span>`, ` · ${activeLocalLayers} of 2 active`)}
           ${sumRow('Upstream', esc(upstreamValue), upstreamSub)}
           ${sumRow('Fallback', esc(fallbackValue))}

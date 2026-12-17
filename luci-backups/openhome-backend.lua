@@ -548,9 +548,21 @@ local function valid_wg_key(s)
 end
 
 local function adguard_default_vps_host()
+    local lan = adguard_lan_ip()
     local raw = read_file("/usr/libexec/adguard-lan-backend.lua") or ""
-    local ip = raw:match('ADGUARD_IP%s*=%s*"([%d%.]+)"')
-    return valid_host_token(ip)
+    local ip = valid_host_token(raw:match('ADGUARD_IP%s*=%s*"([%d%.]+)"'))
+    if ip ~= "" and not ip:match("^127%.") and ip ~= lan then return ip end
+    if cmd_rc("ip link show " .. shq(ADGUARD_WG_IFACE) .. " >/dev/null 2>&1") == 0 then
+        local nft = read_file("/etc/nftables.d/25-adguard-lan.nft") or ""
+        local nh = valid_host_token(nft:match("dnat%s+ip%s+to%s+([%d%.]+):"))
+        if nh ~= "" and not nh:match("^127%.") and nh ~= lan then return nh end
+        local srvs = read_file("/tmp/dnsmasq.servers") or ""
+        for line in srvs:gmatch("[^\r\n]+") do
+            local sh = valid_host_token(trim(line):match("^server=([%d%.]+)$"))
+            if sh ~= "" and not sh:match("^127%.") and sh ~= lan then return sh end
+        end
+    end
+    return ""
 end
 
 local function adguard_write_cfg(cfg)
@@ -596,7 +608,8 @@ end
 
 local function adguard_active()
     local preset = trim(uci_get("jiohome_dns.settings.preset") or "")
-    if preset == "nextdns" then return false end
+    -- Never report AdGuard active or lock presets when the user explicitly selected another preset.
+    if preset ~= "" and preset ~= "adguard-home" then return false end
     local c = adguard_home_config()
     local servers = read_file("/tmp/dnsmasq.servers") or ""
     -- Match the exact upstream dnsmasq was given. A bare 127.0.0.1 test would
@@ -614,12 +627,12 @@ local function adguard_active()
     if preset == "adguard-home" then
         if c.mode == "local" and adguard_local_installed() then return true end
         if c.mode == "vps" and c.vps_host ~= "" then return true end
+        return false
     end
-    local clients = read_file("/etc/adguard_lan_clients.json") or ""
-    if clients:match('"enabled"%s*:%s*true') then return true end
-    if preset == "" or preset == "adguard-home" then
-        local wd = trim(cmd_out("pgrep -f '[/]usr/sbin/wg-watchdog.sh' 2>/dev/null"))
-        if wd ~= "" and (c.mode == "vps" or c.vps_host ~= "") then return true end
+    -- Legacy preset == "": only treat as active when watchdog is live with a configured mode/host.
+    local wd = trim(cmd_out("pgrep -f '[/]usr/sbin/wg-watchdog.sh' 2>/dev/null"))
+    if wd ~= "" and (c.mode == "vps" and c.vps_host ~= "" or c.mode == "local" and adguard_local_installed()) then
+        return true
     end
     return false
 end
@@ -627,15 +640,25 @@ end
 local function adguard_home_status()
     local c = adguard_home_config()
     local installed = adguard_local_installed()
+    local preset = trim(uci_get("jiohome_dns.settings.preset") or "")
+    local selected = (preset == "adguard-home")
     local reachable = false
     if c.mode == "vps" and c.vps_host ~= "" then
         local probe = "(command -v timeout >/dev/null 2>&1 && timeout 2 nslookup google.com " .. shq(c.vps_host)
             .. " >/dev/null 2>&1) || nslookup google.com " .. shq(c.vps_host) .. " >/dev/null 2>&1"
         reachable = cmd_rc(probe) == 0
+    elseif c.mode == "local" then
+        reachable = installed and adguard_local_running()
     end
     local vps_configured = c.vps_host ~= ""
+    local nft_active = cmd_rc("nft list chain inet fw4 adguard_lan_dstnat >/dev/null 2>&1") == 0
+    local wg_up = false
+    local hs_out = cmd_out("wg show " .. shq(ADGUARD_WG_IFACE) .. " latest-handshakes 2>/dev/null")
+    local ts = tonumber(hs_out:match("%s+(%d+)"))
+    if ts and ts > 0 and (os.time() - ts) < 180 then wg_up = true end
     return {
         mode = c.mode,
+        selected = selected,
         host = c.host,
         vps_host = c.vps_host,
         port = c.port,
@@ -646,6 +669,8 @@ local function adguard_home_status()
         active = adguard_active(),
         configured = (c.mode == "vps" and vps_configured) or (c.mode == "local" and installed),
         vps_configured = vps_configured,
+        nft_rules_active = nft_active,
+        wg_up = wg_up,
         wg_iface = ADGUARD_WG_IFACE,
     }
 end

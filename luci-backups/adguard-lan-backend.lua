@@ -57,6 +57,26 @@ local function get_adguard_config()
             if type(v) == "table" then v = v[1] end
             host = valid_host(v)
         end
+        if host == "" and os.execute("ip link show " .. iface .. " >/dev/null 2>&1") == 0 then
+            local lan = get_lan_ip()
+            local fn = io.open(NFT_FILE, "r")
+            if fn then
+                local raw = fn:read("*a") or ""
+                fn:close()
+                local nh = valid_host(raw:match("dnat%s+ip%s+to%s+([%d%.]+):"))
+                if nh ~= "" and not nh:match("^127%.") and nh ~= lan then host = nh end
+            end
+            if host == "" then
+                local fs = io.open(SERVERS_FILE, "r")
+                if fs then
+                    for line in fs:lines() do
+                        local sh = valid_host(line:match("^server=([%d%.]+)$"))
+                        if sh ~= "" and not sh:match("^127%.") and sh ~= lan then host = sh; break end
+                    end
+                    fs:close()
+                end
+            end
+        end
     end
     if port <= 0 then
         local v = uci:get("jiohome_dns", "settings", "adguard_port")
@@ -64,7 +84,8 @@ local function get_adguard_config()
         port = tonumber(v) or 0
     end
     if port <= 0 or port > 65535 then port = 53 end
-    return { host = host, port = port, iface = iface, mode = mode, configured = host ~= "" }
+    local eff_mode = mode ~= "" and mode or (use_vps and "vps" or "local")
+    return { host = host, port = port, iface = iface, mode = eff_mode, configured = host ~= "" }
 end
 
 local function load_clients()
@@ -476,11 +497,22 @@ local function get_tunnel_status()
     end
     local route_ok = false
     local dns_ok = false
-    if adg.configured then
+    if adg.configured and adg.mode ~= "local" then
         local host = adg.host
         route_ok = (os.execute("ip route get " .. host .. " 2>/dev/null | grep -q 'dev " .. iface .. "'") == 0)
         local nslookup_cmd = "(command -v timeout >/dev/null 2>&1 && timeout 2 nslookup google.com " .. host .. " || nslookup google.com " .. host .. ") >/dev/null 2>&1"
         dns_ok = route_ok and (os.execute(nslookup_cmd) == 0)
+    end
+
+    local nft_active = (os.execute("nft list chain inet fw4 adguard_lan_dstnat >/dev/null 2>&1") == 0)
+    local nft_elements = 0
+    if nft_active then
+        local p_nft = io.popen("nft list set inet fw4 adguard_lan_ips 2>/dev/null", "r")
+        if p_nft then
+            local nout = p_nft:read("*a") or ""
+            p_nft:close()
+            for _ in nout:gmatch("(%d+%.%d+%.%d+%.%d+)") do nft_elements = nft_elements + 1 end
+        end
     end
 
     local active_servers = ""
@@ -492,7 +524,7 @@ local function get_tunnel_status()
 
     local using_adguard = adg.configured and (active_servers:find(adg.host, 1, true) ~= nil)
     return {
-        wg_up = route_ok and wg_up,
+        wg_up = wg_up,
         wg_route = route_ok,
         handshake_age_sec = hs_age,
         adguard_dns_ok = dns_ok,
@@ -502,7 +534,10 @@ local function get_tunnel_status()
         lan_ip = get_lan_ip(),
         adguard_host = adg.host,
         adguard_port = adg.port,
+        adguard_mode = adg.mode,
         adguard_configured = adg.configured,
+        nft_rules_active = nft_active,
+        nft_elements = nft_elements,
         wg_iface = iface,
     }
 end

@@ -24,6 +24,7 @@ export function registerSecurityPages(register) {
     let ag = null;            // luci.adguard_lan getStatus
     let ov = null;            // adguard-overview stats
     let nd = null;            // luci.adguard_lan nextdnsStatus
+    let adgHome = null;       // jiohome adguard_home_status
     let iconByMac = new Map();
 
     const loadIcons = async () => {
@@ -69,6 +70,7 @@ export function registerSecurityPages(register) {
       const jobs = [loadIcons()];
       if (tab === 'adguard') {
         jobs.push(safeCall('luci.adguard_lan', 'getStatus').then((r) => { ag = r; }));
+        jobs.push(safeCall('jiohome', 'adguard_home_status').then((r) => { adgHome = r; }));
         jobs.push(safeCall('adguard-overview', 'get').then((r) => { ov = r; }));
       } else {
         jobs.push(safeCall('luci.adguard_lan', 'nextdnsStatus').then((r) => { nd = r; }));
@@ -85,17 +87,23 @@ export function registerSecurityPages(register) {
       const all = devices();
       const isNd = tab === 'nextdns';
       const ndInfo = nd?.nextdns || {};
-      const agHost = String(ag?.adguard_host || '').trim();
-      const agConfigured = Boolean(ag?.adguard_configured ?? agHost);
+      const isLocal = String(adgHome?.mode || ag?.adguard_mode || '') === 'local';
+      const agHost = String(ag?.adguard_host || (isLocal ? adgHome?.host : adgHome?.vps_host) || '').trim();
+      const agConfigured = Boolean(isLocal ? adgHome?.local_installed : (ag?.adguard_configured || adgHome?.vps_configured || agHost));
       const agServer = agConfigured && agHost ? agHost : 'Not configured';
       const bypassDns = nd?.bypass_dns || '—';
+      const wgUp = Boolean(ag?.wg_up ?? adgHome?.wg_up);
+      const dnsOk = Boolean(ag?.adguard_dns_ok || (isLocal ? adgHome?.local_running : adgHome?.reachable));
+      const nftNote = ag?.nft_rules_active ? ` · nftables (${ag.nft_elements || 0})` : '';
 
       const actions = isNd
         ? `<a class="btn sm" href="https://my.nextdns.io/" target="_blank" rel="noopener" title="Open the NextDNS portal in a new tab">${ico('ext')} Open NextDNS</a><button type="button" class="btn sm primary" id="ddf-sync" title="Re-apply the per-device DNS bypass rules">${ic('refresh')} Sync nftables</button>`
         : `<a class="btn sm" href="http://adguard.lan" target="_blank" rel="noopener" title="Open the AdGuard Home dashboard (adguard.lan) in a new tab">${ico('ext')} Open adguard.lan</a><button type="button" class="btn sm primary" id="ddf-sync" title="Re-apply the per-device nftables DNS redirect rules">${ic('refresh')} Sync nftables</button>`;
 
       const adgTiles = tiles([
-        ['WireGuard VPS tunnel', ag?.wg_up ? 'Up' : 'Down', `${agConfigured ? (ag?.adguard_dns_ok ? `DNS ${esc(agServer)} OK` : 'Check tunnel') : 'AdGuard VPS not configured'}${ag?.handshake_age_sec != null ? ` · ${ag.handshake_age_sec}s ago` : ''}`],
+        isLocal
+          ? ['Local AdGuard', adgHome?.local_running ? 'Running' : (adgHome?.local_installed ? 'Stopped' : 'Not installed'), `${agHost ? `${esc(agHost)}:${adgHome?.port || 5335}` : 'Local mode'}${nftNote}`]
+          : ['WireGuard VPS tunnel', wgUp ? 'Connected' : 'Down', `${agConfigured ? (dnsOk ? `DNS ${esc(agServer)} OK` : `DNS ${esc(agServer)} unreachable`) : 'VPS IP not configured'}${ag?.handshake_age_sec != null ? ` · ${ag.handshake_age_sec}s ago` : ''}${nftNote}`],
         ['Protected devices', `${all.filter((d) => isOn(d)).length} / ${all.length}`, ag?.router_using_adguard ? 'Router upstream active' : `ONT DNS ${esc(ag?.ont_dns || '—')}`],
         ['Total DNS queries (24h)', Number(ov?.num_dns_queries || 0).toLocaleString(), `VPS ${esc(ov?.version || 'v1.0.0')}`],
         ['Blocked ads/trackers', Number(ov?.num_blocked_filtering || 0).toLocaleString(), ov?.protection_enabled ? 'Protection on' : 'Paused'],
