@@ -110,7 +110,7 @@ export function registerSystemPages(register) {
         const p2 = el.querySelector('#ad-p2').value;
         if (p1.length < 4) { toast('Password must be at least 4 characters'); return; }
         if (p1 !== p2) { toast('Passwords do not match'); return; }
-        await ubusCall('luci', 'setPassword', { password: p1 })
+        await ubusCall('luci', 'setPassword', { username: 'root', password: p1 })
           .catch(() => ubusCall('rpc-sys', 'password_set', { user: 'root', password: p1 }));
         el.querySelector('#ad-p1').value = '';
         el.querySelector('#ad-p2').value = '';

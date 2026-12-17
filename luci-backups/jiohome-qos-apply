@@ -8,9 +8,10 @@
 #           egress would never see it.
 #
 # Caps (down/up) are in Mbps. 0 means uncapped up to the parent ceiling;
-# a capped device gets rate=cap, ceil=parent. An uncapped device gets a
-# guaranteed minimum share of parent/10 with ceil=parent, so HTB prio
-# (high=1, medium=2, low=3) controls borrowing under congestion.
+# a capped device gets rate=cap, ceil=cap (strict TP-Link-style limit,
+# bounded by parent). An uncapped device gets a guaranteed minimum share of
+# parent/10 with ceil=parent, so HTB prio (high=1, medium=2, low=3)
+# controls borrowing under congestion.
 #
 # Parent ceiling: SQM download/upload (kbit) when SQM is enabled,
 # otherwise 1000000 kbit (1 Gbit).
@@ -114,6 +115,19 @@ guaranteed_rate() {
 	echo "$rate"
 }
 
+# Ceiling (kbit) for a device in one direction: strict cap when > 0, parent when 0.
+device_ceil() {
+	local cap_mbps="$1" parent="$2" ceil
+	if [ "$cap_mbps" -gt 0 ]; then
+		ceil=$((cap_mbps * 1000))
+		[ "$ceil" -gt "$parent" ] && ceil="$parent"
+	else
+		ceil="$parent"
+	fi
+	[ "$ceil" -gt 0 ] || ceil=1
+	echo "$ceil"
+}
+
 # First pass: validate and resolve every device into a temp file of
 # mac ip down up prio prio_num dscp lines, before touching any qdisc.
 tmp="/tmp/jiohome-qos.$$"
@@ -147,7 +161,8 @@ rm -f "$tmp.raw"
 
 if [ ! -s "$tmp" ]; then
 	cleanup_all
-	fail "no configured device IP could be resolved"
+	warn "no configured device IP resolved yet (rules cleared; will apply on DHCP lease)"
+	exit 0
 fi
 
 # ifb device for the upload (ingress) tree.
@@ -190,16 +205,18 @@ while read -r mac ip down up prio p dscp; do
 	[ -n "$mac" ] || continue
 
 	down_rate=$(guaranteed_rate "$down" "$DOWN_PARENT")
+	down_ceil=$(device_ceil "$down" "$DOWN_PARENT")
 	$TC class add dev "$QDEV" parent 1: classid "1:$id" htb \
-		rate "${down_rate}kbit" ceil "${DOWN_PARENT}kbit" prio "$p" \
+		rate "${down_rate}kbit" ceil "${down_ceil}kbit" prio "$p" \
 		|| fail "cannot add download class for $mac"
 	$TC filter add dev "$QDEV" protocol ip parent 1:0 prio 10 u32 \
 		match ip dst "${ip}/32" flowid "1:$id" \
 		|| fail "cannot add download filter for $mac"
 
 	up_rate=$(guaranteed_rate "$up" "$UP_PARENT")
+	up_ceil=$(device_ceil "$up" "$UP_PARENT")
 	$TC class add dev "$IFB" parent 1: classid "1:$id" htb \
-		rate "${up_rate}kbit" ceil "${UP_PARENT}kbit" prio "$p" \
+		rate "${up_rate}kbit" ceil "${up_ceil}kbit" prio "$p" \
 		|| fail "cannot add upload class for $mac"
 	$TC filter add dev "$IFB" protocol ip parent 1:0 prio 10 u32 \
 		match ip src "${ip}/32" flowid "1:$id" \

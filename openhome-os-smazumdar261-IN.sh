@@ -996,6 +996,27 @@ else
             esac
         fi
         [ "$_uh_dirty" -eq 1 ] && uci commit uhttpd 2>/dev/null || true
+
+        # Ensure rpcd allows root session login (including blank password on fresh OpenWrt)
+        # with full ACLs; keep rpcd script-exec timeout at safe stock bounds (30s).
+        _rp_dirty=0
+        _rp_has_root=$(uci -q show rpcd 2>/dev/null | grep -E "\.username='root'$") || true
+        if [ -z "$_rp_has_root" ]; then
+            _rp_sec=$(uci add rpcd login 2>/dev/null || echo "")
+            if [ -n "$_rp_sec" ]; then
+                uci set "rpcd.${_rp_sec}.username=root"
+                uci set "rpcd.${_rp_sec}.password=\$p\$root"
+                uci add_list "rpcd.${_rp_sec}.read=*"
+                uci add_list "rpcd.${_rp_sec}.write=*"
+                _rp_dirty=1
+            fi
+        fi
+        _rp_to=$(uci -q get rpcd.@rpcd[0].timeout 2>/dev/null || echo "")
+        if [ -z "$_rp_to" ] || [ "${_rp_to:-0}" -gt 120 ] 2>/dev/null; then
+            uci set rpcd.@rpcd[0].timeout='30' 2>/dev/null || true
+            _rp_dirty=1
+        fi
+        [ "$_rp_dirty" -eq 1 ] && uci commit rpcd 2>/dev/null || true
     fi
     say "Restarting rpcd and uhttpd"
     rm -f /tmp/luci-indexcache* /tmp/luci-modulecache/* /tmp/nextdns-analytics-*.json 2>/dev/null || true

@@ -1,6 +1,6 @@
 {
   "jiohome": {
-    "description": "Jio Home OS simple presets: QoS, speed test, offloading, DNS presets, WireGuard import and CPU hardware monitor",
+    "description": "OpenHome OS Web UI full permissions: QoS, SQM, DNS presets, WireGuard, schedules, packages and system settings",
     "read": {
       "ubus": {
         "jiohome": [
@@ -19,8 +19,83 @@
           "qos_get",
           "extra_pkgs_status",
           "ota_status"
-        ]
-      }
+        ],
+        "luci": [
+          "getVersion",
+          "getInitList",
+          "getUnixtime",
+          "getTimezones",
+          "getLEDs",
+          "getUSBDevices",
+          "getConntrackHelpers",
+          "getFeatures",
+          "getBlockDevices",
+          "getMountPoints",
+          "getRealtimeStats",
+          "getConntrackList",
+          "getProcessList",
+          "getBuiltinEthernetPorts",
+          "getOdhcp6cStats"
+        ],
+        "luci-rpc": [
+          "getNetworkDevices",
+          "getWirelessDevices",
+          "getHostHints",
+          "getDUIDHints",
+          "getBoardJSON",
+          "getDHCPLeases"
+        ],
+        "rpc-sys": [
+          "packagelist"
+        ],
+        "network.device": [ "status" ],
+        "network.interface": [ "dump" ],
+        "network.rrdns": [ "lookup" ],
+        "system": [ "board", "info" ],
+        "usteer": [ "remote_info", "remote_hosts", "local_info", "get_clients" ],
+        "file": [ "read", "list", "stat" ]
+      },
+      "file": {
+        "/etc/config/usteer": [ "read" ],
+        "/etc/crontabs/root": [ "read" ],
+        "/proc/stat": [ "read" ],
+        "/tmp/dhcp.leases": [ "read" ],
+        "/tmp/sysinfo/model": [ "read" ],
+        "/etc/jiohome/*": [ "read" ],
+        "/tmp/*": [ "read" ]
+      },
+      "uci": [
+        "adblock-fast",
+        "banip",
+        "ddns",
+        "dhcp",
+        "dropbear",
+        "firewall",
+        "fstab",
+        "https-dns-proxy",
+        "jiohome",
+        "jiohome_dns",
+        "jiohome_qos",
+        "ksmbd",
+        "luci",
+        "minidlna",
+        "mwan3",
+        "network",
+        "nlbwmon",
+        "openvpn",
+        "rpcd",
+        "samba4",
+        "smartdns",
+        "sqm",
+        "system",
+        "tinyproxy",
+        "uhttpd",
+        "upnpd",
+        "usteer",
+        "watchcat",
+        "wifi_schedule",
+        "wireless"
+      ]
     },
     "write": {
       "ubus": {
@@ -53,8 +128,78 @@
           "ota_apply",
           "ota_config",
           "ota_rollback"
-        ]
-      }
+        ],
+        "luci": [
+          "setPassword",
+          "setLocaltime",
+          "setInitAction",
+          "setBlockDetect"
+        ],
+        "rpc-sys": [
+          "password_set",
+          "upgrade_test",
+          "upgrade_start",
+          "upgrade_clean",
+          "factory",
+          "reboot"
+        ],
+        "network.interface.wan": [ "up", "down" ],
+        "system": [ "reboot", "validate_firmware_image" ],
+        "file": [ "write", "exec" ]
+      },
+      "file": {
+        "/etc/crontabs/root": [ "write" ],
+        "/tmp/*": [ "write" ],
+        "/etc/init.d/*": [ "exec" ],
+        "/usr/bin/wifi_schedule.sh": [ "exec" ],
+        "/sbin/wifi": [ "exec" ],
+        "/sbin/sysupgrade": [ "exec" ],
+        "/usr/bin/apk": [ "exec" ],
+        "/bin/opkg": [ "exec" ],
+        "/usr/bin/etherwake": [ "exec" ],
+        "/bin/ping": [ "exec" ],
+        "/usr/bin/ping": [ "exec" ],
+        "/bin/traceroute": [ "exec" ],
+        "/usr/bin/traceroute": [ "exec" ],
+        "/usr/bin/nslookup": [ "exec" ],
+        "/sbin/logread": [ "exec" ],
+        "/bin/ps": [ "exec" ],
+        "/bin/kill": [ "exec" ],
+        "/bin/sh": [ "exec" ],
+        "/usr/sbin/tailscale": [ "exec" ],
+        "/usr/bin/tailscale": [ "exec" ]
+      },
+      "uci": [
+        "adblock-fast",
+        "banip",
+        "ddns",
+        "dhcp",
+        "dropbear",
+        "firewall",
+        "fstab",
+        "https-dns-proxy",
+        "jiohome",
+        "jiohome_dns",
+        "jiohome_qos",
+        "ksmbd",
+        "luci",
+        "minidlna",
+        "mwan3",
+        "network",
+        "nlbwmon",
+        "openvpn",
+        "rpcd",
+        "samba4",
+        "sqm",
+        "system",
+        "tinyproxy",
+        "uhttpd",
+        "upnpd",
+        "usteer",
+        "watchcat",
+        "wifi_schedule",
+        "wireless"
+      ]
     }
   }
 }
