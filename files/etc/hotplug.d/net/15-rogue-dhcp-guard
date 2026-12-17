@@ -1,0 +1,4 @@
+#!/bin/sh
+case "$INTERFACE" in
+    lan*) [ "$ACTION" = "add" ] && [ -x /etc/init.d/rogue-dhcp-guard ] && /etc/init.d/rogue-dhcp-guard restart >/dev/null 2>&1 ;;
+esac

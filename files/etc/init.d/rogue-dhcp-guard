@@ -1,0 +1,46 @@
+#!/bin/sh /etc/rc.common
+START=15
+STOP=90
+
+is_mesh_node() {
+    [ "$(uci -q get dhcp.lan.ignore 2>/dev/null)" = "1" ] && return 0
+    [ "$(uci -q get jiohome_mesh.state.role 2>/dev/null)" = "node" ] && return 0
+    return 1
+}
+
+lan_ports() {
+    ports=""
+    for p in $(uci -q show network 2>/dev/null | sed -n "/name='br-lan'/{s/^network\.\([^.=]*\)\.name=.*/\1/p}" | while read -r s; do uci -q get "network.$s.ports" 2>/dev/null; done); do
+        case "$p" in
+            lan*|eth*) ports="$ports $p" ;;
+        esac
+    done
+    for d in /sys/class/net/lan*; do
+        [ -d "$d" ] || continue
+        p=${d##*/}
+        case " $ports " in
+            *" $p "*) ;;
+            *) ports="$ports $p" ;;
+        esac
+    done
+    echo "$ports"
+}
+
+apply_rules() {
+    nft delete table netdev rogue_dhcp 2>/dev/null || true
+    if is_mesh_node; then
+        return 0
+    fi
+    nft add table netdev rogue_dhcp || return 1
+    for p in $(lan_ports); do
+        [ -d "/sys/class/net/$p" ] || continue
+        nft add chain netdev rogue_dhcp "in_$p" "{ type filter hook ingress device \"$p\" priority -500; policy accept; }" 2>/dev/null || continue
+        nft add rule netdev rogue_dhcp "in_$p" udp sport 67 udp dport 68 counter drop
+        nft add rule netdev rogue_dhcp "in_$p" udp sport 547 udp dport 546 counter drop
+        nft add rule netdev rogue_dhcp "in_$p" icmpv6 type nd-router-advert counter drop
+    done
+}
+
+start() { apply_rules; }
+restart() { apply_rules; }
+stop() { nft delete table netdev rogue_dhcp 2>/dev/null || true; }

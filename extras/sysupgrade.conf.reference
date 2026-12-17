@@ -81,6 +81,9 @@
 /usr/share/rpcd/acl.d/openwrt-services.json
 /www/cgi-bin/openhome-mesh-announce
 /etc/config/jiohome_mesh
+/etc/init.d/rogue-dhcp-guard
+/etc/hotplug.d/iface/15-rogue-dhcp-guard
+/etc/hotplug.d/net/15-rogue-dhcp-guard
 /usr/local/sbin/
 /usr/local/share/jiohome/
 /etc/jiohome_update.conf

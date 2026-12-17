@@ -1,0 +1,2 @@
+#!/bin/sh
+[ "$INTERFACE" = "lan" ] && [ "$ACTION" = "ifup" ] && [ -x /etc/init.d/rogue-dhcp-guard ] && /etc/init.d/rogue-dhcp-guard restart >/dev/null 2>&1

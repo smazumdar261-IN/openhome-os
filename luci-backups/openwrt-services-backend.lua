@@ -1113,6 +1113,7 @@ local function mesh_wireless_apply()
         uci_commit("dhcp")
         uci_commit("network")
         uci_commit("wireless")
+        os.execute("[ -x /etc/init.d/rogue-dhcp-guard ] && /etc/init.d/rogue-dhcp-guard restart >/dev/null 2>&1 || true")
         os.execute("(sleep 1; " .. (net_changed and "ubus call network reload; " or "") .. "/etc/init.d/dnsmasq restart >/dev/null 2>&1; /etc/init.d/odhcpd restart >/dev/null 2>&1; wifi reload >/dev/null 2>&1; [ -x /etc/init.d/usteer ] && /etc/init.d/usteer restart >/dev/null 2>&1) >/dev/null 2>&1 &")
         reply({ ok = true, enabled = true, role = role, dhcp_locked = (role == "node"), net_changed = net_changed })
         return
@@ -1135,7 +1136,7 @@ local function mesh_wireless_apply()
             dhcp_reverted = true
         end
         uci_commit("jiohome_mesh")
-        os.execute("(sleep 1; /etc/init.d/dnsmasq restart >/dev/null 2>&1; /etc/init.d/odhcpd restart >/dev/null 2>&1; wifi reload >/dev/null 2>&1) >/dev/null 2>&1 &")
+        os.execute("(sleep 1; /etc/init.d/dnsmasq restart >/dev/null 2>&1; /etc/init.d/odhcpd restart >/dev/null 2>&1; [ -x /etc/init.d/rogue-dhcp-guard ] && /etc/init.d/rogue-dhcp-guard restart >/dev/null 2>&1; wifi reload >/dev/null 2>&1) >/dev/null 2>&1 &")
         reply({ ok = true, enabled = false, role = role, dhcp_reverted = dhcp_reverted })
     end
 end
@@ -1176,6 +1177,7 @@ local function mesh_lan_announce()
     if f then f:write(json.stringify(payload)); f:close(); os.execute("chmod 644 /www/openhome-node.json >/dev/null 2>&1") end
 
     if role == "node" and enabled then
+        os.execute("[ -x /etc/init.d/rogue-dhcp-guard ] && /etc/init.d/rogue-dhcp-guard stop >/dev/null 2>&1 || true")
         if file_exists("/etc/config/usteer") then
             uci_set("usteer.@usteer[0].enabled", "1")
             uci_set("usteer.@usteer[0].network", "lan")

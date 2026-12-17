@@ -115,6 +115,9 @@ do_restore() {
     restore_file "$BACKUP_DIR/openwrt-services-backend.lua" "/usr/libexec/openwrt-services-backend.lua" 755
     restore_file "$BACKUP_DIR/acl/openwrt-services.json" "/usr/share/rpcd/acl.d/openwrt-services.json" 644
     restore_file "$BACKUP_DIR/openhome-mesh-announce" "/www/cgi-bin/openhome-mesh-announce" 755
+    restore_file "$BACKUP_DIR/rogue-dhcp-guard" "/etc/init.d/rogue-dhcp-guard" 755
+    restore_file "$BACKUP_DIR/15-rogue-dhcp-guard-iface" "/etc/hotplug.d/iface/15-rogue-dhcp-guard" 755
+    restore_file "$BACKUP_DIR/15-rogue-dhcp-guard-net" "/etc/hotplug.d/net/15-rogue-dhcp-guard" 755
 
     # OpenHome OS web UI and jiohome backend (/claudejioidu stays disabled unless UCI enables it)
     [ -L /www/openhomeos ] && { rm -f /www/openhomeos; RESTORED=1; }
@@ -202,6 +205,9 @@ backup() {
     [ -f /usr/libexec/openwrt-services-backend.lua ] && cp -f /usr/libexec/openwrt-services-backend.lua "$BACKUP_DIR/openwrt-services-backend.lua"
     [ -f /usr/share/rpcd/acl.d/openwrt-services.json ] && cp -f /usr/share/rpcd/acl.d/openwrt-services.json "$BACKUP_DIR/acl/openwrt-services.json"
     [ -f /www/cgi-bin/openhome-mesh-announce ] && cp -f /www/cgi-bin/openhome-mesh-announce "$BACKUP_DIR/openhome-mesh-announce"
+    [ -f /etc/init.d/rogue-dhcp-guard ] && cp -f /etc/init.d/rogue-dhcp-guard "$BACKUP_DIR/rogue-dhcp-guard"
+    [ -f /etc/hotplug.d/iface/15-rogue-dhcp-guard ] && cp -f /etc/hotplug.d/iface/15-rogue-dhcp-guard "$BACKUP_DIR/15-rogue-dhcp-guard-iface"
+    [ -f /etc/hotplug.d/net/15-rogue-dhcp-guard ] && cp -f /etc/hotplug.d/net/15-rogue-dhcp-guard "$BACKUP_DIR/15-rogue-dhcp-guard-net"
     # OpenHome OS web UI and jiohome backend
     rm -rf "$BACKUP_DIR/claudejioidu"
     mkdir -p "$BACKUP_DIR/claudejioidu"

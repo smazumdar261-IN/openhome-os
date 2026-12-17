@@ -452,6 +452,9 @@ for f in \
     /usr/libexec/rpcd/jiohome \
     /usr/share/rpcd/acl.d/jiohome.json \
     /www/cgi-bin/openhome-mesh-announce \
+    /etc/init.d/rogue-dhcp-guard \
+    /etc/hotplug.d/iface/15-rogue-dhcp-guard \
+    /etc/hotplug.d/net/15-rogue-dhcp-guard \
     /usr/libexec/jiohome-monitor.sh \
     /etc/init.d/jiohome-monitor \
     /etc/init.d/jiohome-perf \
@@ -467,6 +470,7 @@ done
 for l in \
     openhome-backend.lua rpcd/jiohome acl/jiohome.json \
     openhome-mesh-announce \
+    rogue-dhcp-guard 15-rogue-dhcp-guard-iface 15-rogue-dhcp-guard-net \
     jiohome-check jiohome-netcheck openhome-version-check \
     jiohome-sysopt jiohome-sysoptd
 do
@@ -866,6 +870,7 @@ svc_purpose() {
         wifi_schedule)         echo "turns Wi-Fi off/on on your saved schedule" ;;
         cron)                  echo "runs scheduled optimizer, backup, zram & update jobs" ;;
         firewall)              echo "enforces nftables firewall & block rules" ;;
+        rogue-dhcp-guard)      echo "blocks rogue LAN DHCP offers at port ingress" ;;
         dnsmasq)               echo "local DNS forwarder & DHCP server" ;;
         network)               echo "manages LAN, WAN & tunnel interfaces" ;;
         odhcpd)                echo "IPv6 DHCPv6 & router advertisements" ;;
@@ -956,9 +961,15 @@ if [ -z "$DESTDIR" ] && [ "$DRY_RUN" -eq 0 ] && command -v uci >/dev/null 2>&1; 
 fi
 if [ "$_is_mesh_node" -eq 1 ]; then
     BOOT_SVCS="cron network rpcd uhttpd wpad sysntpd packet_steering zram irqbalance"
-    say "   detected Mesh Node mode: keeping dnsmasq/odhcpd/firewall disabled"
+    say "   detected Mesh Node mode: keeping dnsmasq/odhcpd/firewall/rogue-dhcp-guard disabled"
+    [ -x /etc/init.d/rogue-dhcp-guard ] && { /etc/init.d/rogue-dhcp-guard stop >/dev/null 2>&1 || true; /etc/init.d/rogue-dhcp-guard disable >/dev/null 2>&1 || true; }
 else
-    BOOT_SVCS="cron firewall dnsmasq network odhcpd rpcd uhttpd wpad sysntpd packet_steering zram irqbalance"
+    BOOT_SVCS="cron firewall dnsmasq rogue-dhcp-guard network odhcpd rpcd uhttpd wpad sysntpd packet_steering zram irqbalance"
+    if [ -z "$DESTDIR" ] && [ "$DRY_RUN" -eq 0 ] && command -v uci >/dev/null 2>&1 && [ -f /etc/config/dhcp ]; then
+        if [ "$(uci -q get dhcp.lan.force 2>/dev/null || echo 0)" != "1" ]; then
+            uci set dhcp.lan.force='1' >/dev/null 2>&1 && uci commit dhcp >/dev/null 2>&1 || true
+        fi
+    fi
 fi
 feature_enabled smart_connect && BOOT_SVCS="$BOOT_SVCS usteer"
 feature_enabled traffic_monitor && BOOT_SVCS="$BOOT_SVCS nlbwmon"
