@@ -1,7 +1,7 @@
 // OpenHome OS — Pure ES Design Application Entry & Router
 import { login, logout, restoreSession, setAuthExpiredHandler, ubusCall, sanitizeName } from './ubus.js?v=11';
 import { esc, ic, toast } from './ui.js?v=9';
-import { registerGeneralPages } from './pages/general.js?v=35';
+import { registerGeneralPages } from './pages/general.js?v=36';
 import { registerProtectionPage } from './pages/protection.js?v=13';
 import { registerMapPage } from './pages/map.js?v=12';
 import { registerClientPages } from './pages/clients.js?v=20';

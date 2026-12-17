@@ -20,11 +20,49 @@ case "$1" in
 
                 CRED=""
                 if [ -f /etc/adguard-overview.cred ]; then
-                    CRED=$(cat /etc/adguard-overview.cred)
+                    RAW_CRED=$(head -n 1 /etc/adguard-overview.cred 2>/dev/null | tr -d '\r\n')
+                    case "$RAW_CRED" in
+                        ''|*'<'*) CRED="" ;;
+                        *) CRED="$RAW_CRED" ;;
+                    esac
                 fi
 
-                status_json=$(curl -s -m 3 ${CRED:+-u "$CRED"} http://adguard.lan/control/status 2>/dev/null)
-                stats_json=$(curl -s -m 3 ${CRED:+-u "$CRED"} http://adguard.lan/control/stats 2>/dev/null)
+                ADG_MODE=$(uci -q get jiohome_dns.settings.adguard_mode 2>/dev/null || echo "")
+                ADMIN_URL=$(uci -q get jiohome_dns.settings.adguard_admin 2>/dev/null || echo "")
+                if [ -r /etc/jiohome_adguard.json ]; then
+                    [ -z "$ADG_MODE" ] && ADG_MODE=$(jsonfilter -i /etc/jiohome_adguard.json -e '@.mode' 2>/dev/null || echo "")
+                    J_ADMIN=$(jsonfilter -i /etc/jiohome_adguard.json -e '@.admin_url' 2>/dev/null || echo "")
+                    [ -n "$J_ADMIN" ] && ADMIN_URL="$J_ADMIN"
+                fi
+                ADMIN_URL=${ADMIN_URL%/}
+
+                URLS=""
+                case "$ADMIN_URL" in
+                    http://*|https://*) URLS="$ADMIN_URL" ;;
+                esac
+                if [ "$ADG_MODE" = "local" ]; then
+                    URLS="$URLS http://127.0.0.1:3000 http://127.0.0.1:8080 http://adguard.lan"
+                else
+                    URLS="$URLS http://adguard.lan http://127.0.0.1:3000"
+                fi
+
+                status_json=""
+                stats_json=""
+                matched_base=""
+                for base in $URLS; do
+                    [ -n "$base" ] || continue
+                    case " $SEEN_BASES " in *" $base "*) continue ;; esac
+                    SEEN_BASES="$SEEN_BASES $base"
+                    s1=$(curl -sk -m 2 ${CRED:+-u "$CRED"} "$base/control/status" 2>/dev/null)
+                    [ -n "$s1" ] || continue
+                    s2=$(curl -sk -m 2 ${CRED:+-u "$CRED"} "$base/control/stats" 2>/dev/null)
+                    if [ -n "$s2" ]; then
+                        status_json="$s1"
+                        stats_json="$s2"
+                        matched_base="$base"
+                        break
+                    fi
+                done
 
                 if [ -z "$status_json" ] || [ -z "$stats_json" ]; then
                     if [ -f "$CACHE_FILE" ]; then
@@ -46,10 +84,11 @@ case "$1" in
                     stats.protection_enabled = (status.protection_enabled == true);
                     stats.running = (status.running == true);
                     stats.version = status.version;
+                    stats.admin_url = ARGV[2] || "";
                     let out = sprintf("%J\n", stats);
                     fs.writefile("/tmp/adguard_overview_cache.json", out);
                     print(out);
-                ' "$status_json" "$stats_json"
+                ' "$status_json" "$stats_json" "$matched_base"
                 ;;
         esac
         ;;

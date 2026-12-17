@@ -403,8 +403,8 @@ export function registerGeneralPages(register) {
       const nd = ndOv && typeof ndOv === 'object' ? ndOv : {};
       const ndOk = ndOv?.ok === true && nd.configured === true;
       const ndDnsActive = nd.dns_active === true || nd.dns_preset === 'nextdns' || /dns\.nextdns\.io\//i.test(String(nd.doh_url || ''));
-      const adgActive = adgLive || Boolean(nd.adguard_active) || flagOn(adgLan?.router_using_adguard) || flagOn(adgLan?.adguard_dns_ok) || (adgLocalDns && !ndDnsActive);
-      const ndActive = !adgActive && (ndDnsActive || ndOk);
+      const adgActive = !ndDnsActive && (adgLive || Boolean(nd.adguard_active) || flagOn(adgLan?.router_using_adguard) || flagOn(adgLan?.adguard_dns_ok) || adgLocalDns);
+      const ndActive = ndDnsActive || (!adgActive && ndOk);
       const adgWhere = adgVpsDns || wgUp ? 'VPS' : 'Router';
       const adgLabel = adgLive ? `AdGuard ${adgWhere}` : adgActive ? 'AdGuard Router' : 'DNS Off';
       const providerChip = ndActive
@@ -492,8 +492,11 @@ export function registerGeneralPages(register) {
       const adgBs = (Array.isArray(adg.blocked_filtering) ? adg.blocked_filtering : []).map(Number);
       const adgTrendQ = adgQs.some((v) => v > 0);
       const adgTrendB = adgBs.some((v) => v > 0);
+      const adgAdminUrl = /^https?:\/\//i.test(String(adg.admin_url || ''))
+        ? (String(adg.admin_url).includes('127.0.0.1') ? `http://${location.hostname}:3000` : String(adg.admin_url))
+        : (adgWhere === 'Router' ? `http://${location.hostname}:3000` : 'http://adguard.lan');
       const adgPanel = ipanel('shield','AdGuard Home', `
-        <div class="hint" style="margin:0 0 8px">DNS filtering · last 24 hours · <a href="http://adguard.lan" target="_blank" rel="noopener">http://adguard.lan</a></div>
+        <div class="hint" style="margin:0 0 8px">DNS filtering · last 24 hours · <a href="${esc(adgAdminUrl)}" target="_blank" rel="noopener">${esc(adgAdminUrl)}</a></div>
         <div class="adg-kpis">
           <div class="adg-kpi"><div class="k">DNS Queries</div><div class="v" style="color:var(--accent-ink)">${adgQ.toLocaleString()}</div>${adgTrendQ ? miniSparkSvg(adgQs, 'var(--accent)') : ''}</div>
           <div class="adg-kpi"><div class="k">Blocked</div><div class="v" style="color:var(--crit-ink)">${adgB.toLocaleString()}</div>${adgTrendB ? miniSparkSvg(adgBs, 'var(--crit)') : ''}</div>
@@ -510,7 +513,7 @@ export function registerGeneralPages(register) {
           ...(topUp[0] ? [['Top upstream', `<span class="mono">${esc(String(topUp[0][0]).replace(':53', ''))} · ${Math.round((Number(topUp[0][1]) / upSum) * 100)}%</span>`]] : []),
           ...(fastUp ? [['Fastest upstream', `<span class="mono">${esc(String(fastUp[0]).replace(':53', ''))} · ${Math.round(Number(fastUp[1]) * 1000)}${NB}ms</span>`]] : []),
         ]) : ''}
-        <div class="acts2" style="margin-top:12px"><a class="btn sm pill" href="http://adguard.lan" target="_blank" rel="noopener">${ic('globe')} Open AdGuard</a><button type="button" class="btn sm pill" data-ov-disable="1">${ic('pause')} Disable / Stop</button></div>
+        <div class="acts2" style="margin-top:12px"><a class="btn sm pill" href="${esc(adgAdminUrl)}" target="_blank" rel="noopener">${ic('globe')} Open AdGuard</a><button type="button" class="btn sm pill" data-ov-disable="1">${ic('pause')} Disable / Stop</button></div>
       `, bd(adgOk ? (adg.protection_enabled ? 'Protection on' : 'Paused') : 'Offline', adgOk && adg.protection_enabled ? 'good' : 'warn'));
 
       // NextDNS Card: cloud DNS filtering with the free-tier quota bar.

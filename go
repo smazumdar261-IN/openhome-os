@@ -29,6 +29,7 @@ main() {
   }
   trap cleanup EXIT INT TERM
 
+  echo ">> Downloading OpenHome OS bundle from GitHub (checking required tools)..."
   # Android Termux: check and temporarily install missing helpers, then clean up on exit
   if [ -n "${TERMUX_VERSION:-}" ] || [ -d /data/data/com.termux/files/usr ]; then
     _need=""

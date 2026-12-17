@@ -1046,9 +1046,12 @@ local function dns_apply()
     if name == "adguard-home" then
         local c = adguard_home_config()
         if c.mode == "local" and not adguard_local_installed() then
+            cmd_rc("(apk add -q adguardhome || (opkg update && opkg install adguardhome)) >/dev/null 2>&1")
+        end
+        if c.mode == "local" and not adguard_local_installed() then
             reply({
                 ok = false,
-                error = "AdGuard Home is not installed on this router. Install it first, or choose VPS / WireGuard.",
+                error = "AdGuard Home package is not installed on this router (install adguardhome, or choose VPS / WireGuard).",
             })
             return
         end
