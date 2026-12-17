@@ -257,7 +257,7 @@ class RouterSession:
         # Key auth did not succeed; ask for password only now.
         self.password = prompt_password_fn()
         if not self.password:
-            raise PermissionError("No SSH password provided.")
+            raise PermissionError("Router asked for an SSH password — enter it in the SSH Password box (or CLI prompt) and retry.")
 
         # Try standard OpenSSH + SSH_ASKPASS first (works on Linux, macOS, Termux & Windows without third-party packages)
         if shutil.which("ssh"):
@@ -316,7 +316,10 @@ class RouterSession:
         self._askpass_dir = d
         if os.name == "nt":
             ap = d / "ap.cmd"
-            ap.write_text("@echo off\necho %OPENHOME_SSH_PW%\n", encoding="utf-8")
+            ap.write_text(
+                '@echo off\r\npowershell -NoProfile -Command "[Console]::WriteLine($env:OPENHOME_SSH_PW)"\r\n',
+                encoding="utf-8",
+            )
         else:
             ap = d / "ap.sh"
             ap.write_text("#!/bin/sh\nprintf '%s\\n' \"$OPENHOME_SSH_PW\"\n", encoding="utf-8")
@@ -741,16 +744,26 @@ def apply_dns_on_router(session: RouterSession, dns_cfg: DnsConfig, log_fn: Call
         session.run(f"ubus call jiohome adguard_home_save {shlex.quote(save_arg)}", timeout=20)
         if "ADG_BIN_OK" in iout:
             log_fn("AdGuard Home installed on router!")
-            rc2, out2, _ = session.run("ubus call jiohome dns_apply '{\"preset\":\"adguard-home\"}'", timeout=30)
-            ok_l = False
-            try:
-                ok_l = bool(json.loads(out2).get("ok"))
-            except Exception:
-                ok_l = '"ok":true' in out2.replace(" ", "")
-            if ok_l:
-                log_fn(f"Local AdGuard Home enabled! Open {admin_url} to complete AdGuard wizard (Admin port 3000, DNS port 5335); Overview analytics will load automatically.")
-            else:
-                log_fn(f"AdGuard saved. Open {admin_url} -> finish setup (Web port 3000, DNS port 5335) -> click 'Use this AdGuard' in Security -> DNS & Ad Blocking.")
+            _rdy_rc, rdy_out, _ = session.run(
+                "(grep -q 'port: 5335' /etc/adguardhome.yaml 2>/dev/null || "
+                "(netstat -tuln 2>/dev/null || ss -tuln 2>/dev/null) | grep -q ':5335 ') "
+                "&& echo ADG_5335_READY || echo ADG_NEEDS_WIZARD",
+                timeout=15,
+            )
+            if "ADG_5335_READY" in rdy_out:
+                rc2, out2, _ = session.run("ubus call jiohome dns_apply '{\"preset\":\"adguard-home\"}'", timeout=30)
+                ok_l = False
+                try:
+                    ok_l = bool(json.loads(out2).get("ok"))
+                except Exception:
+                    ok_l = '"ok":true' in out2.replace(" ", "")
+                if ok_l:
+                    log_fn(f"Local AdGuard Home enabled! Overview analytics & {admin_url} are ready.")
+                    return
+            log_fn(
+                f"AdGuard Home is installed and waiting on {admin_url} (keeping normal DNS working until you finish its setup)! "
+                "Open that URL -> set Web Port = 3000, DNS Port = 5335 -> then click 'Use this AdGuard' in Security -> DNS & Ad Blocking."
+            )
         else:
             log_fn("!! 'adguardhome' package was not available in this firmware feed (low storage or custom build). You can still use AdGuard Ad-Blocking preset or NextDNS in Security -> DNS.")
         return
@@ -802,8 +815,10 @@ def run_tkinter_wizard(features: List[Feature], bundle_dir: Path, prefill_host: 
 
     root.title("OpenHome OS — OpenWrt Router Installer")
     root.configure(bg=BG)
-    root.geometry("1220x820")
-    root.minsize(980, 660)
+    sw = max(860, root.winfo_screenwidth() - 40)
+    sh = max(620, root.winfo_screenheight() - 70)
+    root.geometry(f"{min(1220, sw)}x{min(820, sh)}")
+    root.minsize(min(960, sw), min(640, sh))
 
     exit_code_holder = {"code": 0}
     log_q: "queue.Queue[Tuple[str, object]]" = queue.Queue()
@@ -1116,7 +1131,7 @@ def run_tkinter_wizard(features: List[Feature], bundle_dir: Path, prefill_host: 
 
     for key, _long_title, desc in DNS_OPTIONS:
         short_title, tag_lbl = dns_short.get(key, (key, ""))
-        dc = tk.Frame(dns_list_frame, bg=CARD, highlightbackground=BORDER, highlightthickness=1, padx=8, pady=5, cursor="hand2")
+        dc = tk.Frame(dns_list_frame, bg=CARD, highlightbackground=BORDER, highlightthickness=1, padx=8, pady=3, cursor="hand2")
         dc.pack(fill="x", pady=2)
         top_d = tk.Frame(dc, bg=CARD)
         top_d.pack(fill="x")
@@ -1133,7 +1148,7 @@ def run_tkinter_wizard(features: List[Feature], bundle_dir: Path, prefill_host: 
             activeforeground=ACC_BRT,
             highlightthickness=0,
             bd=0,
-            font=("Sans", 10, "bold"),
+            font=("Sans", 9, "bold"),
             cursor="hand2",
         )
         rb.pack(side="left", anchor="w")
