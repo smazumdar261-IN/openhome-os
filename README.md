@@ -28,6 +28,20 @@ Everything runs **100% locally on your router** using OpenWrt's native `uhttpd`,
 
 ---
 
+## What's New in This Release
+
+- **One-Line Cross-Platform Installer + Split-Pane Desktop App (`go` / `go.ps1`):** Works across **Linux, macOS, Windows, and Android Termux**, displays a clean Matrix banner, automatically checks and temporarily installs missing UI helpers (and removes them on exit), and opens a spacious side-by-side mouse/keyboard installer (features on the left, guided DNS setup on the right).
+- **Guided DNS, Auto-Analytics & Quota Protection:**
+  - **NextDNS:** Step-by-step free setup (`my.nextdns.io`), automatic **10,000-entry `dnsmasq` cache** (`min_cache_ttl=600`, `max_cache_ttl=86400`) to protect the 300,000/month free limit, and live **Overview** charts.
+  - **Local AdGuard Home:** Automatically installs `adguardhome`, keeps normal router DNS working until `:3000` setup (`Web Port = 3000`, `DNS Port = 5335`) completes, and wires **Overview** analytics automatically.
+  - **VPS AdGuard DNS-Only Guard:** Checks `wg_vps` `AllowedIPs` and warns against `0.0.0.0/0` so streaming/downloads don't burn free VPS bandwidth.
+  - **Automatic Loop-Free DNS Failover (`wg-watchdog`):** Activates automatically for NextDNS/DoH & AdGuard modes, failing over cleanly to ISP DNS on outages and restoring without flapping.
+- **Redesigned DNS UI, Login Polish & Root Redirect:** Redesigned **DNS & Ad Blocking** (`#dns`), **Device DNS Filter** quick action, Light/Dark mode toggle + password-manager save support on Sign-In, clean `/openhomeos` & root `/` routing, and safe LuCI fallback (`/cgi-bin/luci/`).
+- **Smart Wi-Fi Schedules & Plain-Language System Pages:** 6-hour automatic **Wi-Fi Channel Optimizer** (active with Smart Connect on or off), **Scheduled Wi-Fi Off / On Timer**, **Scheduled Auto-Reboot**, and plain-English descriptions on **Startup & Init Services** (`#startup`) and **Scheduled Tasks** (`#cron`).
+- **GitHub OTA Auto-Updater & 1-Click Rollback:** Automatic scheduled GitHub updates and single-slot rollback under **System -> Firmware & Backup** (`#firmware`).
+
+---
+
 ## Screenshots Showcase
 
 Browse all screenshots in [`screenshots/`](./screenshots).
@@ -180,27 +194,33 @@ Once installed with `auto_updater` (enabled by default):
 - Open **System -> Firmware & Backup** (`#firmware`) to inspect the current build/commit SHA, toggle **Automatic GitHub updates**, change the interval (`Every 6 hours`, `Every 12 hours`, `Once daily`), trigger **Check GitHub Now / Update Now**, or click **Rollback Previous**.
 - Existing router UCI configs (`/etc/config/*`), Wi-Fi SSIDs/passwords, client labels, and credential files (`/etc/adguard-overview.cred`, `/etc/nextdns-overview.cred`) are never overwritten during updates.
 
-### Updating an Older / Pre-OTA Install from Any Terminal (Windows, macOS, Linux, Android Termux)
+### Terminal Upgrade Fallback (If Web UI Auto-Update Isn't Available Yet)
 
-If you installed an earlier version before **Automatic GitHub Updates** existed in the Web UI, run these lines in any terminal (all commands after `ssh` run directly inside OpenWrt's built-in shell—no extra PC tools needed):
+Whether you are on **Windows 10/11 (PowerShell / CMD), macOS, Linux, or Android Termux**, OpenSSH (`ssh`) lets you upgrade straight inside OpenWrt's built-in shell—regardless of your computer or phone OS *(on Android Termux, run `pkg install -y openssh` once first if `ssh` is not installed yet)*.
 
 ```sh
-# 1. Log in to your router over SSH (e.g. root@192.168.1.1)
+# 1. Connect to your OpenWrt router over SSH (replace <ROUTER_LAN_IP>, e.g. 192.168.1.1)
 ssh root@<ROUTER_LAN_IP>
 
-# 2. Create a clean temporary folder on the router
+# 2. Create a clean temporary folder inside router RAM (/tmp)
 rm -rf /tmp/oh_upd && mkdir -p /tmp/oh_upd && cd /tmp/oh_upd
 
-# 3. Download the latest OpenHome OS release bundle
-curl -4 -fsSL https://github.com/smazumdar261-IN/openhome-os/archive/refs/heads/main.tar.gz -o a.tgz || wget -O a.tgz https://github.com/smazumdar261-IN/openhome-os/archive/refs/heads/main.tar.gz
+# 3. Download the latest OpenHome OS bundle on the router (works with curl or OpenWrt wget)
+curl -4 -fsSL https://codeload.github.com/smazumdar261-IN/openhome-os/tar.gz/refs/heads/main -o a.tgz || wget -O a.tgz https://github.com/smazumdar261-IN/openhome-os/archive/refs/heads/main.tar.gz
 
-# 4. Extract and run the upgrader (preserves Wi-Fi, client names & credentials)
+# 4. Extract and run the upgrader (keeps your Wi-Fi, client names & credentials intact)
 tar -xzf a.tgz && cd openhome-os-*
 sh openhome-os-smazumdar261-IN.sh
 
-# 5. Clean up temporary files and hard-refresh browser (Ctrl+Shift+R)
+# 5. Clean up temporary files
 cd / && rm -rf /tmp/oh_upd
 ```
+
+- After step 4, press **`Ctrl+Shift+R`** in your browser — from then on, **System -> Firmware & Backup** handles all future updates automatically right from the Web UI.
+- **No WAN / Offline Tip:** If your router does not currently have WAN internet plugged in and you only want to update the Web UI & scripts, replace `sh openhome-os-smazumdar261-IN.sh` in step 4 with:
+  ```sh
+  sh openhome-os-smazumdar261-IN.sh --no-packages
+  ```
 
 ---
 
