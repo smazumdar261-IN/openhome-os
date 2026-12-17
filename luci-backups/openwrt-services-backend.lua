@@ -630,6 +630,651 @@ local function term_exec()
     reply({ ok = (tonumber(rc) or 1) == 0, code = tonumber(rc) or 1, output = body or raw })
 end
 
+local function shq(s)
+    return "'" .. tostring(s or ""):gsub("'", "'\\''") .. "'"
+end
+
+local function valid_ipv4(ip)
+    if type(ip) ~= "string" then return false end
+    local a, b, c, d = ip:match("^(%d+)%.(%d+)%.(%d+)%.(%d+)$")
+    a, b, c, d = tonumber(a), tonumber(b), tonumber(c), tonumber(d)
+    if not (a and b and c and d) then return false end
+    return a >= 0 and a <= 255 and b >= 0 and b <= 255 and c >= 0 and c <= 255 and d >= 0 and d <= 255
+end
+
+local function uci_get(key, cfg_dir)
+    local prefix = cfg_dir and ("uci -c " .. shq(cfg_dir) .. " -q get ") or "uci -q get "
+    return trim(cmd_out(prefix .. shq(key) .. " 2>/dev/null"))
+end
+
+local function uci_set(key, val, cfg_dir)
+    local prefix = cfg_dir and ("uci -c " .. shq(cfg_dir) .. " -q set ") or "uci -q set "
+    os.execute(prefix .. shq(key .. "=" .. tostring(val or "")) .. " >/dev/null 2>&1")
+end
+
+local function uci_del(key, cfg_dir)
+    local prefix = cfg_dir and ("uci -c " .. shq(cfg_dir) .. " -q delete ") or "uci -q delete "
+    os.execute(prefix .. shq(key) .. " >/dev/null 2>&1")
+end
+
+local function uci_add_list(key, val, cfg_dir)
+    local prefix = cfg_dir and ("uci -c " .. shq(cfg_dir) .. " -q add_list ") or "uci -q add_list "
+    os.execute(prefix .. shq(key .. "=" .. tostring(val or "")) .. " >/dev/null 2>&1")
+end
+
+local function uci_del_list(key, val, cfg_dir)
+    local prefix = cfg_dir and ("uci -c " .. shq(cfg_dir) .. " -q del_list ") or "uci -q del_list "
+    os.execute(prefix .. shq(key .. "=" .. tostring(val or "")) .. " >/dev/null 2>&1")
+end
+
+local function uci_commit(pkg, cfg_dir)
+    local prefix = cfg_dir and ("uci -c " .. shq(cfg_dir) .. " -q commit ") or "uci -q commit "
+    os.execute(prefix .. shq(pkg) .. " >/dev/null 2>&1")
+end
+
+local function ensure_mesh_cfg(cfg_dir)
+    local path = (cfg_dir or "/etc/config") .. "/jiohome_mesh"
+    if not file_exists(path) then
+        local f = io.open(path, "a")
+        if f then f:close() end
+    end
+end
+
+local function find_br_lan(cfg_dir)
+    local prefix = cfg_dir and ("uci -c " .. shq(cfg_dir) .. " -q show network") or "uci -q show network"
+    local out = cmd_out(prefix .. " 2>/dev/null")
+    for line in out:gmatch("[^\r\n]+") do
+        local sec = line:match("^network%.([^.=]+)%.name='br%-lan'$")
+        if sec then
+            local ports = {}
+            local raw_ports = uci_get("network." .. sec .. ".ports", cfg_dir)
+            for p in raw_ports:gmatch("%S+") do ports[#ports + 1] = p end
+            return sec, ports
+        end
+    end
+    return nil, {}
+end
+
+local function detect_wan_dev(br_ports, cfg_dir)
+    local d = uci_get("network.wan.device", cfg_dir)
+    if d ~= "" and valid_token(d) and not d:match("^br%-") then return d end
+    d = uci_get("jiohome_mesh.wan.device", cfg_dir)
+    if d ~= "" and valid_token(d) and not d:match("^br%-") then return d end
+    for _, p in ipairs(br_ports or {}) do
+        if p == "wan" or p:match("^wan%d*$") then return p end
+    end
+    if file_exists("/sys/class/net/wan/address") then return "wan" end
+    return ""
+end
+
+local function list_contains(arr, item)
+    for _, v in ipairs(arr or {}) do
+        if v == item then return true end
+    end
+    return false
+end
+
+local function neigh_map()
+    local map = {}
+    for line in cmd_out("ip neigh show dev br-lan 2>/dev/null"):gmatch("[^\r\n]+") do
+        local ip = line:match("^(%d+%.%d+%.%d+%.%d+)%s+")
+        local mac = line:match("lladdr%s+([%x:]+)")
+        if ip and mac then
+            map[ip] = { mac = mac:upper(), state = line:match("(%S+)%s*$") or "" }
+        end
+    end
+    return map
+end
+
+local function lease_map()
+    local map = {}
+    local raw = read_file("/tmp/dhcp.leases") or ""
+    for line in raw:gmatch("[^\r\n]+") do
+        local _, mac, ip, host = line:match("^(%S+)%s+(%S+)%s+(%S+)%s+(%S+)")
+        if ip and mac then
+            map[ip] = { mac = mac:upper(), hostname = (host ~= "*" and host or "") }
+        end
+    end
+    return map
+end
+
+local function saved_mesh_nodes()
+    local nodes = {}
+    local out = cmd_out("uci -q show jiohome_mesh 2>/dev/null")
+    local order = {}
+    for line in out:gmatch("[^\r\n]+") do
+        local sec = line:match("^jiohome_mesh%.([^.=]+)=node$")
+        if sec and not nodes[sec] then
+            nodes[sec] = { id = sec }
+            order[#order + 1] = sec
+        end
+    end
+    local res = {}
+    for _, sec in ipairs(order) do
+        local ip = uci_get("jiohome_mesh." .. sec .. ".ip")
+        if valid_ipv4(ip) then
+            res[#res + 1] = {
+                id = sec,
+                ip = ip,
+                mac = uci_get("jiohome_mesh." .. sec .. ".mac"):upper(),
+                hostname = uci_get("jiohome_mesh." .. sec .. ".hostname"),
+                kind = uci_get("jiohome_mesh." .. sec .. ".kind"),
+                model = uci_get("jiohome_mesh." .. sec .. ".model"),
+                source = "saved",
+            }
+        end
+    end
+    return res
+end
+
+local function mesh_status()
+    local br_sec, br_ports = find_br_lan()
+    local wan_dev = detect_wan_dev(br_ports)
+    local has_wan = uci_get("network.wan") ~= ""
+    local wan_as_lan = (not has_wan) and wan_dev ~= "" and list_contains(br_ports, wan_dev)
+    local wan_carrier = false
+    if wan_dev ~= "" then
+        wan_carrier = trim(read_file("/sys/class/net/" .. wan_dev .. "/carrier") or "0") == "1"
+    end
+
+    local dhcp_ignore = uci_get("dhcp.lan.ignore")
+    local dhcp_v4 = uci_get("dhcp.lan.dhcpv4")
+    local dhcp_v6 = uci_get("dhcp.lan.dhcpv6")
+    local dhcp_ra = uci_get("dhcp.lan.ra")
+    local dhcp_disabled = (dhcp_ignore == "1" or dhcp_v4 == "disabled")
+    local dhcp_bak = uci_get("jiohome_mesh.dhcp_bak.saved") == "1"
+
+    local role = uci_get("jiohome_mesh.state.role")
+    if role ~= "main" and role ~= "node" then
+        role = dhcp_disabled and "node" or "main"
+    end
+
+    local lan_st = parse_ubus_json("ubus call network.interface.lan status 2>/dev/null") or {}
+    local lan_ip = (lan_st["ipv4-address"] and lan_st["ipv4-address"][1] and lan_st["ipv4-address"][1].address) or uci_get("network.lan.ipaddr"):match("^([^/]+)") or ""
+    local lan_mask = (lan_st["ipv4-address"] and lan_st["ipv4-address"][1] and lan_st["ipv4-address"][1].mask) or 24
+    local lan_proto = uci_get("network.lan.proto")
+    local lan_gw = uci_get("network.lan.gateway")
+    local lan_mac = trim(read_file("/sys/class/net/br-lan/address") or ""):upper()
+    local hostname = uci_get("system.@system[0].hostname")
+    if hostname == "" then hostname = trim(cmd_out("uname -n 2>/dev/null")) end
+
+    local mesh_if = uci_get("wireless.mesh0")
+    local wmesh_on = (mesh_if ~= "" and uci_get("wireless.mesh0.disabled") ~= "1")
+    local wmesh_dev = uci_get("wireless.mesh0.device")
+    local wmesh_band = wmesh_dev ~= "" and uci_get("wireless." .. wmesh_dev .. ".band") or ""
+
+    local n_map = neigh_map()
+    local l_map = lease_map()
+    local usteer_hosts = parse_ubus_json("ubus call usteer remote_hosts 2>/dev/null") or {}
+    local usteer_info = parse_ubus_json("ubus call usteer remote_info 2>/dev/null") or {}
+
+    local peers_by_ip = {}
+    for _, sn in ipairs(saved_mesh_nodes()) do
+        peers_by_ip[sn.ip] = sn
+    end
+    for ip, _ in pairs(usteer_hosts) do
+        if valid_ipv4(ip) then
+            local p = peers_by_ip[ip] or { ip = ip, source = "usteer", kind = "openwrt" }
+            p.usteer_peer = true
+            local ni = n_map[ip]
+            local li = l_map[ip]
+            if (p.mac or "") == "" then p.mac = (ni and ni.mac) or (li and li.mac) or "" end
+            if (p.hostname or "") == "" then p.hostname = (li and li.hostname) or "" end
+            peers_by_ip[ip] = p
+        end
+    end
+    for ip, p in pairs(peers_by_ip) do
+        local ni = n_map[ip]
+        local li = l_map[ip]
+        if (p.mac or "") == "" and ni then p.mac = ni.mac end
+        if (p.mac or "") == "" and li then p.mac = li.mac end
+        if (p.hostname or "") == "" and li then p.hostname = li.hostname end
+        p.online = (ni ~= nil and ni.state ~= "FAILED") or (p.usteer_peer == true)
+        p.radios = {}
+        for rk, rv in pairs(usteer_info) do
+            if type(rk) == "string" and rk:sub(1, #ip + 1) == (ip .. "#") and type(rv) == "table" then
+                p.radios[#p.radios + 1] = {
+                    iface = rk:sub(#ip + 2),
+                    ssid = rv.ssid,
+                    freq = rv.freq,
+                    n_assoc = rv.n_assoc,
+                    load = rv.load,
+                }
+            end
+        end
+    end
+    local nodes = {}
+    for _, p in pairs(peers_by_ip) do nodes[#nodes + 1] = p end
+    table.sort(nodes, function(a, b) return (a.ip or "") < (b.ip or "") end)
+
+    reply({
+        role = role,
+        hostname = hostname,
+        lan = { ip = lan_ip, mask = lan_mask, proto = lan_proto, gateway = lan_gw, mac = lan_mac },
+        wan_as_lan = wan_as_lan,
+        wan_device = wan_dev,
+        wan_carrier = wan_carrier,
+        wan_backup = uci_get("jiohome_mesh.wan.device") ~= "",
+        br_lan_section = br_sec or "",
+        br_lan_ports = br_ports,
+        dhcp = {
+            disabled = dhcp_disabled,
+            ignore = dhcp_ignore,
+            dhcpv4 = dhcp_v4,
+            dhcpv6 = dhcp_v6,
+            ra = dhcp_ra,
+            backup_saved = dhcp_bak,
+        },
+        wireless_mesh = {
+            enabled = wmesh_on,
+            mesh_id = uci_get("wireless.mesh0.mesh_id"),
+            band = wmesh_band,
+            device = wmesh_dev,
+        },
+        lan_mesh = {
+            enabled = uci_get("jiohome_mesh.lan_mesh.enabled") == "1",
+            main_ip = uci_get("jiohome_mesh.lan_mesh.main_ip"),
+            announced_at = tonumber(uci_get("jiohome_mesh.lan_mesh.announced_at")) or 0,
+        },
+        nodes = nodes,
+    })
+end
+
+local function mesh_wan_as_lan()
+    local enable = (params.enable == true)
+    local dry_run = (params.dry_run == true)
+    local cfg_dir = nil
+    if dry_run then
+        cfg_dir = "/tmp/mesh-wan-dryrun-" .. tostring(os.time())
+        os.execute("mkdir -p " .. shq(cfg_dir) .. " && cp /etc/config/network " .. shq(cfg_dir .. "/network") .. " && ([ -f /etc/config/jiohome_mesh ] && cp /etc/config/jiohome_mesh " .. shq(cfg_dir .. "/jiohome_mesh") .. " || touch " .. shq(cfg_dir .. "/jiohome_mesh") .. ")")
+    else
+        ensure_mesh_cfg()
+    end
+
+    local br_sec, br_ports = find_br_lan(cfg_dir)
+    if not br_sec then
+        if dry_run then os.execute("rm -rf " .. shq(cfg_dir)) end
+        reply({ ok = false, error = "Could not find br-lan device section in /etc/config/network" })
+        return
+    end
+    local wan_dev = detect_wan_dev(br_ports, cfg_dir)
+    if wan_dev == "" or not valid_token(wan_dev) or wan_dev:match("^br%-") then
+        if dry_run then os.execute("rm -rf " .. shq(cfg_dir)) end
+        reply({ ok = false, error = "Could not detect a valid physical WAN port device" })
+        return
+    end
+
+    if enable then
+        if uci_get("network.wan", cfg_dir) ~= "" then
+            uci_set("jiohome_mesh.wan", "wan_backup", cfg_dir)
+            uci_set("jiohome_mesh.wan.device", wan_dev, cfg_dir)
+            local wp = uci_get("network.wan.proto", cfg_dir)
+            uci_set("jiohome_mesh.wan.proto", wp ~= "" and wp or "dhcp", cfg_dir)
+            local w6p = uci_get("network.wan6.proto", cfg_dir)
+            uci_set("jiohome_mesh.wan.wan6_proto", w6p ~= "" and w6p or "dhcpv6", cfg_dir)
+            uci_del("network.wan", cfg_dir)
+            uci_del("network.wan6", cfg_dir)
+        elseif uci_get("jiohome_mesh.wan.device", cfg_dir) == "" then
+            uci_set("jiohome_mesh.wan", "wan_backup", cfg_dir)
+            uci_set("jiohome_mesh.wan.device", wan_dev, cfg_dir)
+            uci_set("jiohome_mesh.wan.proto", "dhcp", cfg_dir)
+            uci_set("jiohome_mesh.wan.wan6_proto", "dhcpv6", cfg_dir)
+        end
+        uci_del_list("network." .. br_sec .. ".ports", wan_dev, cfg_dir)
+        uci_add_list("network." .. br_sec .. ".ports", wan_dev, cfg_dir)
+    else
+        uci_del_list("network." .. br_sec .. ".ports", wan_dev, cfg_dir)
+        local wp = uci_get("jiohome_mesh.wan.proto", cfg_dir)
+        if wp == "" then wp = "dhcp" end
+        local w6p = uci_get("jiohome_mesh.wan.wan6_proto", cfg_dir)
+        if w6p == "" then w6p = "dhcpv6" end
+        uci_set("network.wan", "interface", cfg_dir)
+        uci_set("network.wan.device", wan_dev, cfg_dir)
+        uci_set("network.wan.proto", wp, cfg_dir)
+        uci_set("network.wan6", "interface", cfg_dir)
+        uci_set("network.wan6.device", wan_dev, cfg_dir)
+        uci_set("network.wan6.proto", w6p, cfg_dir)
+    end
+
+    uci_commit("jiohome_mesh", cfg_dir)
+    uci_commit("network", cfg_dir)
+
+    if dry_run then
+        local preview = cmd_out("uci -c " .. shq(cfg_dir) .. " -q show network 2>/dev/null")
+        local mesh_preview = cmd_out("uci -c " .. shq(cfg_dir) .. " -q show jiohome_mesh.wan 2>/dev/null")
+        os.execute("rm -rf " .. shq(cfg_dir))
+        reply({ ok = true, dry_run = true, enable = enable, wan_device = wan_dev, uci_network = preview, uci_backup = mesh_preview })
+        return
+    end
+
+    -- Non-destructive reload guard: reply first, reload netifd after 1s so HTTP/ubus call returns cleanly.
+    os.execute("(sleep 1; ubus call network reload >/dev/null 2>&1) >/dev/null 2>&1 &")
+    local _, updated_ports = find_br_lan()
+    reply({ ok = true, dry_run = false, enable = enable, wan_device = wan_dev, br_lan_ports = updated_ports })
+end
+
+local function find_radio_by_band(band)
+    local out = cmd_out("uci -q show wireless 2>/dev/null")
+    local first_radio = nil
+    for line in out:gmatch("[^\r\n]+") do
+        local sec = line:match("^wireless%.([^.=]+)=wifi%-device$")
+        if sec then
+            if not first_radio then first_radio = sec end
+            if uci_get("wireless." .. sec .. ".band") == band then return sec end
+        end
+    end
+    return first_radio
+end
+
+local function mesh_wireless_apply()
+    local enable = (params.enable == true)
+    local role = (params.role == "node") and "node" or "main"
+    ensure_mesh_cfg()
+    uci_set("jiohome_mesh.state", "mesh_state")
+    uci_set("jiohome_mesh.state.role", role)
+
+    local net_changed = false
+    if enable then
+        local mesh_id = trim(params.mesh_id or "OpenHomeMesh")
+        local key = tostring(params.key or "")
+        local band = (params.band == "2g") and "2g" or "5g"
+        if mesh_id == "" or #mesh_id > 32 or not mesh_id:match("^[A-Za-z0-9_.-]+$") then
+            reply({ ok = false, error = "Mesh ID must be 1-32 letters, numbers, '.', '_' or '-'." })
+            return
+        end
+        if #key < 8 or #key > 63 then
+            reply({ ok = false, error = "Mesh password must be 8-63 characters for SAE encryption." })
+            return
+        end
+        local radio = find_radio_by_band(band)
+        if not radio then
+            reply({ ok = false, error = "No wireless radio found." })
+            return
+        end
+
+        if role == "node" then
+            local lan_mode = (params.lan_mode == "dhcp") and "dhcp" or "static"
+            local cur_proto = uci_get("network.lan.proto")
+            local cur_ip = uci_get("network.lan.ipaddr"):match("^([^/]+)") or ""
+            local static_ip = trim(params.static_ip or cur_ip)
+            local gw = trim(params.gateway or uci_get("network.lan.gateway") or "192.168.1.1")
+
+            if lan_mode == "static" then
+                if not valid_ipv4(static_ip) or not valid_ipv4(gw) then
+                    reply({ ok = false, error = "Enter a valid non-colliding static IP and Main Router gateway (or pick DHCP)." })
+                    return
+                end
+                if static_ip == gw or static_ip == "192.168.1.1" then
+                    reply({ ok = false, error = "Collision guard: Node LAN IP (" .. static_ip .. ") cannot match the Main Router IP (" .. gw .. ")." })
+                    return
+                end
+                if cur_proto ~= "static" or cur_ip ~= static_ip or uci_get("network.lan.gateway") ~= gw then
+                    if uci_get("jiohome_mesh.net_bak.saved") ~= "1" then
+                        uci_set("jiohome_mesh.net_bak", "net_backup")
+                        uci_set("jiohome_mesh.net_bak.saved", "1")
+                        uci_set("jiohome_mesh.net_bak.proto", cur_proto)
+                        uci_set("jiohome_mesh.net_bak.ipaddr", uci_get("network.lan.ipaddr"))
+                        uci_set("jiohome_mesh.net_bak.netmask", uci_get("network.lan.netmask"))
+                        uci_set("jiohome_mesh.net_bak.gateway", uci_get("network.lan.gateway"))
+                    end
+                    uci_del("network.lan.ipaddr")
+                    uci_set("network.lan.proto", "static")
+                    uci_set("network.lan.ipaddr", static_ip)
+                    uci_set("network.lan.netmask", "255.255.255.0")
+                    uci_set("network.lan.gateway", gw)
+                    uci_del("network.lan.dns")
+                    uci_add_list("network.lan.dns", gw)
+                    uci_del("network.lan.ip6assign")
+                    net_changed = true
+                end
+            else
+                if cur_proto ~= "dhcp" then
+                    if uci_get("jiohome_mesh.net_bak.saved") ~= "1" then
+                        uci_set("jiohome_mesh.net_bak", "net_backup")
+                        uci_set("jiohome_mesh.net_bak.saved", "1")
+                        uci_set("jiohome_mesh.net_bak.proto", cur_proto)
+                        uci_set("jiohome_mesh.net_bak.ipaddr", uci_get("network.lan.ipaddr"))
+                        uci_set("jiohome_mesh.net_bak.netmask", uci_get("network.lan.netmask"))
+                        uci_set("jiohome_mesh.net_bak.gateway", uci_get("network.lan.gateway"))
+                    end
+                    uci_set("network.lan.proto", "dhcp")
+                    uci_del("network.lan.ipaddr")
+                    uci_del("network.lan.netmask")
+                    uci_del("network.lan.gateway")
+                    uci_del("network.lan.dns")
+                    uci_del("network.lan.ip6assign")
+                    net_changed = true
+                end
+            end
+
+            -- Auto-lock LAN DHCP on Mesh Node after saving prior values once
+            if uci_get("jiohome_mesh.dhcp_bak.saved") ~= "1" then
+                uci_set("jiohome_mesh.dhcp_bak", "dhcp_backup")
+                uci_set("jiohome_mesh.dhcp_bak.saved", "1")
+                uci_set("jiohome_mesh.dhcp_bak.ignore", uci_get("dhcp.lan.ignore"))
+                uci_set("jiohome_mesh.dhcp_bak.dhcpv4", uci_get("dhcp.lan.dhcpv4"))
+                uci_set("jiohome_mesh.dhcp_bak.dhcpv6", uci_get("dhcp.lan.dhcpv6"))
+                uci_set("jiohome_mesh.dhcp_bak.ra", uci_get("dhcp.lan.ra"))
+            end
+            uci_set("dhcp.lan.ignore", "1")
+            uci_set("dhcp.lan.dhcpv4", "disabled")
+            uci_set("dhcp.lan.dhcpv6", "disabled")
+            uci_set("dhcp.lan.ra", "disabled")
+        else
+            -- Main Router: keep LAN DHCP enabled
+            uci_del("dhcp.lan.ignore")
+            uci_set("dhcp.lan.dhcpv4", "server")
+        end
+
+        uci_set("wireless." .. radio .. ".disabled", "0")
+        uci_set("wireless.mesh0", "wifi-iface")
+        uci_set("wireless.mesh0.device", radio)
+        uci_set("wireless.mesh0.network", "lan")
+        uci_set("wireless.mesh0.mode", "mesh")
+        uci_set("wireless.mesh0.mesh_id", mesh_id)
+        uci_set("wireless.mesh0.mesh_fwding", "1")
+        uci_set("wireless.mesh0.mesh_rssi_threshold", "-80")
+        uci_set("wireless.mesh0.encryption", "sae")
+        uci_set("wireless.mesh0.key", key)
+        uci_set("wireless.mesh0.disabled", "0")
+
+        -- Enable 802.11k/v/r + usteer local_mode=0 for seamless roaming
+        local wout = cmd_out("uci -q show wireless 2>/dev/null")
+        local main_ssid = ""
+        for line in wout:gmatch("[^\r\n]+") do
+            local sec = line:match("^wireless%.([^.=]+)=wifi%-iface$")
+            if sec and sec ~= "mesh0" and uci_get("wireless." .. sec .. ".mode") == "ap"
+               and uci_get("wireless." .. sec .. ".network") == "lan"
+               and uci_get("wireless." .. sec .. ".disabled") ~= "1" then
+                if main_ssid == "" then main_ssid = uci_get("wireless." .. sec .. ".ssid") end
+                uci_set("wireless." .. sec .. ".ieee80211k", "1")
+                uci_set("wireless." .. sec .. ".rrm_neighbor_report", "1")
+                uci_set("wireless." .. sec .. ".rrm_beacon_report", "1")
+                uci_set("wireless." .. sec .. ".ieee80211v", "1")
+                uci_set("wireless." .. sec .. ".bss_transition", "1")
+                uci_set("wireless." .. sec .. ".ieee80211r", "1")
+                uci_set("wireless." .. sec .. ".ft_over_ds", "0")
+                uci_set("wireless." .. sec .. ".ft_psk_generate_local", "1")
+                local md = uci_get("wireless." .. sec .. ".mobility_domain")
+                if md == "" then uci_set("wireless." .. sec .. ".mobility_domain", "e048") end
+            end
+        end
+        if file_exists("/etc/config/usteer") then
+            uci_set("usteer.@usteer[0].enabled", "1")
+            uci_set("usteer.@usteer[0].network", "lan")
+            uci_set("usteer.@usteer[0].local_mode", "0")
+            if main_ssid ~= "" and uci_get("usteer.@usteer[0].ssid_list") == "" then
+                uci_add_list("usteer.@usteer[0].ssid_list", main_ssid)
+            end
+            uci_commit("usteer")
+        end
+
+        uci_commit("jiohome_mesh")
+        uci_commit("dhcp")
+        uci_commit("network")
+        uci_commit("wireless")
+        os.execute("(sleep 1; " .. (net_changed and "ubus call network reload; " or "") .. "/etc/init.d/dnsmasq restart >/dev/null 2>&1; /etc/init.d/odhcpd restart >/dev/null 2>&1; wifi reload >/dev/null 2>&1; [ -x /etc/init.d/usteer ] && /etc/init.d/usteer restart >/dev/null 2>&1) >/dev/null 2>&1 &")
+        reply({ ok = true, enabled = true, role = role, dhcp_locked = (role == "node"), net_changed = net_changed })
+        return
+    else
+        -- Disable Wireless True Mesh: tear down 802.11s and cleanly revert DHCP from backup
+        uci_del("wireless.mesh0")
+        uci_commit("wireless")
+        local dhcp_reverted = false
+        if uci_get("jiohome_mesh.dhcp_bak.saved") == "1" then
+            local function restore_opt(opt)
+                local v = uci_get("jiohome_mesh.dhcp_bak." .. opt)
+                if v ~= "" then uci_set("dhcp.lan." .. opt, v) else uci_del("dhcp.lan." .. opt) end
+            end
+            restore_opt("ignore")
+            restore_opt("dhcpv4")
+            restore_opt("dhcpv6")
+            restore_opt("ra")
+            uci_del("jiohome_mesh.dhcp_bak")
+            uci_commit("dhcp")
+            dhcp_reverted = true
+        end
+        uci_commit("jiohome_mesh")
+        os.execute("(sleep 1; /etc/init.d/dnsmasq restart >/dev/null 2>&1; /etc/init.d/odhcpd restart >/dev/null 2>&1; wifi reload >/dev/null 2>&1) >/dev/null 2>&1 &")
+        reply({ ok = true, enabled = false, role = role, dhcp_reverted = dhcp_reverted })
+    end
+end
+
+local function mesh_lan_announce()
+    local role = (params.role == "node") and "node" or "main"
+    local enabled = (params.enable ~= false)
+    local target_ip = trim(params.target_ip or uci_get("network.lan.gateway"))
+    if target_ip ~= "" and not valid_ipv4(target_ip) then target_ip = "" end
+
+    ensure_mesh_cfg()
+    uci_set("jiohome_mesh.state", "mesh_state")
+    uci_set("jiohome_mesh.state.role", role)
+    uci_set("jiohome_mesh.lan_mesh", "lan_mesh_cfg")
+    uci_set("jiohome_mesh.lan_mesh.enabled", enabled and "1" or "0")
+    if target_ip ~= "" then uci_set("jiohome_mesh.lan_mesh.main_ip", target_ip) end
+    uci_set("jiohome_mesh.lan_mesh.announced_at", tostring(os.time()))
+    uci_commit("jiohome_mesh")
+
+    local lan_st = parse_ubus_json("ubus call network.interface.lan status 2>/dev/null") or {}
+    local ip = (lan_st["ipv4-address"] and lan_st["ipv4-address"][1] and lan_st["ipv4-address"][1].address) or uci_get("network.lan.ipaddr"):match("^([^/]+)") or ""
+    local mac = trim(read_file("/sys/class/net/br-lan/address") or ""):upper()
+    local hostname = uci_get("system.@system[0].hostname")
+    if hostname == "" then hostname = trim(cmd_out("uname -n 2>/dev/null")) end
+    local board = parse_ubus_json("ubus call system board 2>/dev/null") or {}
+
+    local payload = {
+        openhome = true,
+        role = role,
+        enabled = enabled,
+        ip = ip,
+        mac = mac,
+        hostname = hostname,
+        model = board.model or "",
+        ts = os.time(),
+    }
+    local f = io.open("/www/openhome-node.json", "w")
+    if f then f:write(json.stringify(payload)); f:close(); os.execute("chmod 644 /www/openhome-node.json >/dev/null 2>&1") end
+
+    if role == "node" and enabled then
+        if file_exists("/etc/config/usteer") then
+            uci_set("usteer.@usteer[0].enabled", "1")
+            uci_set("usteer.@usteer[0].network", "lan")
+            uci_set("usteer.@usteer[0].local_mode", "0")
+            uci_commit("usteer")
+            os.execute("/etc/init.d/usteer restart >/dev/null 2>&1 &")
+        end
+        if target_ip ~= "" and ip ~= "" then
+            os.execute("ping -c 1 -W 1 " .. shq(target_ip) .. " >/dev/null 2>&1 &")
+            os.execute("command -v arping >/dev/null 2>&1 && arping -c 2 -U -I br-lan " .. shq(ip) .. " >/dev/null 2>&1 &")
+            os.execute("curl -skL --max-time 2 -X POST -H 'Content-Type: application/json' -d " .. shq(json.stringify(payload)) .. " " .. shq("http://" .. target_ip .. "/cgi-bin/openhome-mesh-announce") .. " >/dev/null 2>&1 &")
+        end
+    end
+    reply({ ok = true, node = payload, main_ip = target_ip })
+end
+
+local function mesh_probe_node()
+    local ip = trim(params.ip or "")
+    if not valid_ipv4(ip) then
+        reply({ ok = false, error = "Invalid IPv4 address" })
+        return
+    end
+    local rc_ping = os.execute("ping -c 1 -W 1 " .. shq(ip) .. " >/dev/null 2>&1")
+    local reachable = (rc_ping == 0 or rc_ping == true)
+    local n_map = neigh_map()
+    local l_map = lease_map()
+    local ni = n_map[ip]
+    local li = l_map[ip]
+    local mac = (ni and ni.mac) or (li and li.mac) or ""
+    local hostname = trim(params.name or "")
+    if hostname == "" and li then hostname = li.hostname end
+
+    local usteer_hosts = parse_ubus_json("ubus call usteer remote_hosts 2>/dev/null") or {}
+    local usteer_peer = (usteer_hosts[ip] ~= nil)
+
+    local openhome = false
+    local model = ""
+    local kind = "unknown"
+    local node_json = trim(cmd_out("curl -skL --max-time 2 http://" .. shq(ip) .. "/openhome-node.json 2>/dev/null"))
+    if node_json ~= "" and node_json:sub(1, 1) == "{" then
+        local ok, parsed = pcall(json.parse, node_json)
+        if ok and type(parsed) == "table" and parsed.openhome then
+            openhome = true
+            kind = "openhome"
+            if type(parsed.hostname) == "string" and parsed.hostname ~= "" and hostname == "" then hostname = parsed.hostname end
+            if type(parsed.mac) == "string" and parsed.mac ~= "" and mac == "" then mac = parsed.mac:upper() end
+            if type(parsed.model) == "string" then model = parsed.model end
+        end
+    end
+    if not openhome then
+        local hdr = cmd_out("curl -skIL --max-time 2 http://" .. shq(ip) .. "/ 2>/dev/null")
+        local body = cmd_out("curl -skL --max-time 2 http://" .. shq(ip) .. "/ 2>/dev/null | head -c 1024")
+        if body:match("OpenHome OS") or hdr:match("/openhomeos/") then
+            openhome = true
+            kind = "openhome"
+        elseif hdr:match("/cgi%-bin/luci") or body:match("LuCI") or hdr:match("uhttpd") then
+            kind = "stock_openwrt"
+        end
+    end
+    if usteer_peer and kind == "unknown" then kind = "openwrt" end
+
+    if params.save == true then
+        ensure_mesh_cfg()
+        local sec = "n_" .. ip:gsub("%.", "_")
+        uci_set("jiohome_mesh." .. sec, "node")
+        uci_set("jiohome_mesh." .. sec .. ".ip", ip)
+        if mac ~= "" then uci_set("jiohome_mesh." .. sec .. ".mac", mac) end
+        if hostname ~= "" then uci_set("jiohome_mesh." .. sec .. ".hostname", hostname) end
+        uci_set("jiohome_mesh." .. sec .. ".kind", kind)
+        if model ~= "" then uci_set("jiohome_mesh." .. sec .. ".model", model) end
+        uci_commit("jiohome_mesh")
+    end
+
+    reply({
+        ok = true,
+        ip = ip,
+        mac = mac,
+        hostname = hostname,
+        reachable = reachable,
+        openhome = openhome,
+        usteer_peer = usteer_peer,
+        kind = kind,
+        model = model,
+        needs_script = (not openhome),
+    })
+end
+
+local function mesh_remove_node()
+    local ip = trim(params.ip or "")
+    if not valid_ipv4(ip) then
+        reply({ ok = false, error = "Invalid IPv4 address" })
+        return
+    end
+    local sec = "n_" .. ip:gsub("%.", "_")
+    uci_del("jiohome_mesh." .. sec)
+    uci_commit("jiohome_mesh")
+    reply({ ok = true, ip = ip })
+end
+
 local dispatch = {
     sys_overview = sys_overview,
     init_list = init_list,
@@ -644,7 +1289,13 @@ local dispatch = {
     wifi_optimize = wifi_optimize,
     wifi_caps = wifi_caps,
     wol_wake = wol_wake,
-    term_exec = term_exec
+    term_exec = term_exec,
+    mesh_status = mesh_status,
+    mesh_wan_as_lan = mesh_wan_as_lan,
+    mesh_wireless_apply = mesh_wireless_apply,
+    mesh_lan_announce = mesh_lan_announce,
+    mesh_probe_node = mesh_probe_node,
+    mesh_remove_node = mesh_remove_node
 }
 
 if dispatch[method] then

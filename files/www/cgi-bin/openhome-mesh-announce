@@ -1,0 +1,59 @@
+#!/usr/bin/lua
+local json = require("luci.jsonc")
+
+local function reply(code, obj)
+    io.write("Status: " .. code .. "\r\nContent-Type: application/json\r\n\r\n")
+    io.write(json.stringify(obj or {}))
+end
+
+local remote = os.getenv("REMOTE_ADDR") or ""
+local a, b, c, d = remote:match("^(%d+)%.(%d+)%.(%d+)%.(%d+)$")
+a, b = tonumber(a), tonumber(b)
+local is_lan = a and ((a == 10) or (a == 192 and b == 168) or (a == 172 and b >= 16 and b <= 31))
+if not is_lan then
+    reply("403 Forbidden", { ok = false, error = "LAN only" })
+    return
+end
+
+local raw = io.read("*a") or ""
+local ok, body = pcall(json.parse, raw)
+if not ok or type(body) ~= "table" then
+    reply("400 Bad Request", { ok = false, error = "Invalid JSON" })
+    return
+end
+
+local ip = tostring(body.ip or remote)
+if ip ~= remote then ip = remote end
+local mac = tostring(body.mac or ""):lower()
+if not mac:match("^%x%x:%x%x:%x%x:%x%x:%x%x:%x%x$") then
+    local p = io.popen("ip neigh show " .. ip .. " dev br-lan 2>/dev/null", "r")
+    local nl = p and (p:read("*a") or "") or ""
+    if p then p:close() end
+    mac = (nl:match("lladdr%s+([%x:]+)") or ""):lower()
+end
+if mac == "" then
+    reply("400 Bad Request", { ok = false, error = "Missing MAC" })
+    return
+end
+
+local hostname = tostring(body.hostname or "Mesh Node"):gsub("[^%w%._%- ]", ""):sub(1, 48)
+local role = (body.role == "node") and "node" or "main"
+
+local store = {}
+local f_in = io.open("/tmp/openhome-mesh-nodes.json", "r")
+if f_in then
+    local prev = f_in:read("*a") or ""
+    f_in:close()
+    local okp, parsed = pcall(json.parse, prev)
+    if okp and type(parsed) == "table" then store = parsed end
+end
+
+store[mac] = { ip = ip, mac = mac, hostname = hostname, role = role, ts = os.time() }
+
+local f_out = io.open("/tmp/openhome-mesh-nodes.json", "w")
+if f_out then
+    f_out:write(json.stringify(store))
+    f_out:close()
+end
+
+reply("200 OK", { ok = true, ip = ip, mac = mac, role = role })

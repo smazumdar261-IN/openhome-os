@@ -114,6 +114,7 @@ do_restore() {
     restore_file "$BACKUP_DIR/rpcd/openwrt.services" "/usr/libexec/rpcd/openwrt.services" 755
     restore_file "$BACKUP_DIR/openwrt-services-backend.lua" "/usr/libexec/openwrt-services-backend.lua" 755
     restore_file "$BACKUP_DIR/acl/openwrt-services.json" "/usr/share/rpcd/acl.d/openwrt-services.json" 644
+    restore_file "$BACKUP_DIR/openhome-mesh-announce" "/www/cgi-bin/openhome-mesh-announce" 755
 
     # OpenHome OS web UI and jiohome backend (/claudejioidu stays disabled unless UCI enables it)
     [ -L /www/openhomeos ] && { rm -f /www/openhomeos; RESTORED=1; }
@@ -200,6 +201,7 @@ backup() {
     [ -f /usr/libexec/rpcd/openwrt.services ] && cp -f /usr/libexec/rpcd/openwrt.services "$BACKUP_DIR/rpcd/openwrt.services"
     [ -f /usr/libexec/openwrt-services-backend.lua ] && cp -f /usr/libexec/openwrt-services-backend.lua "$BACKUP_DIR/openwrt-services-backend.lua"
     [ -f /usr/share/rpcd/acl.d/openwrt-services.json ] && cp -f /usr/share/rpcd/acl.d/openwrt-services.json "$BACKUP_DIR/acl/openwrt-services.json"
+    [ -f /www/cgi-bin/openhome-mesh-announce ] && cp -f /www/cgi-bin/openhome-mesh-announce "$BACKUP_DIR/openhome-mesh-announce"
     # OpenHome OS web UI and jiohome backend
     rm -rf "$BACKUP_DIR/claudejioidu"
     mkdir -p "$BACKUP_DIR/claudejioidu"

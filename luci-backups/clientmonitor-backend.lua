@@ -1497,6 +1497,90 @@ if f_dhcp then
     f_dhcp:close()
 end
 
+-- 1c. Announced / Saved / usteer Mesh Nodes
+local mesh_by_mac = {}
+local mesh_by_ip = {}
+local ip_to_mac = {}
+for m, ip in pairs(arp_table) do ip_to_mac[ip] = m end
+for _, c in pairs(clients) do
+    if c.ip and c.ip ~= "" and c.mac then ip_to_mac[c.ip] = c.mac:lower() end
+end
+
+local function reg_mesh_node(ip, mac, hostname, role, src)
+    local cmac = mac and mac ~= "" and mac:lower() or (ip and ip_to_mac[ip])
+    if ip and ip ~= "" and cmac and cmac ~= "" then
+        local info = { ip = ip, mac = cmac, hostname = hostname or "", role = role or "node", source = src or "mesh" }
+        mesh_by_mac[cmac] = info
+        mesh_by_ip[ip] = info
+        if not clients[cmac] and not is_wan_or_router(ip, cmac) then
+            clients[cmac] = {
+                mac = cmac,
+                ip = ip,
+                hostname = (hostname and hostname ~= "" and hostname) or "Mesh Node",
+                lease_expires = 0,
+                rx_bytes = 0,
+                tx_bytes = 0,
+                conns = 0,
+                online = true,
+                blocked = false
+            }
+        elseif clients[cmac] and hostname and hostname ~= "" and (clients[cmac].hostname == "" or clients[cmac].hostname == "Unknown Client") then
+            clients[cmac].hostname = hostname
+        end
+    elseif ip and ip ~= "" then
+        mesh_by_ip[ip] = { ip = ip, mac = "", hostname = hostname or "", role = role or "node", source = src or "mesh" }
+    end
+end
+
+-- From usteer remote_hosts
+local p_us = io.popen("ubus call usteer remote_hosts 2>/dev/null", "r")
+if p_us then
+    local raw_us = p_us:read("*a") or ""
+    p_us:close()
+    local ok_u, parsed_u = pcall(json.parse, raw_us)
+    if ok_u and type(parsed_u) == "table" then
+        for rip, _ in pairs(parsed_u) do
+            reg_mesh_node(rip, ip_to_mac[rip], nil, "node", "usteer")
+        end
+    end
+end
+
+-- From /etc/config/jiohome_mesh saved nodes
+local p_jm = io.popen("uci -q show jiohome_mesh 2>/dev/null", "r")
+if p_jm then
+    local raw_jm = p_jm:read("*a") or ""
+    p_jm:close()
+    local secs = {}
+    for line in raw_jm:gmatch("[^\r\n]+") do
+        local s = line:match("^jiohome_mesh%.([^.=]+)=node$")
+        if s then secs[#secs + 1] = s end
+    end
+    for _, s in ipairs(secs) do
+        local function jget(opt)
+            local p = io.popen("uci -q get jiohome_mesh." .. s .. "." .. opt .. " 2>/dev/null", "r")
+            local v = p and (p:read("*a") or ""):gsub("%s+$", "") or ""
+            if p then p:close() end
+            return v
+        end
+        reg_mesh_node(jget("ip"), jget("mac"), jget("hostname"), "node", "saved")
+    end
+end
+
+-- From /tmp/openhome-mesh-nodes.json (LAN announcements)
+local f_mn = io.open("/tmp/openhome-mesh-nodes.json", "r")
+if f_mn then
+    local raw_mn = f_mn:read("*a") or ""
+    f_mn:close()
+    local ok_m, parsed_m = pcall(json.parse, raw_mn)
+    if ok_m and type(parsed_m) == "table" then
+        for _, entry in pairs(parsed_m) do
+            if type(entry) == "table" and entry.role == "node" then
+                reg_mesh_node(entry.ip, entry.mac, entry.hostname, entry.role, "announced")
+            end
+        end
+    end
+end
+
 -- 1b. Static Devices in ARP table
 for mac, ip in pairs(arp_table) do
     if not clients[mac] and not is_wan_or_router(ip, mac) then
@@ -1763,7 +1847,17 @@ for mac, c in pairs(clients) do
         -- Device icon: a manual choice (stored by normalized MAC) beats auto-detection.
         local nmac = normalize_mac(mac) or mac
         c.vendor = vendors_map[nmac] or nil
+        local mnode = mesh_by_mac[mac:lower()] or (c.ip and mesh_by_ip[c.ip])
+        if mnode then
+            c.mesh_node = true
+            c.mesh_role = mnode.role or "node"
+            c.mesh_source = mnode.source or "mesh"
+        end
         local auto_icon, auto_src = detect_icon(nmac, c.hostname, c.vendor)
+        if mnode and auto_icon == "generic" then
+            auto_icon = "ap"
+            auto_src = "mesh"
+        end
         if icons_map[nmac] then
             c.icon = icons_map[nmac]
             c.icon_source = "manual"

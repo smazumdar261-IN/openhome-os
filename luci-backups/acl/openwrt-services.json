@@ -9,7 +9,8 @@
           "proc_list",
           "led_list",
           "wifi_scan",
-          "wifi_caps"
+          "wifi_caps",
+          "mesh_status"
         ]
       }
     },
@@ -23,7 +24,12 @@
           "wifi_apply",
           "wifi_optimize",
           "wol_wake",
-          "term_exec"
+          "term_exec",
+          "mesh_wan_as_lan",
+          "mesh_wireless_apply",
+          "mesh_lan_announce",
+          "mesh_probe_node",
+          "mesh_remove_node"
         ]
       }
     }

@@ -79,6 +79,8 @@
 /usr/libexec/openwrt-services-backend.lua
 /usr/libexec/rpcd/openwrt.services
 /usr/share/rpcd/acl.d/openwrt-services.json
+/www/cgi-bin/openhome-mesh-announce
+/etc/config/jiohome_mesh
 /usr/local/sbin/
 /usr/local/share/jiohome/
 /etc/jiohome_update.conf

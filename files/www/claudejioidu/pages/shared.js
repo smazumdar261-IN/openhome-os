@@ -338,6 +338,9 @@ export async function fetchSnapshot({ period = 'current', includePeriod = false 
         iconAuto: 'generic', // auto-detected category (kept for the "use automatic icon" action)
         iconManual: false,
         vendor: '',
+        meshNode: false,
+        meshRole: '',
+        meshSource: '',
       });
     }
     return byMac.get(mac);
@@ -364,6 +367,7 @@ export async function fetchSnapshot({ period = 'current', includePeriod = false 
     if (typeof c.icon_auto === 'string' && c.icon_auto) rec.iconAuto = c.icon_auto;
     rec.iconManual = Boolean(c.icon_manual);
     if (typeof c.vendor === 'string') rec.vendor = c.vendor;
+    if (c.mesh_node) { rec.meshNode = true; rec.meshRole = c.mesh_role || 'node'; rec.meshSource = c.mesh_source || 'mesh'; }
     const rawConn = String(c.connection || c.type || c.iface || '').toLowerCase();
     if (c.band) rec.band = c.band;
     if (c.ssid) rec.ssid = c.ssid;

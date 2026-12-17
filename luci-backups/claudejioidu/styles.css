@@ -64,6 +64,10 @@ a.btn{text-decoration:none}
 .nav-item.active svg{color:var(--accent-ink)}
 .nav-item.active::before{content:"";position:absolute;left:-12px;top:8px;bottom:8px;width:3px;border-radius:0 3px 3px 0;background:var(--accent)}
 .nav-item .tag{margin-left:auto;font-size:11px;font-weight:600;color:var(--accent-ink);background:var(--accent-soft);padding:0 7px;border-radius:999px}
+.nav-item.is-locked{opacity:.58}
+.nav-item.is-locked>span:first-of-type{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nav-item .tag.lock{display:inline-flex;align-items:center;gap:4px;max-width:118px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);background:var(--panel-2);border:1px solid var(--line);font-size:10px;padding:1px 6px}
+.nav-item .tag.lock svg{width:10px;height:10px;flex:none}
 .main{grid-area:main;overflow-y:auto;overflow-x:hidden;padding:24px 28px 56px}
 .page{width:100%;max-width:none;margin:0;min-width:0}
 .scrim{display:none}

@@ -29,7 +29,7 @@
 # Format: # @FEATURE <id>|<default:on|off>|<required:0|1>|<label>|<packages>|<description>
 # @FEATURE core_ui|on|1|Easy Router Dashboard & Optimizer|rpcd rpcd-mod-file rpcd-mod-luci rpcd-mod-ucode rpcd-mod-iwinfo rpcd-mod-rpcsys ucode ucode-mod-fs lua libuci-lua libubus-lua luci-lib-jsonc curl jsonfilter luci-base uhttpd uhttpd-mod-ubus ca-bundle iwinfo iw wifi-scripts irqbalance rpcd-mod-rrdns luci-light|Replaces complex LuCI menus with a clean phone/PC-friendly dashboard (/openhomeos), automatic Wi-Fi channel check every 6 hours, and memory/cooling care.
 # @FEATURE client_monitor|on|1|See Connected Devices & Pause Internet|conntrack|Shows every phone, TV, and PC by name and brand, live speeds, and lets you pause or block any device with one click.
-# @FEATURE smart_connect|on|1|Single Wi-Fi Name for 2.4G & 5G (Smart Connect)|usteer luci-app-usteer|Combines 2.4 GHz and 5 GHz under one Wi-Fi name and automatically moves each device to the faster, cleaner signal.
+# @FEATURE smart_connect|on|1|Smart Connect, EasyMesh & Roaming|usteer luci-app-usteer|Combines 2.4 GHz & 5 GHz under one Wi-Fi name and includes Wireless/LAN True Mesh, 802.11k/v/r roaming, Mesh Node UI lockdown, and usteer peer steering.
 # @FEATURE wifi_schedule|on|1|Wi-Fi Sleep Timer (Auto Off / On)||Automatically turns home Wi-Fi off during bedtime or away hours and turns it back on cleanly.
 # @FEATURE dns_filtering|on|1|Ad Blocking & Safe Internet DNS|https-dns-proxy adblock-fast luci-app-adblock-fast|Blocks annoying ads, trackers, and unsafe websites for the whole house using NextDNS, AdGuard, Cloudflare, or Quad9 — with automatic ISP backup if DNS goes down.
 # @FEATURE adguard_lan|on|0|Choose Which Devices Use AdGuard| |Lets you turn AdGuard filtering on or off per phone, TV, or computer instead of all-or-nothing.
@@ -451,6 +451,7 @@ for f in \
     /usr/libexec/openhome-backend.lua \
     /usr/libexec/rpcd/jiohome \
     /usr/share/rpcd/acl.d/jiohome.json \
+    /www/cgi-bin/openhome-mesh-announce \
     /usr/libexec/jiohome-monitor.sh \
     /etc/init.d/jiohome-monitor \
     /etc/init.d/jiohome-perf \
@@ -465,6 +466,7 @@ do
 done
 for l in \
     openhome-backend.lua rpcd/jiohome acl/jiohome.json \
+    openhome-mesh-announce \
     jiohome-check jiohome-netcheck openhome-version-check \
     jiohome-sysopt jiohome-sysoptd
 do
@@ -631,6 +633,18 @@ install_cfg_if_absent() {
     fi
 }
 install_cfg_if_absent jiohome
+MESH_DST=$(target /etc/config/jiohome_mesh)
+if [ ! -f "$MESH_DST" ]; then
+    if [ "$DRY_RUN" -eq 1 ]; then
+        printf '   [dry-run] create clean empty %s\n' "$MESH_DST"
+    else
+        mkdir -p "$(dirname "$MESH_DST")"
+        printf '# Mesh state & backups (managed by OpenHome OS)\n' > "$MESH_DST"
+        chmod 644 "$MESH_DST" 2>/dev/null || true
+    fi
+else
+    warn "Kept existing $MESH_DST"
+fi
 feature_enabled dns_filtering && install_cfg_if_absent jiohome_dns
 feature_enabled wifi_schedule && install_cfg_if_absent wifi_schedule
 if feature_enabled qos_sqm; then
@@ -935,10 +949,34 @@ done
 
 # ---- enable stock boot services (guarded; never overwrite UCI) ------------
 say "Enabling stock boot services (guarded)"
-BOOT_SVCS="cron firewall dnsmasq network odhcpd rpcd uhttpd wpad sysntpd packet_steering zram irqbalance"
+_is_mesh_node=0
+if [ -z "$DESTDIR" ] && [ "$DRY_RUN" -eq 0 ] && command -v uci >/dev/null 2>&1; then
+    [ "$(uci -q get dhcp.lan.ignore 2>/dev/null || echo 0)" = "1" ] && _is_mesh_node=1
+    [ "$(uci -q get jiohome_mesh.state.role 2>/dev/null || echo main)" = "node" ] && _is_mesh_node=1
+fi
+if [ "$_is_mesh_node" -eq 1 ]; then
+    BOOT_SVCS="cron network rpcd uhttpd wpad sysntpd packet_steering zram irqbalance"
+    say "   detected Mesh Node mode: keeping dnsmasq/odhcpd/firewall disabled"
+else
+    BOOT_SVCS="cron firewall dnsmasq network odhcpd rpcd uhttpd wpad sysntpd packet_steering zram irqbalance"
+fi
 feature_enabled smart_connect && BOOT_SVCS="$BOOT_SVCS usteer"
 feature_enabled traffic_monitor && BOOT_SVCS="$BOOT_SVCS nlbwmon"
 feature_enabled network_tools && BOOT_SVCS="$BOOT_SVCS etherwake watchcat"
+
+# Ensure usteer allows LAN peer communication (local_mode=0) so mesh discovery works out of the box
+if feature_enabled smart_connect && [ -z "$DESTDIR" ] && [ "$DRY_RUN" -eq 0 ] && command -v uci >/dev/null 2>&1 && [ -f /etc/config/usteer ]; then
+    _us_dirty=0
+    [ -z "$(uci -q get usteer.@usteer[0].network 2>/dev/null || echo '')" ] && { uci set usteer.@usteer[0].network='lan'; _us_dirty=1; }
+    if [ "$(uci -q get usteer.@usteer[0].local_mode 2>/dev/null || echo '')" = "1" ]; then
+        uci set usteer.@usteer[0].local_mode='0'
+        _us_dirty=1
+    fi
+    if [ "$_us_dirty" -eq 1 ]; then
+        uci commit usteer >/dev/null 2>&1 || true
+        [ -x /etc/init.d/usteer ] && /etc/init.d/usteer restart >/dev/null 2>&1 || true
+    fi
+fi
 
 for svc in $BOOT_SVCS; do
     _purp=$(svc_purpose "$svc")

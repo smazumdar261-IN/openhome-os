@@ -1,12 +1,12 @@
 // OpenHome OS — Pure ES Design Application Entry & Router
 import { login, logout, restoreSession, setAuthExpiredHandler, ubusCall, sanitizeName } from './ubus.js?v=11';
-import { esc, ic, toast } from './ui.js?v=9';
+import { esc, ic, bd, toast } from './ui.js?v=9';
 import { registerGeneralPages } from './pages/general.js?v=36';
 import { registerProtectionPage } from './pages/protection.js?v=13';
 import { registerMapPage } from './pages/map.js?v=12';
-import { registerClientPages } from './pages/clients.js?v=20';
+import { registerClientPages } from './pages/clients.js?v=21';
 import { registerWifiPages } from './pages/wifi.js?v=23';
-import { registerMeshPage } from './pages/mesh.js?v=4';
+import { registerMeshPage } from './pages/mesh.js?v=6';
 import { registerSchedulePage } from './pages/wifi-schedule.js?v=3';
 import { registerNetworkPages } from './pages/network.js?v=18';
 import { registerSecurityPages } from './pages/security.js?v=17';
@@ -14,7 +14,7 @@ import { registerFirewallPage } from './pages/firewall.js?v=5';
 import { registerDnsPages } from './pages/dns.js?v=19';
 import { registerServicePages } from './pages/services.js?v=15';
 import { registerSystemPages } from './pages/system.js?v=23';
-import { confirmModal, detectModel } from './pages/shared.js?v=14';
+import { confirmModal, detectModel } from './pages/shared.js?v=15';
 
 const GROUPS = [
   {
@@ -133,6 +133,41 @@ let openGroup = 'general';
 let currentRoute = 'overview';
 let userName = null;
 let cmdEscListener = null;
+
+const NODE_LOCKED_ROUTES = new Set([
+  'wan', 'dualwan', 'lan', 'ipv6', 'ddns', 'qos',
+  'device-dns', 'dns', 'vpn', 'firewall', 'security',
+  'wifi-24', 'wifi-5', 'wifi-smart', 'extend', 'wifi-schedule',
+]);
+let meshState = { role: 'main', mainIp: '192.168.1.1' };
+
+function applyMeshLockdown() {
+  const isNode = meshState.role === 'node';
+  const mainIp = meshState.mainIp || '192.168.1.1';
+  const tip = `Managed by ${mainIp}`;
+  document.querySelectorAll('.nav-item[data-route]').forEach((a) => {
+    const locked = isNode && NODE_LOCKED_ROUTES.has(a.dataset.route);
+    a.classList.toggle('is-locked', locked);
+    a.setAttribute('aria-disabled', locked ? 'true' : 'false');
+    if (locked) a.title = tip;
+    else a.removeAttribute('title');
+    const prev = a.querySelector('.tag.lock');
+    if (locked) {
+      if (!prev) {
+        const tag = document.createElement('span');
+        tag.className = 'tag lock';
+        tag.title = tip;
+        tag.innerHTML = `${ic('lock')}<span>${esc(tip)}</span>`;
+        a.appendChild(tag);
+      } else {
+        prev.title = tip;
+        prev.innerHTML = `${ic('lock')}<span>${esc(tip)}</span>`;
+      }
+    } else if (prev) {
+      prev.remove();
+    }
+  });
+}
 
 function applyTheme(next) {
   theme = next === 'dark' ? 'dark' : 'light';
@@ -297,12 +332,15 @@ function openCmd() {
   const drawResults = () => {
     const list = filtered();
     idx = Math.min(idx, Math.max(0, list.length - 1));
-    resBox.innerHTML = list.length ? list.map((item, i) => `
+    resBox.innerHTML = list.length ? list.map((item, i) => {
+      const locked = meshState.role === 'node' && NODE_LOCKED_ROUTES.has(item.id);
+      return `
       <button type="button" class="cmd-item ${i === idx ? 'on' : ''}" data-ci="${i}">
-        <span class="ci">${ic(item.icon)}</span>
+        <span class="ci">${ic(locked ? 'lock' : item.icon)}</span>
         <span class="ct"><b>${esc(item.label)}</b></span>
-        <span class="cat">${esc(item.cat)}</span>
-      </button>`).join('') : `<div class="cmd-empty">No matching screens or actions.</div>`;
+        <span class="cat">${esc(locked ? `Managed by ${meshState.mainIp}` : item.cat)}</span>
+      </button>`;
+    }).join('') : `<div class="cmd-empty">No matching screens or actions.</div>`;
     resBox.querySelectorAll('[data-ci]').forEach((b) => {
       b.onclick = () => launch(list[Number(b.dataset.ci)]);
     });
@@ -349,6 +387,21 @@ async function navigate(rawId) {
   const pageEl = document.getElementById('page');
   const mainEl = document.querySelector('.main');
   if (mainEl) mainEl.scrollTop = 0;
+  if (meshState.role === 'node' && NODE_LOCKED_ROUTES.has(target)) {
+    const mainIp = meshState.mainIp || '192.168.1.1';
+    pageEl.innerHTML = `
+      <section class="panel mesh-lock-card">
+        <div class="panel-h"><h2>${ic('lock')} Managed by Main Router (${esc(mainIp)})</h2>${bd('Mesh Node Mode', 'warn')}</div>
+        <div class="panel-b">
+          <p class="lead">This router is currently in <b>Mesh Node</b> mode. Network, Wi-Fi SSID/schedule, and security settings are managed by your Main Router (<code>${esc(mainIp)}</code>) to prevent DHCP conflicts and keep roaming unified.</p>
+          <div class="form-actions" style="justify-content:flex-start;flex-wrap:wrap">
+            <a class="btn primary" href="http://${esc(mainIp)}/" target="_blank" rel="noopener">${ic('globe')} Open Main Router UI</a>
+            <a class="btn" href="#mesh">${ic('mesh')} Go to EasyMesh &amp; Roaming</a>
+          </div>
+        </div>
+      </section>`;
+    return;
+  }
   pageEl.innerHTML = `<div class="panel"><div class="empty">Loading…</div></div>`;
   try {
     await pages[target](pageEl, ctx);
@@ -359,7 +412,7 @@ async function navigate(rawId) {
   }
 }
 
-export function renderShell() {
+export async function renderShell() {
   document.body.dataset.view = 'app';
   const startId = location.hash.replace(/^#/, '') || 'overview';
   openGroup = groupForRoute(startId);
@@ -432,6 +485,15 @@ export function renderShell() {
     if (p) p.innerHTML = `<span class="dot on"></span><span>${esc(sanitizeName(m))}</span>`;
   }).catch(() => null);
 
+  // Fetch mesh_status on boot so Mesh Node lockdown applies before opening locked pages
+  await ubusCall('openwrt.services', 'mesh_status', {}).then((ms) => {
+    if (ms && typeof ms === 'object') {
+      meshState.role = ms.role === 'node' ? 'node' : 'main';
+      meshState.mainIp = ms.lan?.gateway || ms.lan_mesh?.main_ip || '192.168.1.1';
+    }
+  }).catch(() => null);
+  applyMeshLockdown();
+
   navigate(startId);
 }
 
@@ -443,6 +505,15 @@ export async function boot() {
   });
   window.addEventListener('hashchange', () => {
     if (userName !== null) navigate(location.hash);
+  });
+  window.addEventListener('openhome-mesh-role', (e) => {
+    const d = e?.detail || {};
+    meshState.role = d.role === 'node' ? 'node' : 'main';
+    if (d.mainIp) meshState.mainIp = d.mainIp;
+    applyMeshLockdown();
+    if (userName !== null && currentRoute !== 'mesh' && meshState.role === 'node' && NODE_LOCKED_ROUTES.has(currentRoute)) {
+      navigate(currentRoute);
+    }
   });
   window.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && userName !== null) {
