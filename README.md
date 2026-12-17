@@ -5,7 +5,7 @@
   <a href="https://github.com/smazumdar261-IN/openhome-os">GitHub Repository</a>
 </p>
 
-> **If you like this project or find it useful on your OpenWrt router, please give it a ⭐ Star on GitHub (`smazumdar261-IN/openhome-os`)!**
+> **If you like this project or find it useful on your OpenWrt router, please rate my project on GitHub (`smazumdar261-IN/openhome-os`) and share it with your OpenWrt friends!**
 
 <p align="center">
   <img src="./screenshots/openhome-os-thumbnail.jpg" alt="OpenHome OS — Consumer Router UI for OpenWrt" width="100%">
@@ -16,19 +16,19 @@
 
 ---
 
-## 💡 Why This Project Exists
+## Why This Project Exists
 
 OpenWrt is the most capable open-source router firmware available—yet its default **LuCI** interface exposes raw kernel knobs, package menus, and Linux networking jargon that can feel intimidating for everyday households.
 
 **OpenHome OS** was created by **[@smazumdar261-IN](https://github.com/smazumdar261-IN)** out of a simple idea:
 
-> *Combine OpenWrt's unmatched power, stability, and hardware freedom with the clean, effortless, consumer-grade clarity you expect from modern routers by TP-Link, D-Link, Asus, or dedicated mesh systems.*
+> *Combine OpenWrt's unmatched power, stability, and hardware freedom with the clean, effortless, consumer-grade clarity you expect from modern routers by TP-Link, D-Link, or Asus—without giving up privacy or local control.*
 
-Everything runs **100% locally on your router** using OpenWrt's native `uhttpd`, `rpcd`, `ubus`, Lua, and vanilla ES modules—**no cloud telemetry, no Electron, no external tracking**, and LuCI remains preserved at `/cgi-bin/luci/` as an instant recovery fallback.
+Everything runs **100% locally on your router** using OpenWrt's native `uhttpd`, `rpcd`, `ubus`, Lua, and vanilla ES modules—**no cloud telemetry, no Electron, no external tracking**, and stock LuCI stays intact at `/cgi-bin/luci/` as an instant recovery fallback.
 
 ---
 
-## 📸 Screenshots Showcase
+## Screenshots Showcase
 
 Browse all screenshots in [`screenshots/`](./screenshots).
 
@@ -46,115 +46,119 @@ Browse all screenshots in [`screenshots/`](./screenshots).
 
 ---
 
-## ✨ Features
+## Features
 
 OpenHome OS organizes complex OpenWrt subsystems into clear, everyday router pages:
 
 - **Modern Consumer Web UI (`/openhomeos` & Root `/`):**
-  - Router root `http://<ROUTER_IP>/` automatically opens OpenHome OS (`/openhomeos/` and `/jiohomeos/` both work for compatibility), while classic LuCI stays accessible at `http://<ROUTER_IP>/cgi-bin/luci/`.
-  - Instant Light & Dark theme toggle on both the Sign-In screen and dashboard header, with browser password-manager autofill support and `Ctrl+K` quick jump search.
-- **Overview & Hardware Health:**
-  - Live WAN/LAN throughput graphs, Ethernet port speeds/bytes, active NAT connections, CPU/RAM/storage tiles, router temperature monitoring (`jiohome-monitor`), and quick VPN/DNS controls.
+  - Router root `http://<ROUTER_IP>/` automatically opens OpenHome OS (`/openhomeos/` and `/jiohomeos/` both work cleanly), while stock LuCI remains available at `http://<ROUTER_IP>/cgi-bin/luci/`.
+  - Light & Dark theme toggle on both the Sign-In screen and dashboard header, browser password-manager autofill (`name="username"`, `name="password"`), and `Ctrl+K` quick navigation.
+- **Overview & Auto-Detected DNS Analytics:**
+  - Live WAN/LAN throughput charts, Ethernet port speeds/bytes, active NAT connections, CPU/RAM/storage tiles, router temperature monitoring (`jiohome-monitor`), and quick VPN/DNS controls.
+  - Automatically detects and displays live **NextDNS** quota/analytics OR **AdGuard Home** filtering analytics (whether hosted locally on the router or on a personal VPS).
 - **Interactive Network Map & Client Monitor (`conntrack`):**
   - Clickable SVG topology grouped by 5 GHz, 2.4 GHz, Wired LAN, and Offline devices.
   - Friendly device naming, vendor lookup, live per-device speeds, and one-click parental Pause/Block controls.
 - **Smart Wi-Fi, Mesh & Automated Scheduling:**
   - Unified 2.4 GHz / 5 GHz controls, **Smart Connect** (`usteer`) 802.11k/v/r roaming setup, and wired second-router EasyMesh helper.
-  - **6-Hour Wi-Fi Channel Optimizer (`wifi-channel-optimizer`):** Runs automatically every 6 hours (whether Smart Connect is on or off) and switches only when interference drops by ≥ 25% on clean non-DFS channels.
-  - **Scheduled Wi-Fi Off / On Timer & Scheduled Auto-Reboot:** Quiet hours overnight or weekly schedules plus optional scheduled router reboots right from **Wi-Fi & Mesh**.
-- **One-Click Encrypted DNS, Ad Blocking & Loop-Free Failover:**
-  - Instant presets for **ISP Default**, **NextDNS** (up to 5 accounts, no VPS needed), **AdGuard Home** (local on router or via WireGuard VPS), **Cloudflare**, and **Quad9**.
-  - **Automatic Loop-Free DNS Failover (`wg-watchdog`):** Automatically activates whenever NextDNS/DoH or AdGuard Home is enabled. If upstream DNS/tunnel drops, traffic fails over smoothly to your ISP DNS so the household never loses internet, then automatically restores encrypted DNS once healthy—with built-in dwell hysteresis to prevent flapping loops.
-  - **Device DNS Filter:** Toggle per-device routing through AdGuard LAN or NextDNS bypass rules.
-- **QoS, Traffic History & Network Tools:**
-  - **CAKE SQM (`sqm-scripts`, `kmod-sched-cake`)** + per-device bandwidth limits (`jiohome-qos`) to keep calls and gaming lag-free.
+  - **6-Hour Wi-Fi Channel Optimizer (`wifi-channel-optimizer`):** Runs automatically every 6 hours (with Smart Connect either on or off) and switches only when interference drops by >= 25% on clean non-DFS channels.
+  - **Scheduled Wi-Fi Off / On Timer & Scheduled Auto-Reboot:** Configure weekly or overnight Wi-Fi quiet hours and scheduled router reboots right from **Wi-Fi & Mesh** (desktop and mobile).
+- **One-Click DNS, Ad Blocking & Automatic Loop-Free Failover:**
+  - Built-in support for **AdGuard Public DNS**, **NextDNS** (free account, up to 5 slots), **AdGuard Home (Local on Router)**, **AdGuard Home (Free VPS + WireGuard DNS-only)**, **Quad9 Security**, **Cloudflare 1.1.1.1**, and **ISP Default**.
+  - **NextDNS Quota Saver:** Automatically configures a **10,000-entry local `dnsmasq` cache** (`min_cache_ttl=600`, `max_cache_ttl=86400`) to preserve the 300,000 queries/month free tier.
+  - **Automatic Loop-Free DNS Failover (`wg-watchdog`):** Activates automatically whenever NextDNS/DoH or AdGuard Home is enabled. If upstream DNS/tunnel stops responding, DNS fails over smoothly to your ISP DNS so internet never stops working, then restores encrypted DNS once healthy—with dwell hysteresis to prevent flapping loops.
+  - **Device DNS Filter:** Route specific phones, TVs, or PCs through AdGuard filtering or bypass rules.
+- **QoS (`CAKE` SQM), Traffic History & Network Tools:**
+  - **CAKE SQM (`sqm-scripts`, `kmod-sched-cake`)** + per-device bandwidth limits (`jiohome-qos`) keep video calls and gaming smooth during big downloads.
   - **Monthly Data History (`nlbwmon`)**, **Dual WAN (`mwan3`)**, **DDNS**, **Wake-on-LAN**, **Web Terminal (`ttyd`)**, **BanIP**, **UPnP**, **DLNA**, and **USB Storage**.
 - **Plain-Language Startup & Cron Pages + System Protection:**
-  - Every service under **Services → Startup & Init Services** and every scheduled job under **Services → Scheduled Tasks** explains its purpose in plain English.
-  - **`jiohome-sysopt`** low-CPU memory/thermal optimizer + **`zram-swap`** compressed RAM + **`restore_luci_mods`** keep your dashboard and customizations intact across reboots and upgrades.
-- **Automatic GitHub OTA Updates + Single-Slot Rollback (`System → Firmware & Backup`):**
-  - Routers check GitHub (`smazumdar261-IN/openhome-os`) on a user-selectable schedule (default every 6 hours) via lightweight commit-hash checks, back up a rollback snapshot (`/etc/jiohome/previous.tar.gz`), install updates while preserving `/etc/config/*` and credentials, and let you roll back with one click.
+  - Every service under **Services -> Startup & Init Services** and every cron job under **Services -> Scheduled Tasks** displays a plain-English purpose description.
+  - **`jiohome-sysopt`** memory/thermal care + **`zram-swap`** + **`restore_luci_mods`** preserve customizations across reboots and upgrades.
+- **Automatic GitHub OTA Updates + Single-Slot Rollback (`System -> Firmware & Backup`):**
+  - Checks GitHub (`smazumdar261-IN/openhome-os`) on a selectable schedule (default every 6 hours), saves a rollback archive (`/etc/jiohome/previous.tar.gz`), updates dashboard/backend files while preserving `/etc/config/*` and credentials, and supports 1-click rollback.
 
 ---
 
-## 🚀 Installation Guide
+## Installation Guide
 
-### Prerequisites
-- An OpenWrt router (e.g., **JIDU6801 / AX6000 `mediatek/filogic`**, **OpenWrt 23.05 / 24.10 / 25.12+** with either `apk` or `opkg`).
-- **Plug an active internet cable into the router's WAN port** before installing packages so `apk`/`opkg` can fetch dependencies cleanly.
-- SSH access to `root@<ROUTER_LAN_IP>` (e.g. `192.168.1.1` or your router's LAN IP).
+### Before You Start (Important!)
+
+1. **Connect LAN Cable:** Plug an Ethernet cable from your computer into a **LAN** port on your OpenWrt router (or connect via Wi-Fi / Termux on Android).
+2. **Connect WAN Internet Cable:** Plug your active internet / ISP cable into your router's **WAN** port **before installing** — OpenHome OS automatically downloads required OpenWrt packages (`rpcd`, `uhttpd`, `usteer`, `https-dns-proxy`, `sqm-scripts`, `nlbwmon`, `zram-swap`, etc.) via `apk` or `opkg`.
+3. **Supported Firmware:** OpenWrt **23.05 / 24.10 / 25.12+** (`apk` or `opkg` supported; tested on MediaTek Filogic / `JIDU6801` / AX6000 and standard OpenWrt routers).
 
 ---
 
-### Method 1: One-Line Terminal Installer (No `git clone` Needed — Recommended)
+### Method 1: One-Line Cross-Platform Installer (Recommended — No `git clone` Needed)
 
-Connect your PC/phone to the router's **LAN** (or Wi-Fi) and plug internet into the router's **WAN** port, then paste the command for your platform:
+Paste the single command for your computer or phone in a terminal:
 
 - **Linux / macOS / Android Termux / Windows (Git Bash or WSL):**
-  ```bash
+  ```sh
   curl -4 -sL https://github.com/smazumdar261-IN/openhome-os/raw/main/go|bash
   ```
-- **Windows PowerShell (Windows 10/11 built-in):**
+- **Windows PowerShell (Windows 10 / 11 built-in):**
   ```powershell
   irm https://github.com/smazumdar261-IN/openhome-os/raw/main/go.ps1|iex
   ```
 
-*(Auto-installs dependencies on Termux if needed, shows the OpenHome OS banner, reminds you to connect LAN + WAN cables first, selects all features by default with core OpenWrt capabilities locked on, installs packages, and verifies `/openhomeos`.)*
+#### What Happens Automatically
+1. **Tool & OS Check:** Checks `python3`, `curl`, `tar`, `ssh`, and GUI support upfront.
+   - If a helper is missing (`python3-tk` on Debian/Ubuntu desktops, `python`/`curl`/`tar`/`openssh` on Android Termux, `Python 3` via `winget` on Windows, or temporary `windows-curses` in `$TMPDIR`), it tells you clearly and **automatically uninstalls/cleans up any temporary helper when setup exits**.
+2. **Banner + Single-Window Setup App:**
+   - Displays the Matrix **OpenHome OS** banner and opens a mouse + keyboard clickable **single-window desktop app** (split-pane: Router Features on the left, DNS & Guided Setup on the right).
+   - Over SSH / headless terminals or Android Termux, it seamlessly runs an interactive arrow-key / numbered terminal menu instead.
+3. **Core Capabilities Locked On, Extras Optional:**
+   - Essential capabilities (`Easy Router Dashboard & Optimizer`, `Connected Devices`, `Smart Connect`, `Wi-Fi Sleep Timer`, `Ad Blocking & Safe DNS`, `QoS`, `Usage History`, `Memory Relief`, `Auto Updates`) stay enabled by default so every user gets a complete consumer router out of the box, while extras (`VPN Tunnel`, `Dual WAN / WOL`, `BanIP / UPnP / DLNA`, `USB Share / OpenVPN`) can be toggled freely. Not sure? Keep all selected and click **Install OpenHome OS Now**.
+4. **Guided DNS Choice (Switchable Anytime Later):**
+   Pick your preferred DNS during install (or change anytime later in **Security -> DNS & Ad Blocking**):
+   - **AdGuard Public DNS (`adguard`)** — Instant ad, tracker, and malware blocking with **zero setup**.
+   - **NextDNS (`nextdns`)** — Guided 6-character Profile ID + optional API Key setup from [my.nextdns.io](https://my.nextdns.io) (free 300,000 queries/month + automatic **10,000-entry `dnsmasq` cache** to stay within the free limit + live **Overview** charts).
+   - **AdGuard Home Local (`adguard-local`)** — Automatically installs `adguardhome` on your router (`apk`/`opkg`), keeps normal DNS working until you complete `http://<ROUTER_IP>:3000` (`Web Port = 3000`, `DNS Port = 5335`), and auto-wires **Overview** analytics.
+   - **AdGuard Home on Free VPS + WireGuard (`adguard-vps`)** — Works with free cloud VMs (search YouTube: *"How to install AdGuard Home on Oracle Free VPS and connect WireGuard to OpenWrt"*). Route **only DNS queries** over `wg_vps` (`AllowedIPs = <VPS_TUNNEL_IP>/32`, never `0.0.0.0/0`) so streaming/downloads do not exhaust your free VPS bandwidth.
+   - **Quad9 (`9.9.9.9`)** / **Cloudflare (`1.1.1.1`)** / **ISP Default** — Instant DNS presets with automatic failover on encrypted modes.
 
 ---
 
-### Method 2: Clone + Guided Python Installer from Your PC
-
-Works on Linux, macOS, and Windows (Python 3 standard library; supports SSH keys first and prompts for password only if needed).
+### Method 2: Clone + Run Python Installer Manually
 
 ```sh
-# 1. Clone the repository
 git clone https://github.com/smazumdar261-IN/openhome-os.git
 cd openhome-os
-
-# 2. Launch the interactive installer
-python3 install_openhome_router.py --host <ROUTER_LAN_IP>
+python3 install_openhome_router.py
 ```
 
-What the installer does interactively:
-1. Connects over SSH (key auth first, password fallback) and detects board model, OpenWrt release, free `/overlay` space, `apk` vs `opkg`, and WAN link status.
-2. Lets you tick/untick optional modules cleanly using plain-language descriptions.
-3. Reminds you to verify internet is connected to the **WAN** port before package installation.
-4. Lets you optionally fill WireGuard/AdGuard/ONT placeholders (or press **Enter** to keep safe defaults and configure everything later in the Web UI).
-5. Deploys OpenHome OS, configures `/openhomeos` (`/jiohomeos` alias) + root `/` redirect + `/cgi-bin/luci/` fallback, starts all services, and verifies HTTP `200`.
-
-Useful flags:
-- `python3 install_openhome_router.py --list-features` — inspect all discovered modules and required packages.
-- `python3 install_openhome_router.py --host <IP> --dry-run` — preview actions without modifying the router.
-- `python3 install_openhome_router.py --host <IP> --no-packages` — update UI/scripts only without touching `apk`/`opkg`.
-- `python3 install_openhome_router.py --host <IP> --yes` — non-interactive install with default-on features.
+Useful CLI flags:
+- `python3 install_openhome_router.py --list-features` — inspect all discovered features and packages.
+- `python3 install_openhome_router.py --host <ROUTER_IP> --plain-menu` — run terminal-only interactive prompts (skip desktop GUI window).
+- `python3 install_openhome_router.py --host <ROUTER_IP> --dry-run` — preview changes without modifying the router.
+- `python3 install_openhome_router.py --host <ROUTER_IP> --no-packages` — update UI/backend files only without touching `apk`/`opkg`.
+- `python3 install_openhome_router.py --host <ROUTER_IP> --yes` — non-interactive install with default-on features.
 
 ---
 
-### Method 2: Direct Installation on the Router over SSH
+### Method 3: Direct Installation on the Router over SSH
 
 ```sh
 # 1. Copy the repo bundle to the router
-scp -O -r openhome-os root@<ROUTER_LAN_IP>:/tmp/github-jiohome-os
+scp -O -r openhome-os root@<ROUTER_LAN_IP>:/tmp/github-openhome-os
 
-# 2. Connect to the router
+# 2. SSH into the router and run the installer
 ssh root@<ROUTER_LAN_IP>
-cd /tmp/github-jiohome-os
-
-# 3. Preview (optional) and install
+cd /tmp/github-openhome-os
 sh openhome-os-smazumdar261-IN.sh --dry-run
 sh openhome-os-smazumdar261-IN.sh
 ```
 
-Select specific modules with `--features`:
+Install specific modules directly with `--features`:
 
 ```sh
-sh openhome-os-smazumdar261-IN.sh --features core_ui,client_monitor,smart_connect,wifi_schedule,dns_filtering,auto_updater
+sh openhome-os-smazumdar261-IN.sh --features core_ui,client_monitor,smart_connect,wifi_schedule,dns_filtering,qos_sqm,traffic_monitor,restore_guard,auto_updater
 ```
 
 ---
 
-## 🌐 Opening OpenHome OS After Install
+## Opening OpenHome OS After Install
 
 | URL | Purpose |
 |---|---|
@@ -162,40 +166,42 @@ sh openhome-os-smazumdar261-IN.sh --features core_ui,client_monitor,smart_connec
 | `http://<ROUTER_LAN_IP>/openhomeos/` | Direct OpenHome OS URL (`/jiohomeos/` also works) |
 | `http://<ROUTER_LAN_IP>/cgi-bin/luci/` | Stock OpenWrt LuCI recovery fallback |
 
-Sign in with your OpenWrt admin username (`root`) and router password (or leave blank if no root password is set yet). Hard-refresh with **`Ctrl+Shift+R`** after upgrades.
+Sign in with username **`root`** and your router password (leave blank if your fresh OpenWrt router has no root password yet, then set one in **System -> Administration**). Hard-refresh with **`Ctrl+Shift+R`** after upgrades.
 
 ---
 
-## 🔄 Keeping Your Routers Automatically Updated
+## Automatic Updates & Rollback
 
 Once installed with `auto_updater` (enabled by default):
-- Open **System → Firmware & Backup** (`#firmware`) to see your installed build/commit SHA, toggle **Automatic GitHub updates**, change the check interval (`Every 6 hours`, `Every 12 hours`, `Once daily`), trigger **Check GitHub Now / Update Now**, or **Rollback Previous**.
-- Existing router UCI configurations (`/etc/config/*`), Wi-Fi passwords, client names, and credentials (`/etc/adguard-overview.cred`, `/etc/nextdns-overview.cred`) are never overwritten during updates.
+- Open **System -> Firmware & Backup** (`#firmware`) to inspect the current build/commit SHA, toggle **Automatic GitHub updates**, change the interval (`Every 6 hours`, `Every 12 hours`, `Once daily`), trigger **Check GitHub Now / Update Now**, or click **Rollback Previous**.
+- Existing router UCI configs (`/etc/config/*`), Wi-Fi SSIDs/passwords, client labels, and credential files (`/etc/adguard-overview.cred`, `/etc/nextdns-overview.cred`) are never overwritten during updates.
 
 ---
 
-## 📦 Repository Layout
+## Repository Layout
 
-- `openhome-os-smazumdar261-IN.sh` — Idempotent OpenWrt installer supporting `apk` & `opkg`, `--destdir`, `--dry-run`, `--no-packages`, `--features`, and `--list-features`.
-- `install_openhome_router.py` — Cross-platform interactive Python installer wrapper.
-- `files/` — Root-relative router payload (`/www/claudejioidu/`, `/usr/libexec/`, `/usr/sbin/`, `/usr/local/sbin/`, `/etc/init.d/`, `/etc/hotplug.d/`, `/etc/config/` templates installed only when absent).
-- `luci-backups/` — Sanitized `/etc/luci-backups/` persistence mirror for `restore_luci_mods` (excludes live secrets/configs).
-- `templates/` & `extras/` — Safe credential examples (`*.example`), `crontab.snippet`, `rc.local.snippet`, and `sysupgrade.conf.reference`.
+- `go` — Cross-platform Bash one-line launcher (Linux, macOS, Android Termux, Windows Git Bash/WSL).
+- `go.ps1` — Windows PowerShell one-line launcher (`irm ... | iex`).
+- `install_openhome_router.py` — Interactive single-window GUI (`tkinter`) + TUI/CLI Python installer.
+- `openhome-os-smazumdar261-IN.sh` — Idempotent OpenWrt router installer (`apk` & `opkg`, `--destdir`, `--dry-run`, `--no-packages`, `--features`, `--list-features`).
+- `files/` — Root-relative router payload (`/www/claudejioidu/`, `/usr/libexec/`, `/usr/sbin/`, `/usr/local/sbin/`, `/etc/init.d/`, `/etc/hotplug.d/`, and generic `/etc/config/` templates installed only when absent).
+- `luci-backups/` — Sanitized `/etc/luci-backups/` mirror for `restore_luci_mods` persistence.
+- `templates/` & `extras/` — Placeholder-only credential examples (`*.example`), `crontab.snippet`, `rc.local.snippet`, and `sysupgrade.conf.reference`.
 - `screenshots/` — Visual showcase of OpenHome OS screens.
 - `docs/` — Audit and verification references.
 
 ---
 
-## 🔒 Privacy & Placeholder Safety
+## Privacy & Placeholder Safety
 
-No real router IPs, MAC addresses, WireGuard keys, NextDNS profile IDs, or passwords are included in this repository. All templates ship only `<YOUR_*>` placeholders. Credential files (`/etc/adguard-overview.cred`, `/etc/nextdns-overview.cred`) are created on the router with `0600` permissions only if absent.
+No personal router IPs, MAC addresses, WireGuard keys, NextDNS profile IDs, or credentials exist anywhere in this repository. All config templates contain `<YOUR_*>` placeholders only. Router credential files (`/etc/adguard-overview.cred`, `/etc/nextdns-overview.cred`) are created with `0600` permissions only if absent.
 
 ---
 
-## 📄 License
+## License
 
 Original **OpenHome OS** web UI, backends, installers, and automation scripts are Copyright (c) 2026 **[@smazumdar261-IN](https://github.com/smazumdar261-IN)** under [`LICENSE`](./LICENSE):
-- **Free to use & enhance:** you may use, modify, and build enhancements on top of OpenHome OS.
-- **Mandatory visible tribute:** every fork, website, or modified Web UI **must** display visible attribution crediting **OpenHome OS by [@smazumdar261-IN](https://github.com/smazumdar261-IN)** (`https://github.com/smazumdar261-IN/openhome-os`) on both its project page and in the web interface, and must mark modifications clearly.
-- **Educational & non-commercial:** provided strictly for educational/personal OpenWrt learning without any third-party brand endorsement.
+- **Free to use & enhance:** You may use, study, fork, and build enhancements on top of OpenHome OS.
+- **Mandatory visible tribute:** Every fork, website, or modified Web UI **must** display visible attribution crediting **OpenHome OS by [@smazumdar261-IN](https://github.com/smazumdar261-IN)** (`https://github.com/smazumdar261-IN/openhome-os`) on both its project page and in the web interface, and clearly mark modifications.
+- **Educational & non-commercial:** Provided strictly for educational/personal OpenWrt use without any third-party brand endorsement.
 - Upstream OpenWrt / LuCI helpers (`restore_luci_mods` and `luci-backups/view/*`) remain under their respective **Apache-2.0 / GPL-2.0** licenses.
