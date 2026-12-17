@@ -450,12 +450,12 @@ def select_features_interactive(features: List[Feature], force_plain: bool = Fal
 
 def confirm_wan_before_packages(wan_route: str, auto_yes: bool) -> Tuple[bool, bool]:
     """
-    Remind the user to connect internet to the WAN port before installing packages.
+    Confirm internet is connected to the router WAN port before installing required packages.
     Returns (proceed, use_no_packages).
     """
-    print("\n!! WAN Port Reminder:")
-    print("   Please make sure an active internet cable is plugged into the router's WAN port")
-    print("   before updating package lists and installing OpenHome OS features.")
+    print("\n!! WAN Internet Verification:")
+    print("   Required OpenWrt packages are about to be downloaded and installed.")
+    print("   Make sure an active internet cable is plugged into your router's WAN port.")
     if wan_route == "down":
         print("   Warning: the router currently reports no default WAN route (WAN appears down).")
 
@@ -464,20 +464,14 @@ def confirm_wan_before_packages(wan_route: str, auto_yes: bool) -> Tuple[bool, b
         return True, False
 
     if not sys.stdin.isatty():
-        print("xx Non-interactive stdin without --yes; pass --yes or --no-packages.", file=sys.stderr)
+        print("xx Non-interactive stdin without --yes; pass --yes to continue.", file=sys.stderr)
         return False, False
 
     ans = input("Is internet plugged into the WAN port and ready for package installation? [y/N]: ").strip().lower()
     if ans in ("y", "yes"):
         return True, False
 
-    choice = input(
-        "Package installation declined. Enter 's' to skip packages (--no-packages) or press Enter to stop: "
-    ).strip().lower()
-    if choice in ("s", "skip"):
-        print(">> Skipping package installation (--no-packages); deploying UI & scripts only.")
-        return True, True
-    print("Cancelled. Plug internet into the WAN port and rerun, or pass --no-packages.")
+    print("Cancelled. Connect active internet to the router's WAN port and run the installer again.")
     return False, False
 
 
@@ -567,25 +561,23 @@ def verify_web_ui(host: str, session: RouterSession) -> Tuple[bool, str]:
     return False, "Could not reach /openhomeos over HTTP/HTTPS (check firewall/uhttpd or router LAN routing)."
 
 
-def early_wan_port_warning() -> Tuple[bool, bool]:
+def early_wan_port_warning() -> bool:
     """
-    Warn the user up-front before starting installation to connect internet to the WAN port.
-    Returns (proceed, skip_packages).
+    Warn the user up-front to plug LAN (PC <-> router) and WAN (internet <-> router)
+    before starting OpenHome OS installation so required OpenWrt packages install cleanly.
     """
-    print("!! IMPORTANT — Connect Router WAN Port First:")
-    print("   Before starting OpenHome OS installation, plug an active internet cable")
-    print("   into your OpenWrt router's WAN port so required packages (Web UI, QoS,")
-    print("   Smart Connect, DNS failover, and traffic stats) can download cleanly.")
+    print("!! BEFORE YOU START — Connect Cables First:")
+    print("   1. Plug a LAN cable from this PC into a LAN port on your OpenWrt router.")
+    print("   2. Plug an active internet cable into your router's WAN port.")
+    print("   Required OpenWrt packages (Web UI, QoS, Smart Connect, DNS failover,")
+    print("   Traffic Stats) will install automatically and cannot install without WAN.")
     if not sys.stdin.isatty():
-        return True, False
-    ans = input("Press Enter once WAN internet is connected (or 's' to skip packages, 'q' to quit): ").strip().lower()
+        return True
+    ans = input("Press Enter once LAN & WAN cables are connected (or 'q' to quit): ").strip().lower()
     if ans in ("q", "quit"):
-        print("Cancelled. Connect your router's WAN port to internet and run again.")
-        return False, False
-    if ans in ("s", "skip"):
-        print(">> Continuing with --no-packages (packages will not be downloaded).")
-        return True, True
-    return True, False
+        print("Cancelled. Connect your LAN & WAN cables and run the installer again.")
+        return False
+    return True
 
 
 def download_remote_bundle(dest_dir: Path) -> Path:
@@ -651,13 +643,9 @@ def main(argv: Optional[List[str]] = None) -> int:
 
         print(f"Bundle: {bundle_dir} ({len(features)} functions discovered)\n")
 
-        early_no_pkgs = args.no_packages
         if not args.yes and not args.dry_run and not args.no_packages:
-            ok_start, skip_pkgs = early_wan_port_warning()
-            if not ok_start:
+            if not early_wan_port_warning():
                 return 0
-            if skip_pkgs:
-                early_no_pkgs = True
 
         try:
             raw_host = args.host or input("\nTarget OpenWrt router IP: ")
@@ -704,7 +692,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 f"free={info.get('OVERLAY_FREE', '?')} | wan={info.get('WAN_ROUTE', '?')} | "
                 f"existing_ui={info.get('EXISTING_UI', '?')}"
             )
-            effective_no_packages = early_no_pkgs
+            effective_no_packages = args.no_packages
             if not effective_no_packages and not args.dry_run:
                 ok_wan, skip_pkgs = confirm_wan_before_packages(info.get("WAN_ROUTE", "unknown"), args.yes)
                 if not ok_wan:
@@ -761,6 +749,13 @@ def main(argv: Optional[List[str]] = None) -> int:
 
             ok, msg = verify_web_ui(host, session)
             print(f"\n{'>>' if ok else '!!'} {msg}")
+            if ok:
+                print("\n" + "+" + "-" * 64 + "+")
+                print("| Thank you for installing OpenHome OS!                          |")
+                print("| Please rate / star my project on GitHub if you like it:        |")
+                print(f"|   {GITHUB_REPO:<61}|")
+                print("| And please share it with your OpenWrt friends!                 |")
+                print("+" + "-" * 64 + "+")
             return 0 if ok else 2
         except KeyboardInterrupt:
             print("\nInterrupted.", file=sys.stderr)

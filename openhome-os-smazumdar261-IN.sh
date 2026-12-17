@@ -28,19 +28,19 @@
 # Feature registry (parsed by install_openhome_router.py and --list-features):
 # Format: # @FEATURE <id>|<default:on|off>|<required:0|1>|<label>|<packages>|<description>
 # @FEATURE core_ui|on|1|Core Router Web Interface|rpcd rpcd-mod-file rpcd-mod-luci rpcd-mod-ucode rpcd-mod-iwinfo rpcd-mod-rpcsys ucode ucode-mod-fs lua libuci-lua libubus-lua luci-lib-jsonc curl jsonfilter luci-base uhttpd uhttpd-mod-ubus ca-bundle iwinfo iw wifi-scripts irqbalance rpcd-mod-rrdns luci-light|Main OpenHome OS web dashboard (/openhomeos & root /), 6h Wi-Fi channel optimizer, sysopt optimizer, and LuCI fallback.
-# @FEATURE client_monitor|on|0|Connected Devices & Parental Controls|conntrack|Shows phones/PCs with friendly names and brands, lets you pause/block devices, and tracks live speed.
-# @FEATURE smart_connect|on|0|Smart Wi-Fi Band Steering (usteer)|usteer luci-app-usteer|Helps devices roam smoothly between 2.4 GHz and 5 GHz (Wi-Fi channel optimizer stays active either way).
-# @FEATURE wifi_schedule|on|0|Scheduled Wi-Fi Off / On Timer||Lets you automatically turn Wi-Fi off overnight or while away and back on at set times.
-# @FEATURE dns_filtering|on|0|Ad Blocking & Encrypted DNS (NextDNS)|https-dns-proxy adblock-fast luci-app-adblock-fast|One-click safe DNS presets, encrypted NextDNS protection, and network-wide ad blocking.
+# @FEATURE client_monitor|on|1|Connected Devices & Parental Controls|conntrack|Shows phones/PCs with friendly names and brands, lets you pause/block devices, and tracks live speed.
+# @FEATURE smart_connect|on|1|Smart Wi-Fi Band Steering (usteer)|usteer luci-app-usteer|Helps devices roam smoothly between 2.4 GHz and 5 GHz (Wi-Fi channel optimizer stays active either way).
+# @FEATURE wifi_schedule|on|1|Scheduled Wi-Fi Off / On Timer||Lets you automatically turn Wi-Fi off overnight or while away and back on at set times.
+# @FEATURE dns_filtering|on|1|Ad Blocking & Encrypted DNS (NextDNS)|https-dns-proxy adblock-fast luci-app-adblock-fast|One-click safe DNS presets, encrypted NextDNS protection, and automatic loop-free DNS failover.
 # @FEATURE adguard_lan|on|0|Per-Device AdGuard Filtering||Lets you route chosen home devices through AdGuard Home and view filtering stats.
-# @FEATURE qos_sqm|on|0|Smart Speed Fairness & Priority (QoS)|sqm-scripts kmod-sched-cake|Keeps video calls and gaming smooth when someone else downloads large files.
-# @FEATURE traffic_monitor|on|0|Monthly Data & Usage History|nlbwmon luci-app-nlbwmon|Records daily and monthly data usage per device so you can see who uses the most data.
+# @FEATURE qos_sqm|on|1|Smart Speed Fairness & Priority (QoS)|sqm-scripts kmod-sched-cake|Keeps video calls and gaming smooth when someone else downloads large files.
+# @FEATURE traffic_monitor|on|1|Monthly Data & Usage History|nlbwmon luci-app-nlbwmon|Records daily and monthly data usage per device so you can see who uses the most data.
 # @FEATURE wireguard_vps|on|0|VPN Tunnel & Backup DNS Failover|wireguard-tools kmod-wireguard tinyproxy|Adds WireGuard VPN tools, proxy helper, and automatic backup DNS if the tunnel drops.
 # @FEATURE network_tools|on|0|Dual WAN Backup, DDNS, WOL & Terminal|mwan3 ddns-scripts watchcat etherwake ttyd|Backup internet failover, dynamic domain updates, auto connection recovery, Wake-on-LAN, and web terminal.
 # @FEATURE protection_upnp_dlna|on|0|Intrusion Blocker, UPnP & USB Media|banip miniupnpd-nftables minidlna|Blocks malicious IPs, enables gaming UPnP, and shares USB storage over DLNA.
-# @FEATURE restore_guard|on|0|Settings Protection & Memory Cleanup|zram-swap|Keeps custom UI pages intact after reboots/updates, runs daily backups, and cleans memory every 6 hours.
-# @FEATURE auto_updater|on|0|Automatic Dashboard Updates & Rollback||Checks daily for OpenHome OS dashboard updates and keeps a quick rollback copy if needed.
-# @FEATURE extra_optional|off|0|Extra File Sharing & OpenVPN (Optional)|openvpn-openssl ksmbd-server|Optional SMB file server and OpenVPN; safely skipped if your firmware feed lacks kernel drivers.
+# @FEATURE restore_guard|on|1|Settings Protection & Memory Cleanup|zram-swap|Keeps custom UI pages intact after reboots/updates, runs daily backups, and cleans memory every 6 hours.
+# @FEATURE auto_updater|on|1|Automatic Dashboard Updates & Rollback||Checks daily for OpenHome OS dashboard updates and keeps a quick rollback copy if needed.
+# @FEATURE extra_optional|on|0|Extra File Sharing & OpenVPN|openvpn-openssl ksmbd-server|SMB file server and OpenVPN; safely skipped if your firmware feed lacks kernel drivers.
 
 set -u
 
