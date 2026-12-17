@@ -59,9 +59,13 @@ Browse all screenshots in [`screenshots/`](./screenshots).
 |---|---|
 | ![Overview Light Mode](./screenshots/Screenshot_from_2026-12-17_01-08-41.png) | ![Overview Dark Mode](./screenshots/Screenshot_from_2026-12-17_01-10-10.png) |
 
-| Consumer Login Screen (Light / Dark + Password Save) | Client Monitor & Live Traffic |
+| Consumer Login Screen — Light Mode (+ Password Save) | Consumer Login Screen — Dark Mode (+ Password Save) |
 |---|---|
-| ![Login Screen](./screenshots/Screenshot_from_2026-12-17_00-29-11.png) | ![Client Monitor](./screenshots/Screenshot_from_2026-12-17_00-32-13.png) |
+| ![Login Light Mode](./screenshots/login-light-mode.png) | ![Login Dark Mode](./screenshots/login-dark-mode.png) |
+
+| Client Monitor & Live Traffic | One-Click DNS, NextDNS & AdGuard Home |
+|---|---|
+| ![Client Monitor](./screenshots/Screenshot_from_2026-12-17_00-32-13.png) | ![DNS and Ad Blocking](./screenshots/Screenshot_from_2026-12-17_00-36-29.png) |
 
 | Main Router — Wireless True Mesh (`#mesh`) | Main Router — LAN True Mesh (`#mesh`) |
 |---|---|
@@ -70,10 +74,6 @@ Browse all screenshots in [`screenshots/`](./screenshots).
 | Mesh Node — Wireless True Mesh (Sidebar Locked) | Mesh Node — LAN True Mesh (`WAN → LAN` + Announcement) |
 |---|---|
 | ![Mesh Node Wireless True Mesh](./screenshots/easymesh-mesh-node-wireless-mesh.png) | ![Mesh Node LAN True Mesh](./screenshots/easymesh-mesh-node-lan-mesh.png) |
-
-| One-Click DNS, NextDNS & AdGuard Home | Smart Connect & Channel Analysis |
-|---|---|
-| ![DNS and Ad Blocking](./screenshots/Screenshot_from_2026-12-17_00-36-29.png) | ![EasyMesh and Roaming](./screenshots/Screenshot_from_2026-12-17_00-34-05.png) |
 
 ---
 
