@@ -1,9 +1,19 @@
 // Wi-Fi & Mesh pages: wireless, guest, mesh, extend, wifi-schedule, channel-analysis
 import { ubusCall, uciGet, uciSet, uciAdd, uciDelete, uciCommit, uciApply, uciConfirm, uciRevert, fileExec } from '../ubus.js?v=11';
 import { esc, ic, head, panel as basePanel, row, inp, sel, tg, acts, tiles, kv, adv, seg, tbl, btn, bd, sigHtml, toast, openModal, openKeep } from '../ui.js?v=9';
-import { safeCall, safeUci, bandLabel, dbmToBars, fetchSnapshot, getWirelessStatus, confirmModal } from './shared.js?v=13';
+import { safeCall, safeUci, bandLabel, dbmToBars, fetchSnapshot, getWirelessStatus, confirmModal } from './shared.js?v=14';
 import { ico } from './icons.js?v=1';
 import { loadCaps, describeCaps, chip } from './wifi-caps.js?v=1';
+
+async function applyUciSafe(timeout = 90) {
+  try {
+    await uciApply(true, timeout);
+    return true;
+  } catch (err) {
+    if (/NO_DATA/i.test(String(err?.message || ''))) return false;
+    throw err;
+  }
+}
 
 // ---- Channel spectrum chart: real-pixel SVG, dBm axis, filled AP shapes, congestion strip ----
 const SPEC_BANDS = {
@@ -545,11 +555,20 @@ export function registerWifiPages(registerRoute) {
       el.querySelectorAll('[data-new-slot]').forEach((b) => { b.onclick = () => createSlot(b.dataset.newSlot, b); });
       el.querySelectorAll('[data-del-if]').forEach((b) => {
         b.onclick = () => confirmModal('Delete Wi-Fi SSID', `Remove wireless interface "${b.dataset.delIf}" from the ${label} radio?`, 'Delete', true, async () => {
-          await uciDelete('wireless', b.dataset.delIf);
-          await uciCommit('wireless');
-          await safeCall('openwrt.services', 'wifi_apply');
-          toast('SSID removed');
-          await load();
+          try {
+            await uciDelete('wireless', b.dataset.delIf).catch((err) => {
+              if (!/NOT_FOUND|NO_DATA/i.test(String(err?.message || ''))) throw err;
+            });
+            await uciCommit('wireless').catch((err) => {
+              if (!/NO_DATA/i.test(String(err?.message || ''))) throw err;
+            });
+            await safeCall('openwrt.services', 'wifi_apply');
+            toast('SSID removed');
+            slotSel = '';
+            await load();
+          } catch (err) {
+            toast(`Failed to remove SSID: ${err.message}`);
+          }
         });
       });
       el.querySelectorAll('.js-discard').forEach((b) => { b.onclick = () => load(); });
@@ -661,13 +680,18 @@ export function registerWifiPages(registerRoute) {
           else await uciDelete('wireless', i.id, 'macaddr').catch(() => null);
           await uciSet('wireless', i.id, vals);
         }
-        await uciApply(true, 90);
+        const needsConfirm = await applyUciSafe(90);
         await safeCall('openwrt.services', 'wifi_apply');
-        openKeep({
-          seconds: 90,
-          onKeep: async () => { await uciConfirm(); toast(`${label} Wi-Fi settings saved`); await load(); },
-          onRevert: async () => { await uciRevert().catch(() => null); toast('Reverted Wi-Fi changes'); await load(); },
-        });
+        if (needsConfirm) {
+          openKeep({
+            seconds: 90,
+            onKeep: async () => { await uciConfirm(); toast(`${label} Wi-Fi settings saved`); await load(); },
+            onRevert: async () => { await uciRevert().catch(() => null); toast('Reverted Wi-Fi changes'); await load(); },
+          });
+        } else {
+          toast(`${label} Wi-Fi settings applied`);
+          await load();
+        }
       } catch (err) {
         toast(`Failed to apply: ${err.message}`);
       } finally {
@@ -943,23 +967,28 @@ export function registerWifiPages(registerRoute) {
           await uciSet('usteer', data.usteerSec, { enabled: '0' });
           await uciDelete('usteer', data.usteerSec, 'ssid_list').catch(() => null);
         }
-        await uciApply(true, 90);
+        const needsConfirm = await applyUciSafe(90);
         await safeCall('openwrt.services', 'wifi_apply');
         await fileExec('/etc/init.d/usteer', [master ? 'restart' : 'stop']).catch(() => null);
-        openKeep({
-          seconds: 90,
-          onKeep: async () => {
-            await uciConfirm();
-            toast(master ? `Smart Connect on · ${name}` : 'Smart Connect off');
-            await load();
-          },
-          onRevert: async () => {
-            await uciRevert().catch(() => null);
-            await fileExec('/etc/init.d/usteer', ['restart']).catch(() => null);
-            toast('Reverted Smart Connect changes');
-            await load();
-          },
-        });
+        if (needsConfirm) {
+          openKeep({
+            seconds: 90,
+            onKeep: async () => {
+              await uciConfirm();
+              toast(master ? `Smart Connect on · ${name}` : 'Smart Connect off');
+              await load();
+            },
+            onRevert: async () => {
+              await uciRevert().catch(() => null);
+              await fileExec('/etc/init.d/usteer', ['restart']).catch(() => null);
+              toast('Reverted Smart Connect changes');
+              await load();
+            },
+          });
+        } else {
+          toast(master ? `Smart Connect on · ${name}` : 'Smart Connect off');
+          await load();
+        }
       } catch (err) {
         toast(`Failed: ${err.message}`);
       } finally {
@@ -1108,14 +1137,18 @@ export function registerWifiPages(registerRoute) {
             if (oldSta?.[0]) await uciSet('wireless', oldSta[0], staVals);
             else await uciAdd('wireless', 'wifi-iface', 'wwan_sta', staVals);
 
-            await uciApply(true, 90);
+            const needsConfirm = await applyUciSafe(90);
             step = 3;
             render();
-            openKeep({
-              seconds: 90,
-              onKeep: async () => { await uciConfirm(); toast('Wi-Fi Extender connected and saved!'); },
-              onRevert: async () => { await uciRevert().catch(() => null); step = 1; toast('Settings reverted to previous state'); render(); },
-            });
+            if (needsConfirm) {
+              openKeep({
+                seconds: 90,
+                onKeep: async () => { await uciConfirm(); toast('Wi-Fi Extender connected and saved!'); },
+                onRevert: async () => { await uciRevert().catch(() => null); step = 1; toast('Settings reverted to previous state'); render(); },
+              });
+            } else {
+              toast('Wi-Fi Extender settings applied');
+            }
           } catch (err) {
             toast(`Failed: ${err.message}`);
             e.currentTarget.disabled = false;
@@ -1280,13 +1313,18 @@ export function registerWifiPages(registerRoute) {
         if (Number(curNum) === best) { toast(`Already on channel ${best}`); return; }
         try {
           await uciSet('wireless', target, { channel: String(best) });
-          await uciApply(true, 90);
+          const needsConfirm = await applyUciSafe(90);
           await safeCall('openwrt.services', 'wifi_apply');
-          openKeep({
-            seconds: 90,
-            onKeep: async () => { await uciConfirm(); toast(`Channel ${best} saved on ${target}`); doScan(); },
-            onRevert: async () => { await uciRevert().catch(() => null); toast('Reverted the channel change'); doScan(); },
-          });
+          if (needsConfirm) {
+            openKeep({
+              seconds: 90,
+              onKeep: async () => { await uciConfirm(); toast(`Channel ${best} saved on ${target}`); doScan(); },
+              onRevert: async () => { await uciRevert().catch(() => null); toast('Reverted the channel change'); doScan(); },
+            });
+          } else {
+            toast(`Channel ${best} active on ${target}`);
+            doScan();
+          }
         } catch (err) {
           toast(`Error: ${err.message}`);
         }

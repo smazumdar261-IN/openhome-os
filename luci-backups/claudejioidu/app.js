@@ -1,11 +1,11 @@
 // OpenHome OS — Pure ES Design Application Entry & Router
 import { login, logout, restoreSession, setAuthExpiredHandler, ubusCall, sanitizeName } from './ubus.js?v=11';
 import { esc, ic, toast } from './ui.js?v=9';
-import { registerGeneralPages } from './pages/general.js?v=34';
+import { registerGeneralPages } from './pages/general.js?v=35';
 import { registerProtectionPage } from './pages/protection.js?v=12';
 import { registerMapPage } from './pages/map.js?v=12';
 import { registerClientPages } from './pages/clients.js?v=20';
-import { registerWifiPages } from './pages/wifi.js?v=22';
+import { registerWifiPages } from './pages/wifi.js?v=23';
 import { registerMeshPage } from './pages/mesh.js?v=4';
 import { registerSchedulePage } from './pages/wifi-schedule.js?v=3';
 import { registerNetworkPages } from './pages/network.js?v=18';
@@ -14,7 +14,7 @@ import { registerFirewallPage } from './pages/firewall.js?v=5';
 import { registerDnsPages } from './pages/dns.js?v=18';
 import { registerServicePages } from './pages/services.js?v=15';
 import { registerSystemPages } from './pages/system.js?v=23';
-import { confirmModal, detectModel } from './pages/shared.js?v=13';
+import { confirmModal, detectModel } from './pages/shared.js?v=14';
 
 const GROUPS = [
   {

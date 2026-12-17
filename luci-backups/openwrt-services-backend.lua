@@ -179,6 +179,30 @@ local function sys_overview()
             local assoc = tonumber(trim(cmd_out("iwinfo " .. dev .. " assoclist 2>/dev/null | grep -c '^[0-9A-Fa-f]'"))) or 0
             local ch_str, freq_str = info:match("Channel:%s*(%d+)%s*%(([^%)]+)%)")
             local ch = tonumber(ch_str) or tonumber(info:match("Channel:%s*(%d+)")) or 0
+            local freq_txt = trim(freq_str or info:match("Frequency:%s*([%d%.]+%s*GHz)") or "")
+            local htmode = info:match("HT Mode:%s*(%S+)") or ""
+            local iw_freq_mhz = tonumber(freq_txt:match("([%d%.]+)%s*GHz") or 0)
+            if iw_freq_mhz and iw_freq_mhz > 0 then iw_freq_mhz = iw_freq_mhz * 1000 else iw_freq_mhz = 0 end
+            if ch == 0 or htmode == "" or htmode == "NOHT" then
+                local iwdev = cmd_out("iw dev " .. dev .. " info 2>/dev/null")
+                local dch, dfreq = iwdev:match("channel%s+(%d+)%s*%((%d+)%s*MHz%)")
+                if ch == 0 and tonumber(dch) then ch = tonumber(dch) end
+                if iw_freq_mhz == 0 and tonumber(dfreq) then
+                    iw_freq_mhz = tonumber(dfreq)
+                    if freq_txt == "" then freq_txt = string.format("%.3f GHz", iw_freq_mhz / 1000) end
+                end
+                local dw = iwdev:match("width:%s*(%d+)%s*MHz")
+                if (htmode == "" or htmode == "NOHT") and dw then htmode = dw .. " MHz" end
+            end
+            local hwmode = trim(info:match("HW Mode%(s%):%s*([^\r\n]+)") or "")
+            local band = "5g"
+            if (ch > 0 and ch <= 14) or (iw_freq_mhz > 2000 and iw_freq_mhz < 3000) then
+                band = "2g"
+            elseif iw_freq_mhz >= 5900 then
+                band = "6g"
+            elseif ch == 0 and iw_freq_mhz == 0 and hwmode:match("[bg]") and not hwmode:match("ac") and not hwmode:match("11a") then
+                band = "2g"
+            end
             local br = trim(info:match("Bit Rate:%s*([^\r\n]+)") or "")
             if br == "" or br == "unknown" then br = "Auto" end
             wifi[#wifi + 1] = {
@@ -186,14 +210,14 @@ local function sys_overview()
                 essid = info:match('ESSID:%s*"([^"]*)"') or "",
                 bssid = (info:match("Access Point:%s*([0-9A-Fa-f:]+)") or ""):upper(),
                 channel = ch,
-                freq = trim(freq_str or info:match("Frequency:%s*([%d%.]+%s*GHz)") or ""),
-                htmode = info:match("HT Mode:%s*(%S+)") or "",
+                freq = freq_txt,
+                htmode = htmode,
                 txpower = tonumber(info:match("Tx%-Power:%s*(%d+)")) or 0,
                 noise = tonumber(info:match("Noise:%s*(-?%d+)")) or nil,
                 bitrate = br,
                 encryption = trim(info:match("Encryption:%s*([^\r\n]+)") or ""),
-                hwmode = trim(info:match("HW Mode%(s%):%s*([^\r\n]+)") or ""),
-                band = (ch > 0 and ch <= 14) and "2g" or "5g",
+                hwmode = hwmode,
+                band = band,
                 clients = assoc
             }
         end

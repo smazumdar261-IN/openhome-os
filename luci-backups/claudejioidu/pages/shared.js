@@ -169,26 +169,46 @@ export async function fetchSnapshot({ period = 'current', includePeriod = false 
   // Build interface -> metadata & hostapd/iwinfo active stations
   const ifMap = new Map(); // ifname -> { ssid, band, freq, channel, radio, secId, up }
   const ssids = [];
+  const radios = [];
   const uciIfaces = Object.entries(uciWifi)
     .filter(([, v]) => v?.['.type'] === 'wifi-iface')
     .map(([id, v]) => ({ id, ...v }));
+  const slotRank = (id) => (/^default_radio/.test(id) ? 0 : 1);
+  const slotMap = new Map();
+  for (const rId of [...new Set(uciIfaces.map((u) => u.device).filter(Boolean))]) {
+    const rList = uciIfaces.filter((u) => u.device === rId && u.mode !== 'sta')
+      .slice().sort((a, b) => slotRank(a.id) - slotRank(b.id));
+    rList.forEach((u, idx) => slotMap.set(u.id, idx + 1));
+  }
 
   if (wireless && typeof wireless === 'object') {
     for (const [radioName, radio] of Object.entries(wireless)) {
       const cfg = radio?.config || {};
-      const radioBand = bandLabel(null, cfg.band || cfg.hwmode);
+      const radioBand = bandLabel(0, cfg.band || (Number(cfg.channel) > 14 ? '5g' : '2g'));
+      radios.push({
+        id: radioName,
+        band: radioBand,
+        channel: cfg.channel || 'auto',
+        htmode: cfg.htmode || '',
+        txpower: cfg.txpower ?? null,
+        disabled: Boolean(radio?.disabled || uciWifi[radioName]?.disabled === '1'),
+        up: Boolean(radio?.up),
+      });
       for (const iface of radio?.interfaces || []) {
         const icfg = iface?.config || {};
         const uciMatch = uciIfaces.find((u) => (iface.section && u.id === iface.section) || (u.device === radioName && u.ssid === icfg.ssid));
         const ifname = iface?.ifname || '';
-        const band = bandLabel(radio?.config?.channel === 'auto' ? null : null, cfg.band) || radioBand;
+        const secId = iface?.section || uciMatch?.id || ifname || `${radioName}-${ssids.length}`;
+        const rawNet = icfg.network ?? uciMatch?.network ?? 'lan';
         const entry = {
-          id: iface?.section || uciMatch?.id || ifname || `${radioName}-${ssids.length}`,
+          id: secId,
+          slot: slotMap.get(secId) || 0,
           radio: radioName,
           ifname,
-          ssid: icfg.ssid || uciMatch?.ssid || '',
+          ssid: String(icfg.ssid ?? uciMatch?.ssid ?? '').trim(),
           mode: icfg.mode || uciMatch?.mode || 'ap',
-          band: bandLabel(0, cfg.band || (Number(cfg.channel) > 14 ? '5g' : '2g')),
+          network: Array.isArray(rawNet) ? (rawNet[0] || 'lan') : String(rawNet || 'lan'),
+          band: radioBand,
           channel: cfg.channel || 'auto',
           disabled: String(uciMatch?.disabled ?? (radio?.disabled ? '1' : '0')) === '1' || Boolean(radio?.disabled),
           up: Boolean(radio?.up && ifname),
@@ -205,13 +225,28 @@ export async function fetchSnapshot({ period = 'current', includePeriod = false 
   for (const u of uciIfaces) {
     if (!ssids.some((s) => s.id === u.id)) {
       const rCfg = uciWifi[u.device] || {};
+      const rBand = bandLabel(0, rCfg.band || (Number(rCfg.channel) > 14 ? '5g' : '2g'));
+      if (u.device && !radios.some((r) => r.id === u.device)) {
+        radios.push({
+          id: u.device,
+          band: rBand,
+          channel: rCfg.channel || 'auto',
+          htmode: rCfg.htmode || '',
+          txpower: rCfg.txpower ?? null,
+          disabled: String(rCfg.disabled || '0') === '1',
+          up: false,
+        });
+      }
+      const rawNet = u.network ?? 'lan';
       ssids.push({
         id: u.id,
+        slot: slotMap.get(u.id) || 0,
         radio: u.device || '',
         ifname: '',
-        ssid: u.ssid || '(unnamed)',
+        ssid: String(u.ssid || '').trim(),
         mode: u.mode || 'ap',
-        band: bandLabel(0, rCfg.band || (Number(rCfg.channel) > 14 ? '5g' : '2g')),
+        network: Array.isArray(rawNet) ? (rawNet[0] || 'lan') : String(rawNet || 'lan'),
+        band: rBand,
         channel: rCfg.channel || 'auto',
         disabled: String(u.disabled || '0') === '1',
         up: false,
@@ -409,6 +444,7 @@ export async function fetchSnapshot({ period = 'current', includePeriod = false 
     wan,
     wanDev: wan?.l3_device || wan?.device || 'eth1',
     netDev,
+    radios,
     ssids,
     clients,
     has6GHz: ssids.some((s) => s.band === '6 GHz') || clients.some((c) => c.band === '6 GHz'),

@@ -7,7 +7,7 @@
 // Every state is detected on the router (openwrt.services wifi_caps, wireless UCI, ubus).
 import { uciSet, uciApply, uciConfirm, uciRevert, fileRead } from '../ubus.js?v=11';
 import { esc, ic, head, panel, row, inp, tg, seg, bd, toast, openKeep } from '../ui.js?v=9';
-import { safeCall, safeUci, confirmModal } from './shared.js?v=13';
+import { safeCall, safeUci, confirmModal } from './shared.js?v=14';
 import { ico } from './icons.js?v=1';
 import { loadCaps, capsProblem, describeCaps, capsTable, chip, apIfaces, roamingStats, copyText } from './wifi-caps.js?v=1';
 

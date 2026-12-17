@@ -3,7 +3,7 @@
 // v3: dual-method left card + router/firewall Protection & Bypass Summary.
 import { uciGet, uciSet, uciCommit, fileExec, fileRead } from '../ubus.js?v=11';
 import { esc, ic, head, tg, adv, toast } from '../ui.js?v=9';
-import { safeCall } from './shared.js?v=13';
+import { safeCall } from './shared.js?v=14';
 import { ico, statusDot } from './icons.js?v=1';
 
 const nw = (t) => `<span class="nw">${esc(String(t))}</span>`;

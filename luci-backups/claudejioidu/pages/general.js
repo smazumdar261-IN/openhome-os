@@ -12,7 +12,7 @@ const flagOn = (v) => v === true || v === 1 || ['1', 'on', 'true', 'enabled', 'y
 const flagOff = (v) => v === false || v === 0 || ['0', 'off', 'false', 'disabled', 'no'].includes(String(v).toLowerCase());
 // panel() with a leading icon in the title (same markup otherwise)
 const ipanel = (icon, title, body, right = '', cls = '') => panel(title, body, right, cls).replace('<h2>', `<h2>${ic(icon)}`);
-import { safeCall, safeUci, fetchSnapshot } from './shared.js?v=13';
+import { safeCall, safeUci, fetchSnapshot } from './shared.js?v=14';
 import { createLiveChart } from './livechart.js?v=1';
 
 // Last known WAN rate, per browser tab. Kills the 0 Mbps flash on reload and on
@@ -578,7 +578,7 @@ export function registerGeneralPages(register) {
       // 5. Side-by-Side 2.4 GHz Wi-Fi & 5 GHz Wi-Fi Panels (matching 11-23-38 + interactive switches)
       const sysWifi = Array.isArray(ov?.wifi) ? ov.wifi : [];
       // Smart Connect: flag from router, or the same non-guest SSID on both bands
-      const normalSsids = snap.ssids.filter((s) => s.ssid && s.network !== 'guest');
+      const normalSsids = snap.ssids.filter((s) => s.mode !== 'sta' && !s.disabled && s.ssid && s.network !== 'guest');
       const n24 = normalSsids.filter((s) => s.band === '2.4 GHz');
       const n5 = normalSsids.filter((s) => s.band === '5 GHz');
       const truthy = (v) => v === true || v === 1 || ['1', 'on', 'true', 'enabled'].includes(String(v).toLowerCase());
@@ -607,16 +607,25 @@ export function registerGeneralPages(register) {
           </div>`;
         }).join('')}</div>`, bd('Smart Connect Active', 'good'), 'ov-sc') : '';
       const renderBandCard = (bandTitle, bandKey) => {
+        const bCode = bandCode(bandKey);
         const allBand = snap.ssids.filter((s) => s.band === bandKey && s.mode !== 'sta');
-        const bandSsids = allBand.filter((s) => !mergedIds.has(s.id));
-        const activeNamed = allBand.filter((s) => !s.disabled && s.ssid && s.ssid !== '(unnamed)');
-        const hasSc = allBand.some((s) => mergedIds.has(s.id));
-        const bandLive = sysWifi.filter((w) => (bandKey === '2.4 GHz' ? w.band === '2g' : w.band === '5g'));
+        const radioCfg = (snap.radios || []).find((r) => r.band === bandKey) || {};
+        // Enabled, named SSIDs on this band (aligned to SSID 1 / SSID 2 / SSID 3 slots)
+        const enabledBand = allBand.filter((s) => !s.disabled && Boolean(s.ssid));
+        const scOnBand = enabledBand.filter((s) => mergedIds.has(s.id));
+        const extraSsids = enabledBand.filter((s) => !mergedIds.has(s.id));
+        const ifnSet = new Set(allBand.map((s) => s.ifname).filter(Boolean));
+        const bandLive = sysWifi.filter((w) => (w.dev && ifnSet.has(w.dev)) || w.band === bCode);
         const w0 = bandLive[0] || {};
-        const anyUp = allBand.some((s) => !s.disabled && s.up);
-        const countBadge = bandSsids.length === 0 && hasSc
-          ? '<span class="badge nw">Smart Connect only</span>'
-          : `<span class="badge nw">${activeNamed.length} active${allBand.length > activeNamed.length ? ` · ${allBand.length} configured` : ''}</span>`;
+        const anyUp = enabledBand.some((s) => s.up) || Boolean(radioCfg.up && enabledBand.length);
+        const slotLabels = enabledBand.map((s, idx) => `SSID ${s.slot > 0 ? s.slot : idx + 1}`);
+        const slotBadge = slotLabels.length
+          ? `<span class="badge nw">${esc(slotLabels.join(' · '))}</span>`
+          : '<span class="badge nw">Off</span>';
+        const chVal = w0.channel > 0
+          ? (w0.freq ? `${w0.channel} (${w0.freq})` : String(w0.channel))
+          : (radioCfg.channel || allBand[0]?.channel || 'Auto');
+        const chShort = w0.channel > 0 ? `Ch ${w0.channel}` : (radioCfg.channel && radioCfg.channel !== 'auto' ? `Ch ${radioCfg.channel}` : 'Auto');
         return ipanel('wifi', bandTitle, `
           <div class="kv2">
             <div>${kv([
@@ -625,30 +634,26 @@ export function registerGeneralPages(register) {
               ['Noise floor', w0.noise != null ? `${w0.noise}${NB}dBm` : '—'],
             ])}</div>
             <div>${kv([
-              ['Channel', esc(w0.freq ? `${w0.channel} (${w0.freq})` : (allBand[0]?.channel || 'Auto'))],
-              ['Width', esc(w0.htmode || '—')],
-              ['Transmit power', w0.txpower != null ? `${w0.txpower}${NB}dBm` : '—'],
+              ['Channel', esc(chVal)],
+              ['Width', esc(w0.htmode || radioCfg.htmode || '—')],
+              ['Transmit power', w0.txpower ? `${w0.txpower}${NB}dBm` : (radioCfg.txpower ? `${radioCfg.txpower}${NB}dBm` : '—')],
             ])}</div>
           </div>
-          ${bandSsids.map((s) => {
-            const lw = sysWifi.find((w) => w.dev === s.ifname || (w.essid === s.ssid && w.band === (bandKey === '2.4 GHz' ? '2g' : '5g')));
+          ${extraSsids.map((s, idx) => {
+            const lw = sysWifi.find((w) => w.dev === s.ifname || (w.essid === s.ssid && w.band === bCode));
             const devCnt = Math.max(s.clients, Number(lw?.clients || 0));
-            const hasName = Boolean(s.ssid && s.ssid !== '(unnamed)');
-            const ssidLabel = hasName
-              ? `<b>${esc(s.ssid)}</b>`
-              : `<b style="color:var(--warn-ink)">(Unnamed SSID)</b>`;
-            const hintLine = hasName
-              ? `Security: ${esc(lw?.encryption || s.encryption || '—')}`
-              : `No SSID set (${esc(s.id)}) — name or remove it in Wi-Fi Settings`;
+            const slotTxt = `SSID ${s.slot > 0 ? s.slot : idx + 1}`;
             return `<div class="ssid">
               <div class="nm">
-                <div>${ssidLabel}${bd(s.network === 'guest' ? 'Guest' : 'Main')}${devCnt ? bd(`${devCnt} device${devCnt === 1 ? '' : 's'}`, 'good') : '<span class="sub">0 devices</span>'}</div>
-                <div class="hint">${hintLine}</div>
+                <div><b>${esc(s.ssid)}</b>${bd(slotTxt)}${bd(s.network === 'guest' ? 'Guest' : 'Main')}${devCnt ? bd(`${devCnt} device${devCnt === 1 ? '' : 's'}`, 'good') : '<span class="sub">0 devices</span>'}</div>
+                <div class="hint">Security: ${esc(lw?.encryption || s.encryption || '—')}</div>
               </div>
-              <div class="r">${tgBtn(!s.disabled, `Toggle ${hasName ? s.ssid : s.id}`, `data-sid="${esc(s.id)}"`)}<span class="bssid">BSSID: ${esc(lw?.bssid || '—')}</span></div>
+              <div class="r">${tgBtn(!s.disabled, `Toggle ${s.ssid}`, `data-sid="${esc(s.id)}"`)}<span class="bssid">BSSID: ${esc(lw?.bssid || '—')}</span></div>
             </div>`;
-          }).join('') || `<div class="ov-sc-empty">${ic('mesh')}<span>Only the Smart Connect SSID is broadcast on this band.</span></div>`}
-        `, `${bd(anyUp ? 'On' : 'Off', anyUp ? 'good' : '')} ${countBadge}`);
+          }).join('') || (scOnBand.length
+            ? `<div class="ov-sc-empty">${ic('mesh')}<span>Smart Connect (${esc(scOnBand.map((s) => s.ssid).join(', '))}) active on this band · ${esc(chShort)}.</span></div>`
+            : `<div class="ov-sc-empty">${ic('wifi')}<span>No extra SSIDs enabled on this band.</span></div>`)}
+        `, `${bd(anyUp ? 'On' : 'Off', anyUp ? 'good' : '')} ${slotBadge}`);
       };
 
       const dnsFallbackPanel = ipanel('shield', 'DNS Filtering', `
