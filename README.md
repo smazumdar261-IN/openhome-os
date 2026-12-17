@@ -30,6 +30,11 @@ Everything runs **100% locally on your router** using OpenWrt's native `uhttpd`,
 
 ## What's New in This Release
 
+- **2-Tab True Mesh (`#mesh`), Mesh Node UI Lockdown & Wired Node Manager (Required Core Feature):**
+  - **Role-First Setup (`Main Router` | `Mesh Node`):** Always installed by default under **Smart Connect, EasyMesh & Roaming** (`usteer` with `local_mode='0'` enabled out of the box).
+  - **Wireless True Mesh (`802.11s` + `802.11k/v/r` + `usteer`):** Encrypted `sae` mesh backhaul with automatic Node DHCP lock/backup/revert and LAN IP collision protection.
+  - **LAN True Mesh & Reversible WAN-as-LAN Toggle:** One-click node IP/MAC/hostname announcement into **Client Monitor** (`Mesh Node` badge), **Add Wired Node by IP** probe (with stock OpenWrt copy-paste script fallback), and a reversible **Use WAN port as LAN port** switch (`jiohome_mesh.wan` backup).
+  - **Mesh Node UI Lockdown:** Automatically dims Network, Security, and Wi-Fi settings on nodes with `Managed by <Main Router IP>` badges and a route-guard card linking directly to the Main Router UI.
 - **One-Line Cross-Platform Installer + Split-Pane Desktop App (`go` / `go.ps1`):** Works across **Linux, macOS, Windows, and Android Termux**, displays a clean Matrix banner, automatically checks and temporarily installs missing UI helpers (and removes them on exit), and opens a spacious side-by-side mouse/keyboard installer (features on the left, guided DNS setup on the right).
 - **Guided DNS, Auto-Analytics & Quota Protection:**
   - **NextDNS:** Step-by-step free setup (`my.nextdns.io`), automatic **10,000-entry `dnsmasq` cache** (`min_cache_ttl=600`, `max_cache_ttl=86400`) to protect the 300,000/month free limit, and live **Overview** charts.
