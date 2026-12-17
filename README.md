@@ -86,7 +86,19 @@ OpenHome OS organizes complex OpenWrt subsystems into clear, everyday router pag
 
 ---
 
-### Method 1: Guided Python Installer from Your PC (Recommended)
+### Method 1: One-Line Terminal Installer (No `git clone` Needed — Recommended)
+
+Runs straight from one command on Linux/macOS (requires `python3`, `curl`, `tar`). It warns you to plug internet into the router's **WAN port** first, asks which features to enable via an interactive checklist, connects over SSH, installs packages, and verifies `/openhomeos`:
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/smazumdar261-IN/openhome-os/main/openhome-install.sh)
+```
+
+*(Alternative pipe syntax if preferred: `curl -fsSL https://raw.githubusercontent.com/smazumdar261-IN/openhome-os/main/openhome-install.sh | bash`)*
+
+---
+
+### Method 2: Clone + Guided Python Installer from Your PC
 
 Works on Linux, macOS, and Windows (Python 3 standard library; supports SSH keys first and prompts for password only if needed).
 

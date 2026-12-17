@@ -27,6 +27,7 @@ import ssl
 import subprocess
 import sys
 import tarfile
+import tempfile
 import textwrap
 import urllib.error
 import urllib.request
@@ -38,6 +39,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 _HERE = Path(__file__).resolve().parent
 INSTALLER_NAME = "openhome-os-smazumdar261-IN.sh"
 DEFAULT_BUNDLE = _HERE if (_HERE / INSTALLER_NAME).is_file() else (_HERE / "github-jiohome-os")
+REMOTE_TARBALL_URL = "https://github.com/smazumdar261-IN/openhome-os/archive/refs/heads/main.tar.gz"
 REMOTE_STAGE = "/tmp/jiohome-bundle"
 GITHUB_PROFILE = "https://github.com/smazumdar261-IN"
 GITHUB_REPO = "https://github.com/smazumdar261-IN/openhome-os"
@@ -565,6 +567,46 @@ def verify_web_ui(host: str, session: RouterSession) -> Tuple[bool, str]:
     return False, "Could not reach /openhomeos over HTTP/HTTPS (check firewall/uhttpd or router LAN routing)."
 
 
+def early_wan_port_warning() -> Tuple[bool, bool]:
+    """
+    Warn the user up-front before starting installation to connect internet to the WAN port.
+    Returns (proceed, skip_packages).
+    """
+    print("!! IMPORTANT — Connect Router WAN Port First:")
+    print("   Before starting OpenHome OS installation, plug an active internet cable")
+    print("   into your OpenWrt router's WAN port so required packages (Web UI, QoS,")
+    print("   Smart Connect, DNS failover, and traffic stats) can download cleanly.")
+    if not sys.stdin.isatty():
+        return True, False
+    ans = input("Press Enter once WAN internet is connected (or 's' to skip packages, 'q' to quit): ").strip().lower()
+    if ans in ("q", "quit"):
+        print("Cancelled. Connect your router's WAN port to internet and run again.")
+        return False, False
+    if ans in ("s", "skip"):
+        print(">> Continuing with --no-packages (packages will not be downloaded).")
+        return True, True
+    return True, False
+
+
+def download_remote_bundle(dest_dir: Path) -> Path:
+    """Download the latest OpenHome OS GitHub tarball into dest_dir when running standalone."""
+    print(f">> Bundle not found locally; downloading OpenHome OS from {GITHUB_REPO} ...")
+    tgz = dest_dir / "openhome-os.tar.gz"
+    req = urllib.request.Request(REMOTE_TARBALL_URL, headers={"User-Agent": "OpenHomeOS-Installer"})
+    with urllib.request.urlopen(req, timeout=30) as resp, tgz.open("wb") as fp:
+        shutil.copyfileobj(resp, fp)
+    src_dir = dest_dir / "bundle"
+    src_dir.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(tgz, "r:gz") as tf:
+        tf.extractall(src_dir)
+    if (src_dir / INSTALLER_NAME).is_file():
+        return src_dir
+    for child in src_dir.iterdir():
+        if child.is_dir() and (child / INSTALLER_NAME).is_file():
+            return child
+    raise FileNotFoundError(f"Downloaded archive missing {INSTALLER_NAME}")
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(
         description="Interactive installer for OpenHome OS on OpenWrt / JIDU6801 routers."
@@ -582,136 +624,155 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("-y", "--yes", action="store_true", help="Skip final confirmation prompt")
     args = parser.parse_args(argv)
 
-    installer_path = args.bundle / INSTALLER_NAME
-    try:
-        features, flags = parse_installer_metadata(installer_path)
-    except Exception as exc:
-        print(f"xx {exc}", file=sys.stderr)
-        return 1
-
     print_banner()
-    if args.list_features:
-        print(f"Discovered {len(features)} features and flags {flags} from {installer_path}:")
-        for f in features:
-            tag = "required" if f.required else ("default-on" if f.enabled else "optional")
-            pkgs = ", ".join(f.packages) if f.packages else "-"
-            print(f"  - {f.id} [{tag}]: {f.label} | pkgs: {pkgs}")
-            print(f"      {f.description}")
-        return 0
-
-    print(f"Bundle: {args.bundle} ({len(features)} functions discovered)")
-
+    temp_bundle_dir: Optional[Path] = None
     try:
-        raw_host = args.host or input("Target OpenWrt router IP: ")
-        host = validate_host(raw_host)
-    except (ValueError, EOFError, KeyboardInterrupt) as exc:
-        print(f"\nAborted: {exc}", file=sys.stderr)
-        return 1
+        bundle_dir = args.bundle
+        installer_path = bundle_dir / INSTALLER_NAME
+        if not installer_path.is_file():
+            temp_bundle_dir = Path(tempfile.mkdtemp(prefix="openhome-bundle-"))
+            bundle_dir = download_remote_bundle(temp_bundle_dir)
+            installer_path = bundle_dir / INSTALLER_NAME
 
-    if args.features:
-        if args.features.strip().lower() == "all":
+        try:
+            features, flags = parse_installer_metadata(installer_path)
+        except Exception as exc:
+            print(f"xx {exc}", file=sys.stderr)
+            return 1
+
+        if args.list_features:
+            print(f"Discovered {len(features)} features and flags {flags} from {installer_path}:")
             for f in features:
-                f.enabled = True
-        else:
-            wanted = {x.strip() for x in args.features.split(",") if x.strip()}
-            known = {f.id for f in features}
-            unknown = sorted(wanted - known)
-            if unknown:
-                print(f"xx Unknown feature ID(s): {', '.join(unknown)}", file=sys.stderr)
-                return 1
-            for f in features:
-                f.enabled = f.required or (f.id in wanted)
-    else:
-        chosen = select_features_interactive(features, force_plain=args.plain_menu)
-        if chosen is None:
-            print("Cancelled.")
+                tag = "required" if f.required else ("default-on" if f.enabled else "optional")
+                pkgs = ", ".join(f.packages) if f.packages else "-"
+                print(f"  - {f.id} [{tag}]: {f.label} | pkgs: {pkgs}")
+                print(f"      {f.description}")
             return 0
 
-    selected_ids = [f.id for f in features if f.enabled]
-    print("\nSelected functions:")
-    for f in features:
-        if f.enabled:
-            print(f"  [x] {f.label} ({f.id})")
+        print(f"Bundle: {bundle_dir} ({len(features)} functions discovered)\n")
 
-    session = RouterSession(host=host, user=args.user, port=args.port)
-    try:
-        print(f"\n>> Connecting to {args.user}@{host}:{args.port} (trying key auth first)...")
-        session.connect(lambda: getpass.getpass(f"SSH password for {args.user}@{host}: "))
-        print(f">> Connected via {session.mode}.")
-
-        info = fetch_preflight(session)
-        print(
-            f">> Target: {info.get('MODEL', '?')} | OpenWrt {info.get('RELEASE', '?')} "
-            f"({info.get('TARGET', '?')}) | pkg={info.get('PM', '?')} | "
-            f"free={info.get('OVERLAY_FREE', '?')} | wan={info.get('WAN_ROUTE', '?')} | "
-            f"existing_ui={info.get('EXISTING_UI', '?')}"
-        )
-        effective_no_packages = args.no_packages
-        if not effective_no_packages and not args.dry_run:
-            ok_wan, skip_pkgs = confirm_wan_before_packages(info.get("WAN_ROUTE", "unknown"), args.yes)
-            if not ok_wan:
+        early_no_pkgs = args.no_packages
+        if not args.yes and not args.dry_run and not args.no_packages:
+            ok_start, skip_pkgs = early_wan_port_warning()
+            if not ok_start:
                 return 0
             if skip_pkgs:
-                effective_no_packages = True
+                early_no_pkgs = True
 
-        env_vars: Dict[str, str] = {}
-        if not args.yes and sys.stdin.isatty():
-            env_vars = prompt_optional_placeholders()
-            ans = input(f"\nProceed with install on {host}? [y/N]: ").strip().lower()
-            if ans not in ("y", "yes"):
+        try:
+            raw_host = args.host or input("\nTarget OpenWrt router IP: ")
+            host = validate_host(raw_host)
+        except (ValueError, EOFError, KeyboardInterrupt) as exc:
+            print(f"\nAborted: {exc}", file=sys.stderr)
+            return 1
+
+        if args.features:
+            if args.features.strip().lower() == "all":
+                for f in features:
+                    f.enabled = True
+            else:
+                wanted = {x.strip() for x in args.features.split(",") if x.strip()}
+                known = {f.id for f in features}
+                unknown = sorted(wanted - known)
+                if unknown:
+                    print(f"xx Unknown feature ID(s): {', '.join(unknown)}", file=sys.stderr)
+                    return 1
+                for f in features:
+                    f.enabled = f.required or (f.id in wanted)
+        else:
+            chosen = select_features_interactive(features, force_plain=args.plain_menu)
+            if chosen is None:
                 print("Cancelled.")
                 return 0
 
-        print(">> Packing and uploading OpenHome OS bundle...")
-        tar_bytes = build_tar_gz_bytes(args.bundle, include_deploy_conf=False)
-        session.upload_bundle(tar_bytes, REMOTE_STAGE)
+        selected_ids = [f.id for f in features if f.enabled]
+        print("\nSelected functions:")
+        for f in features:
+            if f.enabled:
+                print(f"  [x] {f.label} ({f.id})")
 
-        env_prefix = " ".join(f"{k}={shlex.quote(v)}" for k, v in env_vars.items())
-        inst_args = ["--features", ",".join(selected_ids)]
-        if effective_no_packages:
-            inst_args.append("--no-packages")
-        if args.dry_run:
-            inst_args.append("--dry-run")
-        args_str = " ".join(shlex.quote(a) for a in inst_args)
-        remote_exec = (
-            f"{env_prefix} sh {shlex.quote(REMOTE_STAGE + '/' + INSTALLER_NAME)} {args_str}"
-        ).strip()
+        session = RouterSession(host=host, user=args.user, port=args.port)
+        try:
+            print(f"\n>> Connecting to {args.user}@{host}:{args.port} (trying key auth first)...")
+            session.connect(lambda: getpass.getpass(f"SSH password for {args.user}@{host}: "))
+            print(f">> Connected via {session.mode}.")
 
-        print(">> Running installer on router...")
-        last_line = ""
+            info = fetch_preflight(session)
+            print(
+                f">> Target: {info.get('MODEL', '?')} | OpenWrt {info.get('RELEASE', '?')} "
+                f"({info.get('TARGET', '?')}) | pkg={info.get('PM', '?')} | "
+                f"free={info.get('OVERLAY_FREE', '?')} | wan={info.get('WAN_ROUTE', '?')} | "
+                f"existing_ui={info.get('EXISTING_UI', '?')}"
+            )
+            effective_no_packages = early_no_pkgs
+            if not effective_no_packages and not args.dry_run:
+                ok_wan, skip_pkgs = confirm_wan_before_packages(info.get("WAN_ROUTE", "unknown"), args.yes)
+                if not ok_wan:
+                    return 0
+                if skip_pkgs:
+                    effective_no_packages = True
 
-        def _stream(line: str, is_err: bool) -> None:
-            nonlocal last_line
-            clean = re.sub(r"\x1b\[[0-9;]*m", "", line).strip()
-            if not clean:
-                return
-            if args.verbose or is_err or clean.startswith(("*", ">>", "!!", "xx", "Open:", "LuCI:", "Check:", "[dry-run]", "[staged]")):
-                if clean != last_line:
-                    print(f"   {clean}")
-                    last_line = clean
+            env_vars: Dict[str, str] = {}
+            if not args.yes and sys.stdin.isatty():
+                env_vars = prompt_optional_placeholders()
+                ans = input(f"\nProceed with install on {host}? [y/N]: ").strip().lower()
+                if ans not in ("y", "yes"):
+                    print("Cancelled.")
+                    return 0
 
-        rc, _out, _err = session.run(remote_exec, on_line=_stream, timeout=600)
-        session.run(f"rm -rf {shlex.quote(REMOTE_STAGE)}", timeout=15)
+            print(">> Packing and uploading OpenHome OS bundle...")
+            tar_bytes = build_tar_gz_bytes(bundle_dir, include_deploy_conf=False)
+            session.upload_bundle(tar_bytes, REMOTE_STAGE)
 
-        if rc != 0:
-            print(f"\nxx Installer exited with code {rc}.", file=sys.stderr)
-            return rc
+            env_prefix = " ".join(f"{k}={shlex.quote(v)}" for k, v in env_vars.items())
+            inst_args = ["--features", ",".join(selected_ids)]
+            if effective_no_packages:
+                inst_args.append("--no-packages")
+            if args.dry_run:
+                inst_args.append("--dry-run")
+            args_str = " ".join(shlex.quote(a) for a in inst_args)
+            remote_exec = (
+                f"{env_prefix} sh {shlex.quote(REMOTE_STAGE + '/' + INSTALLER_NAME)} {args_str}"
+            ).strip()
 
-        if args.dry_run:
-            print("\n>> Dry-run completed cleanly (no changes applied).")
-            return 0
+            print(">> Running installer on router...")
+            last_line = ""
 
-        ok, msg = verify_web_ui(host, session)
-        print(f"\n{'>>' if ok else '!!'} {msg}")
-        return 0 if ok else 2
-    except KeyboardInterrupt:
-        print("\nInterrupted.", file=sys.stderr)
-        return 130
-    except Exception as exc:
-        print(f"\nxx Error: {exc}", file=sys.stderr)
-        return 1
+            def _stream(line: str, is_err: bool) -> None:
+                nonlocal last_line
+                clean = re.sub(r"\x1b\[[0-9;]*m", "", line).strip()
+                if not clean:
+                    return
+                if args.verbose or is_err or clean.startswith(("*", ">>", "!!", "xx", "Open:", "LuCI:", "Check:", "[dry-run]", "[staged]")):
+                    if clean != last_line:
+                        print(f"   {clean}")
+                        last_line = clean
+
+            rc, _out, _err = session.run(remote_exec, on_line=_stream, timeout=600)
+            session.run(f"rm -rf {shlex.quote(REMOTE_STAGE)}", timeout=15)
+
+            if rc != 0:
+                print(f"\nxx Installer exited with code {rc}.", file=sys.stderr)
+                return rc
+
+            if args.dry_run:
+                print("\n>> Dry-run completed cleanly (no changes applied).")
+                return 0
+
+            ok, msg = verify_web_ui(host, session)
+            print(f"\n{'>>' if ok else '!!'} {msg}")
+            return 0 if ok else 2
+        except KeyboardInterrupt:
+            print("\nInterrupted.", file=sys.stderr)
+            return 130
+        except Exception as exc:
+            print(f"\nxx Error: {exc}", file=sys.stderr)
+            return 1
+        finally:
+            session.close()
     finally:
-        session.close()
+        if temp_bundle_dir is not None:
+            shutil.rmtree(temp_bundle_dir, ignore_errors=True)
 
 
 if __name__ == "__main__":

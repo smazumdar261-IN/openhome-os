@@ -553,12 +553,12 @@ if feature_enabled qos_sqm; then
     sync_lbu_only 40-jiohome-qos
 fi
 
-if feature_enabled wireguard_vps || feature_enabled dns_filtering || feature_enabled adguard_lan; then
-    say "Deploying DNS Failover Watchdog"
-    for f in /etc/init.d/wg-dns-init /etc/init.d/wg-watchdog /usr/sbin/wg-watchdog.sh; do
+if feature_enabled core_ui || feature_enabled wireguard_vps || feature_enabled dns_filtering || feature_enabled adguard_lan; then
+    say "Deploying Loop-Free DNS Failover Watchdog"
+    for f in /etc/init.d/wg-dns-init /etc/init.d/wg-watchdog /usr/sbin/wg-watchdog.sh /etc/hotplug.d/iface/99-wg-dns-failover; do
         deploy_file "$FILES$f" "$(target "$f")"
     done
-    for l in wg-dns-init wg-watchdog wg-watchdog.sh; do
+    for l in wg-dns-init wg-watchdog wg-watchdog.sh 99-wg-dns-failover; do
         sync_lbu_only "$l"
     done
 fi
@@ -566,13 +566,11 @@ fi
 if feature_enabled wireguard_vps; then
     say "Deploying WireGuard & VPN Failover Hotplugs"
     for f in \
-        /etc/hotplug.d/iface/99-wg-dns-failover \
         /etc/hotplug.d/iface/99-wg-vps-wan \
         /etc/hotplug.d/iface/99-tinyproxy-wg
     do
         deploy_file "$FILES$f" "$(target "$f")"
     done
-    sync_lbu_only 99-wg-dns-failover
     if src_has_placeholder_after_sed "$LBU/30-vpn-masq.nft"; then
         warn "Skipped 30-vpn-masq.nft: placeholder values remain until deploy.conf is configured."
     else
@@ -961,25 +959,47 @@ for svc in $BOOT_SVCS; do
     fi
 done
 
+_jpreset_boot=$(uci -q get jiohome_dns.settings.preset 2>/dev/null || echo "")
 for pair in "https-dns-proxy https-dns-proxy.@https-dns-proxy[0].enabled" \
-            "mwan3 mwan3.@interface[0].enabled" \
+            "mwan3 mwan3.wanb.enabled" \
             "miniupnpd miniupnpd.config.enabled" \
+            "banip banip.global.ban_enabled" \
+            "minidlna minidlna.config.enabled" \
             "sqm sqm.@queue[0].enabled" \
             "tinyproxy tinyproxy.@tinyproxy[0].enabled"; do
     svc=${pair%% *}; ucikey=${pair#* }
     _purp=$(svc_purpose "$svc")
     if [ -n "$DESTDIR" ] || [ "$DRY_RUN" -eq 1 ]; then
-        printf '   [staged] would boot-enable %s only if %s=1 (%s)\n' "$svc" "$ucikey" "$_purp"
+        printf '   [staged] would boot-enable %s only if configured (%s)\n' "$svc" "$_purp"
         continue
     fi
     [ -x "/etc/init.d/$svc" ] || continue
     uval=$(uci -q get "$ucikey" 2>/dev/null || echo "")
-    if [ "$uval" = "1" ]; then
+    _enable_it=0
+    case "$svc" in
+        https-dns-proxy)
+            case "$_jpreset_boot" in nextdns|cloudflare|quad9) [ "$uval" = "1" ] && _enable_it=1 ;; esac
+            ;;
+        *)
+            [ "$uval" = "1" ] && _enable_it=1
+            ;;
+    esac
+    if [ "$_enable_it" -eq 1 ]; then
         "/etc/init.d/$svc" enable >/dev/null 2>&1 && say "   boot-enabled (UCI on): $svc — $_purp" || warn "Could not enable $svc"
         ACTIVE_SUMMARY="${ACTIVE_SUMMARY}${svc}|${_purp}
 "
     else
-        say "   left boot state unchanged (UCI off or unset): $svc"
+        "/etc/init.d/$svc" stop >/dev/null 2>&1 || true
+        "/etc/init.d/$svc" disable >/dev/null 2>&1 || true
+        if [ "$svc" = "https-dns-proxy" ]; then
+            uci -q del_list dhcp.@dnsmasq[0].server='127.0.0.1#5053' 2>/dev/null || true
+            uci -q del_list dhcp.@dnsmasq[0].server='127.0.0.1#5054' 2>/dev/null || true
+            uci -q delete dhcp.@dnsmasq[0].doh_server 2>/dev/null || true
+            uci -q delete dhcp.@dnsmasq[0].doh_backup_server 2>/dev/null || true
+            uci -q delete dhcp.@dnsmasq[0].doh_backup_noresolv 2>/dev/null || true
+            uci commit dhcp >/dev/null 2>&1 || true
+        fi
+        say "   kept disabled (not configured yet): $svc"
     fi
 done
 

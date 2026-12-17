@@ -725,6 +725,9 @@ local function adguard_home_save()
         reply({ ok = false, error = out ~= "" and out or "Could not save DNS settings" })
         return
     end
+    if adguard_active() then
+        dns_enable_failover()
+    end
     reply({ ok = true, adguard = adguard_home_status() })
 end
 
