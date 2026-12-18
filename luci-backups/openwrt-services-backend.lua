@@ -358,8 +358,14 @@ local function led_list()
 end
 
 local function led_apply()
-    local out = cmd_out("/etc/init.d/led restart 2>&1")
-    reply({ ok = true, output = trim(out) })
+    local mode = trim(cmd_out("uci -q get jiohome.led.mode 2>/dev/null"))
+    local out = ""
+    if mode ~= "manual" and file_exists("/usr/sbin/openhome-led-sync") then
+        out = cmd_out("/usr/sbin/openhome-led-sync 2>&1; (/usr/sbin/jiohome-netcheck >/dev/null 2>&1 &)")
+    else
+        out = cmd_out("/etc/init.d/led restart 2>&1")
+    end
+    reply({ ok = true, mode = (mode == "manual") and "manual" or "auto", output = trim(out) })
 end
 
 local function watchcat_apply()

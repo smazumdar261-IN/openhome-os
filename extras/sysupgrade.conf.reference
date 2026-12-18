@@ -76,6 +76,9 @@
 /usr/sbin/jiohome-check
 /usr/sbin/openhome-version-check
 /usr/sbin/jiohome-netcheck
+/usr/sbin/openhome-led-sync
+/etc/hotplug.d/iface/98-openhome-led
+/usr/libexec/jiohome-monitor.sh
 /usr/libexec/openwrt-services-backend.lua
 /usr/libexec/rpcd/openwrt.services
 /usr/share/rpcd/acl.d/openwrt-services.json

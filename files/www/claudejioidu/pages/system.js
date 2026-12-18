@@ -156,11 +156,13 @@ export function registerSystemPages(register) {
   // 2. LED CONTROL
   register('leds', async (el, ctx) => {
     const load = async () => {
-      const [ledRes, sysCfg] = await Promise.all([
+      const [ledRes, sysCfg, jioCfg] = await Promise.all([
         safeCall('openwrt.services', 'led_list'),
         safeUci('system'),
+        safeUci('jiohome'),
       ]);
       if (!ctx.alive()) return;
+      const autoLed = (jioCfg?.led?.mode || 'auto') !== 'manual';
       const uciLeds = Object.entries(sysCfg).filter(([, v]) => v?.['.type'] === 'led').map(([id, v]) => ({ id, sysfs: v.sysfs || id, name: v.name || id, trigger: v.trigger || 'default-on' }));
       const apiLeds = Array.isArray(ledRes?.leds) ? ledRes.leds : [];
       const list = apiLeds.length ? apiLeds.map((l) => {
@@ -176,8 +178,11 @@ export function registerSystemPages(register) {
       }) : uciLeds.map((u) => ({ ...u, triggers: [['default-on', 'Always On'], ['none', 'Off'], ['netdev', 'Network'], ['timer', 'Blink'], ['heartbeat', 'Heartbeat']], hasUci: true }));
       const allOff = list.length > 0 && list.every((l) => l.trigger === 'none');
 
-      el.innerHTML = `${head('LED Indicators', 'Turn front-panel status LEDs on, off (night mode), or bind them to hardware triggers.', 'System',
+      el.innerHTML = `${head('LED Indicators', 'Automatic Internet/DNS status colors by default, or customize and disable LEDs manually anytime.', 'System',
         `${ib(allOff ? 'sun' : 'moon', allOff ? 'Turn all LEDs on' : 'Night mode: all LEDs off', { cls: allOff ? 'primary' : '', attrs: 'id="led-all"' })}`)}
+        ${panel('Automatic Internet & DNS Status LED', `
+          ${row('Auto status LED (Internet & DNS)', tg(autoLed, autoLed ? 'Auto (Green / Yellow / Red)' : 'Manual', 'Auto Internet & DNS status LED', 'id="led-auto"'), 'Default On: Green when Internet & DNS work, Yellow when DNS has an issue (if hardware supports yellow or Red+Green), and Red when Internet is down. Changing Night Mode or triggers below switches to Manual.')}
+        `)}
         ${tbl(
           [['LED', '1.4fr'], ['Sysfs / Device', '1.4fr'], ['Trigger mode', '210px']],
           list.map((l) => [
@@ -187,6 +192,15 @@ export function registerSystemPages(register) {
           ]),
           'No configurable LED entries exposed by this board.'
         )}`;
+
+      const setLedMode = async (mode) => {
+        if (jioCfg?.led) {
+          await uciSet('jiohome', 'led', { mode });
+        } else {
+          await uciAdd('jiohome', 'led', 'led', { mode }).catch(() => uciSet('jiohome', 'led', { mode }));
+        }
+        await uciCommit('jiohome');
+      };
 
       const setLedTrigger = async (id, sysfs, trigger) => {
         const u = uciLeds.find((x) => x.id === id || x.sysfs === sysfs);
@@ -198,19 +212,34 @@ export function registerSystemPages(register) {
             .catch(() => uciAdd('system', 'led', secName, { sysfs, name: sysfs, trigger }));
         }
         await uciCommit('system');
-        await safeCall('openwrt.services', 'led_apply', {});
       };
+
+      const ledAutoEl = el.querySelector('#led-auto');
+      if (ledAutoEl) {
+        ledAutoEl.onchange = async () => {
+          const nextMode = ledAutoEl.checked ? 'auto' : 'manual';
+          await setLedMode(nextMode);
+          await safeCall('openwrt.services', 'led_apply', {});
+          toast(nextMode === 'auto' ? 'Auto Internet & DNS status LED enabled' : 'Switched to manual LED triggers');
+          load();
+        };
+      }
 
       el.querySelectorAll('[data-led-id]').forEach((s) => {
         s.onchange = async () => {
+          await setLedMode('manual');
           await setLedTrigger(s.dataset.ledId, s.dataset.ledSysfs, s.value);
-          toast(`LED ${s.dataset.ledSysfs} set to ${s.value}`);
+          await safeCall('openwrt.services', 'led_apply', {});
+          toast(`LED ${s.dataset.ledSysfs} set to ${s.value} (Manual mode)`);
+          load();
         };
       });
       el.querySelector('#led-all').onclick = async () => {
         const nextTrig = allOff ? 'default-on' : 'none';
+        await setLedMode('manual');
         for (const l of list) await setLedTrigger(l.id, l.sysfs, nextTrig);
-        toast(allOff ? 'All LEDs turned on' : 'Night mode enabled (LEDs off)');
+        await safeCall('openwrt.services', 'led_apply', {});
+        toast(allOff ? 'All LEDs turned on (Manual mode)' : 'Night mode enabled (LEDs off)');
         load();
       };
     };

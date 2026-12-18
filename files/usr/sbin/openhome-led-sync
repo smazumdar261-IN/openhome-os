@@ -1,0 +1,113 @@
+#!/bin/sh
+# OpenHome OS: automatic front-panel Internet & DNS status LED controller.
+# Modes (jiohome.led.mode): auto (default) | manual
+# States:
+#   ok   (Internet + DNS OK) -> Green
+#   dns  (Internet OK, DNS issue) -> Yellow/Amber (or Red+Green RGB blend)
+#   down (Internet / WAN down) -> Red (or blink Green if no Red LED exists)
+
+[ "$(uci -q get jiohome.led.mode 2>/dev/null || echo auto)" = "manual" ] && exit 0
+
+STATE_NET="/tmp/jiohome-net.state"
+STATE_LED="/tmp/jiohome-led.state"
+
+find_led() {
+    # Prefer exact *:color:status (like green:status/red:status), ignoring Wi-Fi radio LEDs.
+    for pat in "$@"; do
+        for d in /sys/class/leds/*; do
+            [ -d "$d" ] || continue
+            b="${d##*/}"
+            case "$b" in
+                phy*|mt76*|ath*|wlan*|*phy*|*wifi*) continue ;;
+            esac
+            case "$b" in
+                $pat) echo "$d"; return 0 ;;
+            esac
+        done
+    done
+    return 1
+}
+
+LED_GREEN=$(find_led '*:green:status' 'green:status' '*:green*' '*green*' || true)
+LED_RED=$(find_led '*:red:status' 'red:status' '*:red*' '*red*' '*fault*' || true)
+LED_YELLOW=$(find_led '*:yellow:status' '*:amber:status' '*:orange:status' 'yellow:status' 'amber:status' '*yellow*' '*amber*' '*orange*' || true)
+LED_BLUE=$(find_led '*:blue:status' 'blue:status' '*:blue*' '*blue*' || true)
+
+[ -n "$LED_GREEN$LED_RED$LED_YELLOW$LED_BLUE" ] || exit 0
+
+set_led() {
+    d="$1"; val="$2"
+    [ -n "$d" ] && [ -w "$d/brightness" ] || return 0
+    cur_trig=$(sed -n 's/.*\[\([^]]*\)\].*/\1/p' "$d/trigger" 2>/dev/null)
+    if [ "$val" = "timer" ]; then
+        [ "$cur_trig" = "timer" ] || printf 'timer' > "$d/trigger" 2>/dev/null || true
+        return 0
+    fi
+    [ "$cur_trig" = "none" ] || printf 'none' > "$d/trigger" 2>/dev/null || true
+    if [ "$val" = "max" ]; then
+        maxb=$(cat "$d/max_brightness" 2>/dev/null)
+        [ -n "$maxb" ] || maxb=1
+        curb=$(cat "$d/brightness" 2>/dev/null)
+        [ "$curb" = "$maxb" ] || printf '%s' "$maxb" > "$d/brightness" 2>/dev/null || true
+    else
+        curb=$(cat "$d/brightness" 2>/dev/null)
+        [ "$curb" = "0" ] || printf '0' > "$d/brightness" 2>/dev/null || true
+    fi
+}
+
+has_route=0
+ip -4 route show default 2>/dev/null | grep -q '^default' && has_route=1
+
+reachable=""
+dns_ok=""
+dns_degraded=""
+if [ -r "$STATE_NET" ]; then
+    reachable=$(sed -n 's/^reachable=//p' "$STATE_NET" | head -n1)
+    dns_ok=$(sed -n 's/^dns_ok=//p' "$STATE_NET" | head -n1)
+    dns_degraded=$(sed -n 's/^dns_degraded=//p' "$STATE_NET" | head -n1)
+fi
+
+target="ok"
+if [ "$has_route" -eq 0 ] || [ "$reachable" = "0" ] || [ -z "$reachable" ]; then
+    target="down"
+elif [ "$dns_ok" = "0" ] || [ "$dns_degraded" = "1" ]; then
+    target="dns"
+fi
+
+case "$target" in
+    down)
+        if [ -n "$LED_RED" ]; then
+            set_led "$LED_GREEN" 0
+            set_led "$LED_YELLOW" 0
+            set_led "$LED_BLUE" 0
+            set_led "$LED_RED" max
+        else
+            set_led "$LED_YELLOW" 0
+            set_led "$LED_BLUE" 0
+            set_led "$LED_GREEN" timer
+        fi
+        ;;
+    dns)
+        set_led "$LED_BLUE" 0
+        if [ -n "$LED_YELLOW" ]; then
+            set_led "$LED_GREEN" 0
+            set_led "$LED_RED" 0
+            set_led "$LED_YELLOW" max
+        elif [ -n "$LED_RED" ] && [ -n "$LED_GREEN" ]; then
+            # Dual/RGB status LEDs blend red + green into yellow/amber.
+            set_led "$LED_RED" max
+            set_led "$LED_GREEN" max
+        else
+            set_led "$LED_RED" 0
+            set_led "$LED_GREEN" timer
+        fi
+        ;;
+    ok)
+        set_led "$LED_RED" 0
+        set_led "$LED_YELLOW" 0
+        set_led "$LED_BLUE" 0
+        set_led "$LED_GREEN" max
+        ;;
+esac
+
+printf '%s\n' "$target" > "$STATE_LED" 2>/dev/null || true

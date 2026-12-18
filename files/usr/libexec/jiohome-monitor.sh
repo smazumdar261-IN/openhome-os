@@ -131,5 +131,18 @@ while true; do
     fi
 
     write_state "$MAXT" "$MAXZ" "$LAST_ALERT" "$LAST_ALERT_AT" "$IRQ_ON"
+
+    # Keep internet/DNS status LED fresh without adding an extra background daemon.
+    if [ "$(uci -q get jiohome.led.mode 2>/dev/null || echo auto)" != "manual" ]; then
+        _nc_at=0
+        [ -r /tmp/jiohome-net.state ] && _nc_at=$(sed -n 's/^checked_at=//p' /tmp/jiohome-net.state 2>/dev/null | head -n1)
+        case "$_nc_at" in ''|*[!0-9]*) _nc_at=0 ;; esac
+        if [ $((NOW - _nc_at)) -ge 25 ] && [ -x /usr/sbin/jiohome-netcheck ]; then
+            /usr/sbin/jiohome-netcheck >/dev/null 2>&1 &
+        elif [ -x /usr/sbin/openhome-led-sync ]; then
+            /usr/sbin/openhome-led-sync >/dev/null 2>&1 || true
+        fi
+    fi
+
     sleep "$SAMPLE"
 done

@@ -358,7 +358,7 @@ is_exec_file() {
             return 0 ;;
     esac
     case "${dst##*/}" in
-        rogue-dhcp-guard|15-rogue-dhcp-guard-*|openhome-mesh-announce|restore_luci_mods|wifi-channel-optimizer|jiohome-check|jiohome-netcheck|jiohome-qos|jiohome-qos-apply|jiohome-sysopt|jiohome-sysoptd|openhome-version-check|wg-dns-init|wg-watchdog|wg-watchdog.sh|40-jiohome-qos|99-wg-dns-failover|10-clientmonitor-quarantine|20-clientmonitor-vendor)
+        rogue-dhcp-guard|15-rogue-dhcp-guard-*|openhome-mesh-announce|restore_luci_mods|wifi-channel-optimizer|jiohome-check|jiohome-netcheck|openhome-led-sync|98-openhome-led|jiohome-qos|jiohome-qos-apply|jiohome-sysopt|jiohome-sysoptd|openhome-version-check|wg-dns-init|wg-watchdog|wg-watchdog.sh|40-jiohome-qos|99-wg-dns-failover|10-clientmonitor-quarantine|20-clientmonitor-vendor)
             return 0 ;;
     esac
     case "$(sed -n '1p' "$src" 2>/dev/null)" in
@@ -479,6 +479,8 @@ for f in \
     /etc/sysctl.d/99-performance-buffers.conf \
     /usr/sbin/jiohome-check \
     /usr/sbin/jiohome-netcheck \
+    /usr/sbin/openhome-led-sync \
+    /etc/hotplug.d/iface/98-openhome-led \
     /usr/sbin/openhome-version-check \
     /usr/sbin/jiohome-sysoptd
 do
@@ -488,8 +490,8 @@ for l in \
     openhome-backend.lua rpcd/jiohome acl/jiohome.json \
     openhome-mesh-announce \
     rogue-dhcp-guard 15-rogue-dhcp-guard-iface 15-rogue-dhcp-guard-net \
-    jiohome-check jiohome-netcheck openhome-version-check \
-    jiohome-sysopt jiohome-sysoptd
+    jiohome-check jiohome-netcheck openhome-led-sync 98-openhome-led openhome-version-check \
+    jiohome-sysopt jiohome-sysoptd jiohome-monitor.sh
 do
     sync_lbu_only "$l"
 done

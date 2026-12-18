@@ -284,3 +284,4 @@ tmp="$STATE.new.$$"
     echo "checked_at=$(date +%s)"
 } > "$tmp" && mv -f "$tmp" "$STATE" 2>/dev/null
 rm -f "$tmp"
+[ -x /usr/sbin/openhome-led-sync ] && /usr/sbin/openhome-led-sync >/dev/null 2>&1 || true

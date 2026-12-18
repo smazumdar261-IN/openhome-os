@@ -6,3 +6,7 @@ config monitor 'monitor'
 	option cpu_high_secs '120'
 	option interval '30'
 
+config led 'led'
+	option mode 'auto'
+
+

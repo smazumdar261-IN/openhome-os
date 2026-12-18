@@ -1,0 +1,11 @@
+#!/bin/sh
+case "$ACTION" in
+    ifup|ifdown|ifupdate)
+        [ -x /usr/sbin/openhome-led-sync ] || exit 0
+        if [ "$ACTION" = "ifdown" ]; then
+            /usr/sbin/openhome-led-sync >/dev/null 2>&1 || true
+        else
+            ( /usr/sbin/jiohome-netcheck >/dev/null 2>&1 || /usr/sbin/openhome-led-sync >/dev/null 2>&1 ) &
+        fi
+        ;;
+esac
