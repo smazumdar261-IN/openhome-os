@@ -1154,6 +1154,18 @@ export function registerWifiPages(registerRoute) {
             }
 
             const wCfg = await safeUci('wireless');
+            const radioCfg = wCfg[picked.radio] || {};
+            const radioPatch = { disabled: '0' };
+            const chNum = Number(picked.channel) || 0;
+            if (chNum > 0) radioPatch.channel = String(chNum);
+            if (!radioCfg.country || radioCfg.country === '00') radioPatch.country = 'IN';
+            if (chNum >= 52 && chNum <= 144) radioPatch.acs_exclude_dfs = '0';
+            if (radioCfg.chanlist && chNum > 0) {
+              const allowed = String(radioCfg.chanlist).split(/\s+/).filter(Boolean);
+              if (!allowed.includes(String(chNum))) await uciDelete('wireless', picked.radio, 'chanlist').catch(() => null);
+            }
+            await uciSet('wireless', picked.radio, radioPatch);
+
             const oldSta = Object.entries(wCfg).find(([, v]) => v?.['.type'] === 'wifi-iface' && v.mode === 'sta');
             const staVals = {
               device: picked.radio,

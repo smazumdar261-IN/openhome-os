@@ -7,6 +7,12 @@ local uci = require("uci").cursor()
 local json = require("luci.jsonc")
 
 local function discover_radios()
+    local sta_radios = {}
+    uci:foreach("wireless", "wifi-iface", function(s)
+        if s.mode == "sta" and s.disabled ~= "1" and s.device then
+            sta_radios[s.device] = true
+        end
+    end)
     local bands = {}
     local p = io.popen("ubus call network.wireless status 2>/dev/null", "r")
     if p then
@@ -15,21 +21,23 @@ local function discover_radios()
         local data = json.parse(raw or "")
         if type(data) == "table" then
             for rname, rinfo in pairs(data) do
-                if type(rinfo) == "table" and rinfo.up then
+                if type(rinfo) == "table" and rinfo.up and not sta_radios[rname] then
                     local band = rinfo.config and rinfo.config.band
                     if not band then
                         band = uci:get("wireless", rname, "band")
                     end
                     local ifname = nil
+                    local has_sta = false
                     if type(rinfo.interfaces) == "table" then
                         for _, iface in ipairs(rinfo.interfaces) do
-                            if iface.ifname and iface.config and iface.config.mode == "ap" then
+                            if iface.config and iface.config.mode == "sta" then
+                                has_sta = true
+                            elseif iface.ifname and iface.config and iface.config.mode == "ap" and not ifname then
                                 ifname = iface.ifname
-                                break
                             end
                         end
                     end
-                    if (band == "2g" or band == "5g") and ifname and not bands[band] then
+                    if not has_sta and (band == "2g" or band == "5g") and ifname and not bands[band] then
                         bands[band] = { radio = rname, ifname = ifname }
                     end
                 end
