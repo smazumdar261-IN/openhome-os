@@ -30,7 +30,8 @@
           "mesh_wireless_apply",
           "mesh_lan_announce",
           "mesh_probe_node",
-          "mesh_remove_node"
+          "mesh_remove_node",
+          "mesh_sync_node"
         ]
       }
     }

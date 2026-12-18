@@ -6,8 +6,41 @@ local function reply(code, obj)
     io.write(json.stringify(obj or {}))
 end
 
+local function trim(s)
+    return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+local function shq(v)
+    return "'" .. tostring(v or ""):gsub("'", "'\\''") .. "'"
+end
+
+local function cmd_out(cmd)
+    local p = io.popen(cmd, "r")
+    if not p then return "" end
+    local out = p:read("*a") or ""
+    p:close()
+    return out
+end
+
+local function uci_get(k)
+    return trim(cmd_out("uci -q get " .. shq(k) .. " 2>/dev/null"))
+end
+
+local function uci_set(k, v)
+    os.execute("uci -q set " .. shq(k .. "=" .. tostring(v)) .. " >/dev/null 2>&1")
+end
+
+local function const_eq(a, b)
+    if type(a) ~= "string" or type(b) ~= "string" or #a ~= #b or #a == 0 then return false end
+    local diff = 0
+    for i = 1, #a do
+        if a:byte(i) ~= b:byte(i) then diff = 1 end
+    end
+    return diff == 0
+end
+
 local remote = os.getenv("REMOTE_ADDR") or ""
-local a, b, c, d = remote:match("^(%d+)%.(%d+)%.(%d+)%.(%d+)$")
+local a, b = remote:match("^(%d+)%.(%d+)%.%d+%.%d+$")
 a, b = tonumber(a), tonumber(b)
 local is_lan = a and ((a == 10) or (a == 192 and b == 168) or (a == 172 and b >= 16 and b <= 31))
 if not is_lan then
@@ -22,13 +55,118 @@ if not ok or type(body) ~= "table" then
     return
 end
 
+-- ---- Mode 1: Authenticated Controller -> Node band-matched Wi-Fi sync ----
+if body.action == "sync_wifi" then
+    local role = uci_get("jiohome_mesh.state.role")
+    if role ~= "node" then
+        reply("403 Forbidden", { ok = false, error = "Target router is not in Mesh Node mode" })
+        return
+    end
+    if uci_get("jiohome_mesh.sync.allow") == "0" then
+        reply("403 Forbidden", { ok = false, error = "Main Router Wi-Fi sync is disabled on this Node" })
+        return
+    end
+    local expected_pin = uci_get("jiohome_mesh.sync.pin")
+    local got_pin = trim(body.pin or "")
+    if not got_pin:match("^%d%d%d%d%d%d$") or not const_eq(expected_pin, got_pin) then
+        os.execute("sleep 1")
+        reply("403 Forbidden", { ok = false, error = "Invalid 6-digit Pairing PIN" })
+        return
+    end
+    if type(body.bands) ~= "table" then
+        reply("400 Bad Request", { ok = false, error = "Missing Wi-Fi band payload" })
+        return
+    end
+
+    -- Map Node radios strictly by physical band (2g / 5g) so radio0/radio1 swaps never break Wi-Fi
+    local wshow = cmd_out("uci -q show wireless 2>/dev/null")
+    local dev_band = {}
+    local band_dev = {}
+    local ap_by_band = {}
+    local if_order = {}
+    for line in wshow:gmatch("[^\r\n]+") do
+        local r = line:match("^wireless%.([^.=]+)=wifi%-device$")
+        if r then
+            local bd = uci_get("wireless." .. r .. ".band")
+            if bd ~= "" then
+                dev_band[r] = bd
+                if not band_dev[bd] then band_dev[bd] = r end
+            end
+        end
+        local s = line:match("^wireless%.([^.=]+)=wifi%-iface$")
+        if s and s ~= "mesh0" then if_order[#if_order + 1] = s end
+    end
+    for _, sec in ipairs(if_order) do
+        local d = uci_get("wireless." .. sec .. ".device")
+        local bd = dev_band[d] or uci_get("wireless." .. d .. ".band")
+        local md = uci_get("wireless." .. sec .. ".mode")
+        local net = uci_get("wireless." .. sec .. ".network")
+        if bd ~= "" and md == "ap" and (net == "lan" or net == "") and uci_get("wireless." .. sec .. ".disabled") ~= "1" then
+            if not ap_by_band[bd] then ap_by_band[bd] = sec end
+        end
+    end
+
+    local updated = 0
+    local synced_bands = {}
+    local primary_ssid = ""
+    for _, bd in ipairs({ "2g", "5g" }) do
+        local cfg = body.bands[bd]
+        local target_sec = ap_by_band[bd]
+        if type(cfg) == "table" and type(cfg.ssid) == "string" and cfg.ssid ~= "" then
+            if not target_sec and band_dev[bd] then
+                target_sec = "default_" .. band_dev[bd]
+                uci_set("wireless." .. target_sec, "wifi-iface")
+                uci_set("wireless." .. target_sec .. ".device", band_dev[bd])
+                uci_set("wireless." .. target_sec .. ".network", "lan")
+                uci_set("wireless." .. target_sec .. ".mode", "ap")
+            end
+            if target_sec then
+                if primary_ssid == "" then primary_ssid = cfg.ssid end
+                uci_set("wireless." .. target_sec .. ".disabled", "0")
+                uci_set("wireless." .. target_sec .. ".ssid", cfg.ssid)
+                local enc = tostring(cfg.encryption or "psk2")
+                if enc == "" or not enc:match("^[A-Za-z0-9_+%-]+$") then enc = "psk2" end
+                uci_set("wireless." .. target_sec .. ".encryption", enc)
+                if type(cfg.key) == "string" and cfg.key ~= "" and enc ~= "none" then
+                    uci_set("wireless." .. target_sec .. ".key", cfg.key)
+                elseif enc == "none" then
+                    os.execute("uci -q delete wireless." .. shq(target_sec .. ".key") .. " >/dev/null 2>&1")
+                end
+                for _, opt in ipairs({ "ieee80211k", "rrm_neighbor_report", "rrm_beacon_report", "ieee80211v", "bss_transition", "ieee80211r", "ft_over_ds", "ft_psk_generate_local" }) do
+                    if cfg[opt] == "1" or cfg[opt] == "0" then
+                        uci_set("wireless." .. target_sec .. "." .. opt, cfg[opt])
+                    end
+                end
+                if type(cfg.mobility_domain) == "string" and cfg.mobility_domain:match("^[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]$") then
+                    uci_set("wireless." .. target_sec .. ".mobility_domain", cfg.mobility_domain:lower())
+                end
+                updated = updated + 1
+                synced_bands[#synced_bands + 1] = bd
+            end
+        end
+    end
+
+    if updated > 0 then
+        uci_set("jiohome_mesh.sync", "sync_cfg")
+        uci_set("jiohome_mesh.sync.last_sync_at", tostring(os.time()))
+        uci_set("jiohome_mesh.sync.last_from", remote)
+        os.execute("uci -q commit wireless >/dev/null 2>&1; uci -q commit jiohome_mesh >/dev/null 2>&1")
+        if primary_ssid ~= "" and uci_get("usteer.@usteer[0]") ~= "" and uci_get("usteer.@usteer[0].ssid_list") == "" then
+            os.execute("uci -q add_list usteer.@usteer[0].ssid_list=" .. shq(primary_ssid) .. " && uci -q commit usteer >/dev/null 2>&1")
+        end
+        os.execute("(sleep 1; wifi reload >/dev/null 2>&1; [ -x /etc/init.d/usteer ] && /etc/init.d/usteer restart >/dev/null 2>&1) >/dev/null 2>&1 &")
+    end
+
+    reply("200 OK", { ok = true, updated = updated, bands = synced_bands })
+    return
+end
+
+-- ---- Mode 2: Standard LAN Node announcement into Client Monitor ----
 local ip = tostring(body.ip or remote)
 if ip ~= remote then ip = remote end
 local mac = tostring(body.mac or ""):lower()
 if not mac:match("^%x%x:%x%x:%x%x:%x%x:%x%x:%x%x$") then
-    local p = io.popen("ip neigh show " .. ip .. " dev br-lan 2>/dev/null", "r")
-    local nl = p and (p:read("*a") or "") or ""
-    if p then p:close() end
+    local nl = cmd_out("ip neigh show " .. shq(ip) .. " dev br-lan 2>/dev/null")
     mac = (nl:match("lladdr%s+([%x:]+)") or ""):lower()
 end
 if mac == "" then
@@ -38,6 +176,9 @@ end
 
 local hostname = tostring(body.hostname or "Mesh Node"):gsub("[^%w%._%- ]", ""):sub(1, 48)
 local role = (body.role == "node") and "node" or "main"
+local model = tostring(body.model or ""):gsub("[^%w%._%-%/ ]", ""):sub(1, 64)
+local backhaul = tostring(body.backhaul or ""):gsub("[^%w%.%-]", ""):sub(1, 16)
+local clients = tonumber(body.clients) or 0
 
 local store = {}
 local f_in = io.open("/tmp/openhome-mesh-nodes.json", "r")
@@ -48,7 +189,10 @@ if f_in then
     if okp and type(parsed) == "table" then store = parsed end
 end
 
-store[mac] = { ip = ip, mac = mac, hostname = hostname, role = role, ts = os.time() }
+store[mac] = {
+    ip = ip, mac = mac, hostname = hostname, role = role,
+    model = model, backhaul = backhaul, clients = clients, ts = os.time(),
+}
 
 local f_out = io.open("/tmp/openhome-mesh-nodes.json", "w")
 if f_out then

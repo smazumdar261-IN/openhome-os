@@ -205,7 +205,7 @@ def _is_exec_bundle_file(rel: str, fpath: Path) -> bool:
     if rel.startswith("luci-backups/") and Path(rel).name in {
         "rogue-dhcp-guard", "15-rogue-dhcp-guard-iface", "15-rogue-dhcp-guard-net",
         "openhome-mesh-announce", "restore_luci_mods", "wifi-channel-optimizer",
-        "jiohome-check", "jiohome-netcheck", "openhome-led-sync", "98-openhome-led", "jiohome-qos", "jiohome-qos-apply",
+        "jiohome-check", "jiohome-netcheck", "openhome-led-sync", "98-openhome-led", "97-openhome-mesh-failover", "jiohome-qos", "jiohome-qos-apply",
         "jiohome-sysopt", "jiohome-sysoptd", "jiohome-monitor.sh", "openhome-version-check",
         "wg-dns-init", "wg-watchdog", "wg-watchdog.sh",
         "40-jiohome-qos", "99-wg-dns-failover",

@@ -1074,7 +1074,7 @@ export function registerWifiPages(registerRoute) {
       if (!ctx.alive()) return;
       if (step === 1) {
         el.innerHTML = `${head('Extend Wi-Fi', 'Join an existing Wi-Fi router wirelessly as your WAN uplink (STA Repeater Bridge).', 'Wi-Fi & Mesh', `<button type="button" class="btn sm" id="ext-rescan" ${scanning ? 'disabled' : ''}>${ic('refresh')} ${scanning ? 'Scanning…' : 'Scan nearby Wi-Fi'}</button>`)}
-          <section class="ms-note">${ico('mesh')}<div><b>Have an Ethernet cable? Use it instead.</b><span>A second OpenWrt router on a LAN cable keeps full speed and gives real roaming (see <a href="#mesh">EasyMesh &amp; Roaming</a>). A wireless repeater shares one radio's airtime and the router may have to move your Wi-Fi channel to match the upstream network.</span></div></section>
+          <section class="ms-note">${ico('mesh')}<div><b>Have an Ethernet cable? Use it instead.</b><span>A second OpenWrt router on a LAN cable keeps full speed and gives real roaming (see <a href="#mesh">True Mesh &amp; Roaming</a>). A wireless repeater shares one radio's airtime and the router may have to move your Wi-Fi channel to match the upstream network.</span></div></section>
           ${(() => { const sc = describeCaps(capsRaw, []).find((r) => r.id === 'scan'); return sc && sc.state !== 'active' && capsRaw ? `<section class="ms-note warn" role="alert">${ico('alert')}<div><b>Wi-Fi scanning is ${esc(sc.state)}</b><span>${esc(sc.detail)}</span></div></section>` : ''; })()}
           ${panel('1. Choose upstream Wi-Fi network', `
             <p class="hint" style="margin:0 0 12px">Select the router network you want OpenHome Router to repeat.</p>

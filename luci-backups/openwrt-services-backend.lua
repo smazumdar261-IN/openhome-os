@@ -744,6 +744,69 @@ local function lease_map()
     return map
 end
 
+local function gen_pin_6()
+    local f = io.open("/dev/urandom", "rb")
+    local n = 0
+    if f then
+        local b = f:read(4)
+        f:close()
+        if b and #b == 4 then
+            n = ((b:byte(1) * 16777216) + (b:byte(2) * 65536) + (b:byte(3) * 256) + b:byte(4)) % 900000 + 100000
+        end
+    end
+    if n == 0 then
+        math.randomseed(os.time())
+        n = math.random(100000, 999999)
+    end
+    return tostring(n)
+end
+
+local function ensure_sync_pin(regen)
+    local cur = uci_get("jiohome_mesh.sync.pin")
+    if regen or not cur:match("^%d%d%d%d%d%d$") then
+        ensure_mesh_cfg()
+        cur = gen_pin_6()
+        uci_set("jiohome_mesh.sync", "sync_cfg")
+        uci_set("jiohome_mesh.sync.pin", cur)
+        if uci_get("jiohome_mesh.sync.allow") == "" then
+            uci_set("jiohome_mesh.sync.allow", "1")
+        end
+        uci_commit("jiohome_mesh")
+    end
+    return cur
+end
+
+local function local_wifi_clients_count()
+    local total = 0
+    local ws = parse_ubus_json("ubus call network.wireless status 2>/dev/null") or {}
+    for _, rdata in pairs(ws) do
+        if type(rdata) == "table" and type(rdata.interfaces) == "table" then
+            for _, iface in ipairs(rdata.interfaces) do
+                local cfg = type(iface.config) == "table" and iface.config or {}
+                if iface.ifname and valid_token(iface.ifname) and cfg.mode == "ap" then
+                    local out = cmd_out("iw dev " .. shq(iface.ifname) .. " station dump 2>/dev/null")
+                    for _ in out:gmatch("Station%s+[%x:]+") do total = total + 1 end
+                end
+            end
+        end
+    end
+    return total
+end
+
+local function detect_backhaul_type(br_ports)
+    for _, p in ipairs(br_ports or {}) do
+        if not p:match("^phy") and not p:match("^wlan") and not p:match("^ath") and not p:match("^mt76") and not p:match("mesh") then
+            if trim(read_file("/sys/class/net/" .. p .. "/carrier") or "0") == "1" then
+                return "wired"
+            end
+        end
+    end
+    if uci_get("wireless.mesh0") ~= "" and uci_get("wireless.mesh0.disabled") ~= "1" then
+        return "802.11s"
+    end
+    return "wired"
+end
+
 local function saved_mesh_nodes()
     local nodes = {}
     local out = cmd_out("uci -q show jiohome_mesh 2>/dev/null")
@@ -766,6 +829,7 @@ local function saved_mesh_nodes()
                 hostname = uci_get("jiohome_mesh." .. sec .. ".hostname"),
                 kind = uci_get("jiohome_mesh." .. sec .. ".kind"),
                 model = uci_get("jiohome_mesh." .. sec .. ".model"),
+                paired = (uci_get("jiohome_mesh." .. sec .. ".pin") ~= ""),
                 source = "saved",
             }
         end
@@ -829,16 +893,36 @@ local function mesh_status()
             peers_by_ip[ip] = p
         end
     end
+    local announced = {}
+    local ann_raw = read_file("/tmp/openhome-mesh-nodes.json") or ""
+    if ann_raw ~= "" then
+        local oka, parsed = pcall(json.parse, ann_raw)
+        if oka and type(parsed) == "table" then
+            for _, av in pairs(parsed) do
+                if type(av) == "table" and valid_ipv4(av.ip or "") then
+                    announced[av.ip] = av
+                end
+            end
+        end
+    end
+
     for ip, p in pairs(peers_by_ip) do
         local ni = n_map[ip]
         local li = l_map[ip]
+        local ai = announced[ip]
         if (p.mac or "") == "" and ni then p.mac = ni.mac end
         if (p.mac or "") == "" and li then p.mac = li.mac end
+        if (p.mac or "") == "" and ai and type(ai.mac) == "string" then p.mac = ai.mac:upper() end
         if (p.hostname or "") == "" and li then p.hostname = li.hostname end
+        if (p.hostname or "") == "" and ai and type(ai.hostname) == "string" then p.hostname = ai.hostname end
+        if (p.model or "") == "" and ai and type(ai.model) == "string" then p.model = ai.model end
+        if ai and type(ai.backhaul) == "string" and ai.backhaul ~= "" then p.backhaul = ai.backhaul end
         p.online = (ni ~= nil and ni.state ~= "FAILED") or (p.usteer_peer == true)
         p.radios = {}
+        local u_clients = 0
         for rk, rv in pairs(usteer_info) do
             if type(rk) == "string" and rk:sub(1, #ip + 1) == (ip .. "#") and type(rv) == "table" then
+                u_clients = u_clients + (tonumber(rv.n_assoc) or 0)
                 p.radios[#p.radios + 1] = {
                     iface = rk:sub(#ip + 2),
                     ssid = rv.ssid,
@@ -848,10 +932,14 @@ local function mesh_status()
                 }
             end
         end
+        p.clients = (#p.radios > 0) and u_clients or (ai and tonumber(ai.clients) or 0)
     end
     local nodes = {}
     for _, p in pairs(peers_by_ip) do nodes[#nodes + 1] = p end
     table.sort(nodes, function(a, b) return (a.ip or "") < (b.ip or "") end)
+
+    local sync_allow = (uci_get("jiohome_mesh.sync.allow") ~= "0")
+    local sync_pin = (role == "node") and ensure_sync_pin(false) or nil
 
     reply({
         role = role,
@@ -881,6 +969,12 @@ local function mesh_status()
             enabled = uci_get("jiohome_mesh.lan_mesh.enabled") == "1",
             main_ip = uci_get("jiohome_mesh.lan_mesh.main_ip"),
             announced_at = tonumber(uci_get("jiohome_mesh.lan_mesh.announced_at")) or 0,
+        },
+        sync = {
+            allow = sync_allow,
+            pin = sync_pin,
+            last_sync_at = tonumber(uci_get("jiohome_mesh.sync.last_sync_at")) or 0,
+            last_from = uci_get("jiohome_mesh.sync.last_from"),
         },
         nodes = nodes,
     })
@@ -1172,6 +1266,9 @@ local function mesh_lan_announce()
     local hostname = uci_get("system.@system[0].hostname")
     if hostname == "" then hostname = trim(cmd_out("uname -n 2>/dev/null")) end
     local board = parse_ubus_json("ubus call system board 2>/dev/null") or {}
+    local _, br_ports = find_br_lan()
+    local backhaul = detect_backhaul_type(br_ports)
+    local clients_cnt = local_wifi_clients_count()
 
     local payload = {
         openhome = true,
@@ -1181,6 +1278,8 @@ local function mesh_lan_announce()
         mac = mac,
         hostname = hostname,
         model = board.model or "",
+        backhaul = backhaul,
+        clients = clients_cnt,
         ts = os.time(),
     }
     local f = io.open("/www/openhome-node.json", "w")
@@ -1199,6 +1298,16 @@ local function mesh_lan_announce()
             os.execute("ping -c 1 -W 1 " .. shq(target_ip) .. " >/dev/null 2>&1 &")
             os.execute("command -v arping >/dev/null 2>&1 && arping -c 2 -U -I br-lan " .. shq(ip) .. " >/dev/null 2>&1 &")
             os.execute("curl -skL --max-time 2 -X POST -H 'Content-Type: application/json' -d " .. shq(json.stringify(payload)) .. " " .. shq("http://" .. target_ip .. "/cgi-bin/openhome-mesh-announce") .. " >/dev/null 2>&1 &")
+        end
+        ensure_sync_pin(false)
+        if uci_get("wireless.mesh0") ~= "" then
+            local wired_up = (backhaul == "wired")
+            local cur_dis = uci_get("wireless.mesh0.disabled")
+            if wired_up and cur_dis ~= "1" then
+                uci_set("wireless.mesh0.disabled", "1"); uci_commit("wireless"); os.execute("wifi reload >/dev/null 2>&1 &")
+            elseif (not wired_up) and cur_dis == "1" then
+                uci_set("wireless.mesh0.disabled", "0"); uci_commit("wireless"); os.execute("wifi reload >/dev/null 2>&1 &")
+            end
         end
     else
         os.execute("[ -x /etc/init.d/rogue-dhcp-guard ] && { /etc/init.d/rogue-dhcp-guard enable >/dev/null 2>&1; /etc/init.d/rogue-dhcp-guard restart >/dev/null 2>&1; } || true")
@@ -1398,6 +1507,128 @@ local function wifi_link_check()
     reply({ ok = true, status = "pending", ifname = ifname, up = radio_up, pending = pending, peers = peers, ip = ip, server_ts = now })
 end
 
+local function main_wifi_bands()
+    local bands = {}
+    local wshow = cmd_out("uci -q show wireless 2>/dev/null")
+    local dev_band = {}
+    local order = {}
+    for line in wshow:gmatch("[^\r\n]+") do
+        local r = line:match("^wireless%.([^.=]+)=wifi%-device$")
+        if r then dev_band[r] = uci_get("wireless." .. r .. ".band") end
+        local s = line:match("^wireless%.([^.=]+)=wifi%-iface$")
+        if s and s ~= "mesh0" then order[#order + 1] = s end
+    end
+    for _, sec in ipairs(order) do
+        local dev = uci_get("wireless." .. sec .. ".device")
+        local bd = dev_band[dev] or uci_get("wireless." .. dev .. ".band")
+        if (bd == "2g" or bd == "5g")
+           and uci_get("wireless." .. sec .. ".mode") == "ap"
+           and uci_get("wireless." .. sec .. ".network") == "lan"
+           and uci_get("wireless." .. sec .. ".disabled") ~= "1"
+           and not bands[bd] then
+            local ssid = uci_get("wireless." .. sec .. ".ssid")
+            if ssid ~= "" then
+                local cfg = {
+                    ssid = ssid,
+                    encryption = uci_get("wireless." .. sec .. ".encryption"),
+                    key = uci_get("wireless." .. sec .. ".key"),
+                    mobility_domain = uci_get("wireless." .. sec .. ".mobility_domain"),
+                }
+                for _, opt in ipairs({ "ieee80211k", "rrm_neighbor_report", "rrm_beacon_report", "ieee80211v", "bss_transition", "ieee80211r", "ft_over_ds", "ft_psk_generate_local" }) do
+                    local val = uci_get("wireless." .. sec .. "." .. opt)
+                    if val ~= "" then cfg[opt] = val end
+                end
+                bands[bd] = cfg
+            end
+        end
+    end
+    return bands
+end
+
+local function mesh_sync_node()
+    -- Mode A: Node settings update (allow toggle / regenerate 6-digit Pairing PIN)
+    if params.allow ~= nil or params.regen_pin == true then
+        ensure_mesh_cfg()
+        uci_set("jiohome_mesh.sync", "sync_cfg")
+        if params.allow ~= nil then
+            uci_set("jiohome_mesh.sync.allow", params.allow and "1" or "0")
+        end
+        local pin = ensure_sync_pin(params.regen_pin == true)
+        uci_commit("jiohome_mesh")
+        reply({ ok = true, allow = (uci_get("jiohome_mesh.sync.allow") ~= "0"), pin = pin })
+        return
+    end
+
+    -- Mode B: Main Router -> push Wi-Fi config by band (2g/5g) to paired Node(s)
+    local role = uci_get("jiohome_mesh.state.role")
+    if role == "node" then
+        reply({ ok = false, error = "Switch this router to Main Router role to push Wi-Fi settings." })
+        return
+    end
+    local bands = main_wifi_bands()
+    if not bands["2g"] and not bands["5g"] then
+        reply({ ok = false, error = "No active 2.4 GHz or 5 GHz LAN SSID found on Main Router." })
+        return
+    end
+
+    local targets = {}
+    local one_ip = trim(params.ip or "")
+    local one_pin = trim(params.pin or "")
+    if one_ip ~= "" then
+        if not valid_ipv4(one_ip) then
+            reply({ ok = false, error = "Invalid Node IP address" })
+            return
+        end
+        local sec = "n_" .. one_ip:gsub("%.", "_")
+        local use_pin = (one_pin ~= "") and one_pin or uci_get("jiohome_mesh." .. sec .. ".pin")
+        if not use_pin:match("^%d%d%d%d%d%d$") then
+            reply({ ok = false, error = "Enter the Node's 6-digit Pairing PIN (shown on the Node's True Mesh page)." })
+            return
+        end
+        targets[#targets + 1] = { ip = one_ip, pin = use_pin, save_pin = (one_pin ~= "") }
+    else
+        for _, n in ipairs(saved_mesh_nodes()) do
+            local pin = uci_get("jiohome_mesh." .. n.id .. ".pin")
+            if pin:match("^%d%d%d%d%d%d$") then
+                targets[#targets + 1] = { ip = n.ip, pin = pin, save_pin = false }
+            end
+        end
+        if #targets == 0 then
+            reply({ ok = false, error = "No paired Nodes saved yet. Pair a Node using its IP and 6-digit PIN first." })
+            return
+        end
+    end
+
+    local payload_str = nil
+    local synced = {}
+    local failed = {}
+    for _, t in ipairs(targets) do
+        payload_str = json.stringify({ action = "sync_wifi", pin = t.pin, bands = bands })
+        local resp_raw = trim(cmd_out("curl -skL --max-time 6 -X POST -H 'Content-Type: application/json' -d " .. shq(payload_str) .. " " .. shq("http://" .. t.ip .. "/cgi-bin/openhome-mesh-announce") .. " 2>/dev/null"))
+        if resp_raw == "" or resp_raw:sub(1, 1) ~= "{" then
+            resp_raw = trim(cmd_out("curl -skL --max-time 6 -X POST -H 'Content-Type: application/json' -d " .. shq(payload_str) .. " " .. shq("https://" .. t.ip .. "/cgi-bin/openhome-mesh-announce") .. " 2>/dev/null"))
+        end
+        local okp, res = pcall(json.parse, resp_raw)
+        if okp and type(res) == "table" and res.ok then
+            if t.save_pin then
+                ensure_mesh_cfg()
+                local sec = "n_" .. t.ip:gsub("%.", "_")
+                uci_set("jiohome_mesh." .. sec, "node")
+                uci_set("jiohome_mesh." .. sec .. ".ip", t.ip)
+                uci_set("jiohome_mesh." .. sec .. ".kind", "openhome")
+                uci_set("jiohome_mesh." .. sec .. ".pin", t.pin)
+                uci_commit("jiohome_mesh")
+            end
+            synced[#synced + 1] = { ip = t.ip, updated = res.updated or 0, bands = res.bands or {} }
+        else
+            local err_msg = (okp and type(res) == "table" and res.error) or "Node unreachable or sync endpoint missing"
+            failed[#failed + 1] = { ip = t.ip, error = err_msg }
+        end
+    end
+
+    reply({ ok = (#synced > 0 and #failed == 0), synced = synced, failed = failed, error = (#failed > 0 and failed[1].error or nil) })
+end
+
 local dispatch = {
     sys_overview = sys_overview,
     init_list = init_list,
@@ -1419,7 +1650,8 @@ local dispatch = {
     mesh_wireless_apply = mesh_wireless_apply,
     mesh_lan_announce = mesh_lan_announce,
     mesh_probe_node = mesh_probe_node,
-    mesh_remove_node = mesh_remove_node
+    mesh_remove_node = mesh_remove_node,
+    mesh_sync_node = mesh_sync_node
 }
 
 if dispatch[method] then

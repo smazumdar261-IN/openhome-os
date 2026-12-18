@@ -342,18 +342,22 @@ export function registerMeshPage(register) {
       `, meshSt?.wan_as_lan ? bd('WAN → LAN', 'good') : bd('Normal WAN', ''));
 
       const cmPickerOpts = [['', 'Select a device from Client Monitor…'], ...cmClients.map((c) => [c.ip, `${c.name || c.hostname || 'Device'} (${c.ip} · ${c.mac})${c.meshNode ? ' [Mesh Node]' : ''}`])];
-      const nodesListHtml = nodes.length ? `<div class="ms-nodes" style="margin-top:12px">${nodes.map((n) => `
+      const nodesListHtml = nodes.length ? `<div class="ms-nodes" style="margin-top:12px">${nodes.map((n) => {
+        const metaParts = [n.ip, n.mac, n.model, n.backhaul || (n.usteer_peer ? 'connected' : ''), typeof n.clients === 'number' && (n.online || n.clients > 0) ? `${n.clients} Wi-Fi device${n.clients === 1 ? '' : 's'}` : ''].filter(Boolean);
+        return `
         <div class="ms-node ${n.online ? 'here' : ''}">
           <div class="devicon">${ic(n.usteer_peer ? 'wifi' : 'chip')}</div>
           <div class="dn">
-            <b>${esc(n.hostname || 'Mesh Node')} ${n.kind === 'openhome' ? bd('OpenHome OS', 'good') : n.kind === 'stock_openwrt' ? bd('Stock OpenWrt', 'warn') : bd('Mesh Node', '')}</b>
-            <small class="mono">${esc(n.ip)}${n.mac ? ` · ${esc(n.mac)}` : ''}${n.usteer_peer ? ' · usteer connected' : ''}</small>
+            <b>${esc(n.hostname || 'Mesh Node')} ${n.kind === 'openhome' ? bd('OpenHome OS', 'good') : n.kind === 'stock_openwrt' ? bd('Stock OpenWrt', 'warn') : bd('Mesh Node', '')} ${n.paired ? bd('Paired', 'good') : ''}</b>
+            <small class="mono">${esc(metaParts.join(' · '))}</small>
           </div>
-          <div style="display:flex;gap:8px;align-items:center">
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            ${n.kind === 'openhome' || n.paired ? `<button type="button" class="btn sm primary" data-syncnode="${esc(n.ip)}" data-paired="${n.paired ? '1' : '0'}">${ic('refresh')} Sync Wi-Fi</button>` : ''}
             <a class="btn sm" href="http://${esc(n.ip)}/" target="_blank" rel="noopener">Open UI</a>
             ${n.source === 'saved' ? `<button type="button" class="btn sm" data-rmnode="${esc(n.ip)}">Remove</button>` : ''}
           </div>
-        </div>`).join('')}</div>` : '<div class="empty" style="margin-top:10px">No wired mesh nodes added or discovered yet.</div>';
+        </div>`;
+      }).join('')}</div>` : '<div class="empty" style="margin-top:10px">No wired mesh nodes added or discovered yet.</div>';
 
       const probeFallbackHtml = probeRes ? `
         <div class="ms-note ${probeRes.openhome ? '' : 'warn'}" style="margin-top:14px">
@@ -368,14 +372,21 @@ export function registerMeshPage(register) {
         ${!probeRes.openhome ? `<div class="codeblock" style="margin-top:10px"><div class="cb-bar"><span class="mono">stock-openwrt-node.sh (${esc(probeRes.ip)})</span><button type="button" class="btn sm" id="probe-copy">${ic('file')} Copy fallback script</button></div><pre><code>${esc(scriptFor(d, probeRes.ip))}</code></pre></div>` : ''}
       ` : '';
 
+      const syncInfo = meshSt?.sync || {};
+      const hasPairedNodes = nodes.some((n) => n.paired);
       const lanRolePanel = role === 'node'
-        ? ipanel('mesh', 'LAN True Mesh · Mesh Node Announcement', `
+        ? ipanel('mesh', 'LAN True Mesh · Mesh Node & Wi-Fi Sync', `
             <p class="lead">Enables <code>usteer</code> peer communication (<code>local_mode=0</code>) and announces this node's <b>IP, MAC, hostname, and role</b> to the Main Router so Client Monitor tags it as a <b>Mesh Node</b>.</p>
             <div class="qs-vals" style="margin-bottom:14px">
               <div><small>Node IP</small><b class="mono">${esc(curIp || '—')}</b></div>
               <div><small>Node MAC (br-lan)</small><b class="mono">${esc(lanInfo.mac || '—')}</b></div>
-              <div><small>Hostname</small><b>${esc(meshSt?.hostname || 'OpenWrt')}</b></div>
+              <div><small>6-Digit Sync PIN</small><b class="mono" style="letter-spacing:.12em;font-size:16px">${esc(syncInfo.pin || '—')}</b></div>
               <div><small>Main Router IP</small><b class="mono">${esc(nodeTargetIp || '192.168.1.1')}</b></div>
+            </div>
+            ${row('Allow Main Router Wi-Fi Sync', tg(syncInfo.allow !== false, syncInfo.allow !== false ? 'Allowed' : 'Blocked', 'Allow Main Router Wi-Fi Sync', 'id="node-sync-allow"'), 'Lets the Main Router push SSID, password, and 802.11k/v/r roaming updates cleanly by band (2.4 / 5 GHz).')}
+            <div class="form-actions" style="margin-bottom:14px">
+              <button type="button" class="btn sm" id="node-pin-copy">${ic('file')} Copy 6-Digit PIN</button>
+              <button type="button" class="btn sm" id="node-pin-regen">${ic('refresh')} New PIN</button>
             </div>
             ${row('Main Router IP', inp(nodeTargetIp, '192.168.1.1', 'text', 'id="lan-main-ip" spellcheck="false"'), 'Target router running Client Monitor.')}
             <div class="form-actions">
@@ -383,11 +394,14 @@ export function registerMeshPage(register) {
             </div>
           `, meshSt?.lan_mesh?.enabled ? bd('Announced', 'good') : bd('Node Ready', ''))
         : ipanel('mesh', 'LAN True Mesh · Multi-Router Manager (Main Router)', `
-            <p class="lead">Add and identify wired mesh nodes from Client Monitor by IP. Stock OpenWrt peers without OpenHome OS still show IP/MAC/hostname with a copy-paste setup script.</p>
+            <p class="lead">Add wired mesh nodes from Client Monitor by IP and sync your Main Router Wi-Fi name, password, and roaming automatically using the Node's 6-digit Pairing PIN.</p>
             ${row('Pick from Client Monitor', sel(cmPickerOpts, probeIp, 'id="lan-cm-pick"'), 'Devices detected on your LAN (IP + MAC).')}
-            ${row('Wired Node IP', `<div style="display:flex;gap:8px;flex-wrap:wrap">${inp(probeIp, '192.168.1.2', 'text', 'id="lan-probe-ip" spellcheck="false" style="flex:1;min-width:160px"')}<button type="button" class="btn primary" id="lan-probe-btn">${ic('search')} Probe &amp; Add</button></div>`, 'Probes usteer, ARP, DHCP leases, and HTTP to identify the node.')}
+            ${row('Wired Node IP', `<div style="display:flex;gap:8px;flex-wrap:wrap">${inp(probeIp, '192.168.1.2', 'text', 'id="lan-probe-ip" spellcheck="false" style="flex:1;min-width:140px"')}<button type="button" class="btn primary" id="lan-probe-btn">${ic('search')} Probe &amp; Add</button></div>`, 'Probes usteer, ARP, DHCP leases, and HTTP to identify the node.')}
             ${probeFallbackHtml}
-            <h3 class="disc-h" style="margin-top:16px">Connected &amp; Saved Mesh Nodes</h3>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:16px">
+              <h3 class="disc-h" style="margin:0">Connected &amp; Saved Mesh Nodes</h3>
+              ${hasPairedNodes ? `<button type="button" class="btn sm primary" id="lan-sync-all">${ic('refresh')} Sync Wi-Fi to All Paired Nodes</button>` : ''}
+            </div>
             ${nodesListHtml}
           `, nodes.length ? bd(`${nodes.length} Node${nodes.length === 1 ? '' : 's'}`, 'good') : bd('No Nodes Yet', ''));
 
@@ -434,7 +448,7 @@ export function registerMeshPage(register) {
       const rawJson = esc(JSON.stringify({ mesh_status: meshSt, pkg_manager: raw?.pkg_manager, wpad: raw?.wpad, usteer: U, easymesh: raw?.easymesh }, null, 2));
       const diagBody = `${manual}<hr class="disc-hr">${scriptsBlock}<hr class="disc-hr"><h3 class="disc-h">Firmware capabilities &amp; LAN ports</h3>${capsTable(rows)}${portsHtml}<hr class="disc-hr"><h3 class="disc-h">Raw Mesh / usteer JSON</h3><pre class="codeblock-raw">${rawJson}</pre>`;
 
-      el.innerHTML = `${head('EasyMesh & Roaming', 'Role-first Wireless True Mesh (802.11s) and LAN True Mesh (wired backhaul & multi-router manager).', 'Wi-Fi & Mesh', `<button type="button" class="btn sm" id="ms-ref">${ic('refresh')} Refresh</button>`)}
+      el.innerHTML = `${head('True Mesh & Roaming', 'Role-first Wireless True Mesh (802.11s) and LAN True Mesh (wired backhaul & multi-router sync).', 'Wi-Fi & Mesh', `<button type="button" class="btn sm" id="ms-ref">${ic('refresh')} Refresh</button>`)}
         ${banner}${top}${roleBar}
         ${meshTab === 'wireless' ? wirelessTab : lanTab}
         ${disc('diag', 'sliders', 'Advanced & Developer Diagnostics', 'Manual 802.11k/v/r switches, scripts, firmware capabilities, LAN ports, raw JSON', diagBody)}`;
@@ -620,6 +634,66 @@ export function registerMeshPage(register) {
           toast(`Removed ${b.dataset.rmnode}`);
           await refresh();
         };
+      });
+
+      const runNodeSync = async (ip, pin = '') => {
+        const res = await ubusCall('openwrt.services', 'mesh_sync_node', pin ? { ip, pin } : { ip });
+        if (!res?.ok) {
+          toast(res?.error || 'Wi-Fi sync failed');
+          return false;
+        }
+        toast(`Synced Wi-Fi & roaming to ${ip || 'all paired nodes'}`);
+        await refresh();
+        return true;
+      };
+
+      el.querySelectorAll('[data-syncnode]').forEach((b) => {
+        b.onclick = async () => {
+          const ip = b.dataset.syncnode;
+          if (b.dataset.paired === '1') {
+            b.disabled = true;
+            await runNodeSync(ip);
+            b.disabled = false;
+            return;
+          }
+          const { close } = openModal(`Pair & Sync Wi-Fi (${ip})`, `
+            <p class="hint" style="margin:0 0 12px">Enter the 6-digit Pairing PIN shown on <b>${esc(ip)}</b> under <b>True Mesh &amp; Roaming</b>. Once paired, future syncs take 1 click.</p>
+            ${row('6-Digit Node PIN', inp('', 'e.g. 482913', 'text', 'id="pair-pin-inp" maxlength="6" inputmode="numeric" spellcheck="false"'))}
+          `, `<button type="button" class="btn" id="pair-cancel">Cancel</button><button type="button" class="btn primary" id="pair-go">Pair &amp; Sync Wi-Fi</button>`);
+          document.getElementById('pair-cancel')?.addEventListener('click', close);
+          document.getElementById('pair-go')?.addEventListener('click', async (ev) => {
+            const p = (document.getElementById('pair-pin-inp')?.value || '').trim();
+            if (!/^\d{6}$/.test(p)) { toast('Enter the exact 6-digit PIN from the Node.'); return; }
+            ev.currentTarget.disabled = true;
+            const ok = await runNodeSync(ip, p);
+            if (ok) close(); else ev.currentTarget.disabled = false;
+          });
+          setTimeout(() => document.getElementById('pair-pin-inp')?.focus(), 50);
+        };
+      });
+
+      el.querySelector('#lan-sync-all')?.addEventListener('click', async (e) => {
+        const btn = e.currentTarget;
+        btn.disabled = true;
+        await runNodeSync('');
+        btn.disabled = false;
+      });
+
+      el.querySelector('#node-pin-copy')?.addEventListener('click', async () => {
+        const p = S?.meshSt?.sync?.pin || '';
+        toast(p && (await copyText(p)) ? `Copied PIN ${p}` : 'Copy failed.');
+      });
+      el.querySelector('#node-pin-regen')?.addEventListener('click', async (e) => {
+        e.currentTarget.disabled = true;
+        const r = await ubusCall('openwrt.services', 'mesh_sync_node', { regen_pin: true }).catch(() => null);
+        toast(r?.ok ? `New Pairing PIN: ${r.pin}` : 'Could not regenerate PIN');
+        await refresh();
+      });
+      el.querySelector('#node-sync-allow')?.addEventListener('change', async (e) => {
+        const allow = e.target.checked;
+        const r = await ubusCall('openwrt.services', 'mesh_sync_node', { allow }).catch(() => null);
+        toast(r?.ok ? (allow ? 'Main Router Wi-Fi sync allowed' : 'Main Router Wi-Fi sync blocked') : 'Update failed');
+        await refresh();
       });
 
       el.querySelector('#rm-auto')?.addEventListener('click', (e) => applyRoaming(() => ({

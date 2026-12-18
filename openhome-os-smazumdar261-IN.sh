@@ -29,7 +29,7 @@
 # Format: # @FEATURE <id>|<default:on|off>|<required:0|1>|<label>|<packages>|<description>
 # @FEATURE core_ui|on|1|Easy Router Dashboard & Optimizer|rpcd rpcd-mod-file rpcd-mod-luci rpcd-mod-ucode rpcd-mod-iwinfo rpcd-mod-rpcsys ucode ucode-mod-fs lua libuci-lua libubus-lua luci-lib-jsonc curl jsonfilter luci-base uhttpd uhttpd-mod-ubus ca-bundle iwinfo iw wifi-scripts irqbalance rpcd-mod-rrdns luci-light|Replaces complex LuCI menus with a clean phone/PC-friendly dashboard (/openhomeos), automatic Wi-Fi channel check every 6 hours, and memory/cooling care.
 # @FEATURE client_monitor|on|1|See Connected Devices & Pause Internet|conntrack|Shows every phone, TV, and PC by name and brand, live speeds, and lets you pause or block any device with one click.
-# @FEATURE smart_connect|on|1|Smart Connect, EasyMesh & Roaming|usteer luci-app-usteer|Combines 2.4 GHz & 5 GHz under one Wi-Fi name and includes Wireless/LAN True Mesh, 802.11k/v/r roaming, Mesh Node UI lockdown, and usteer peer steering.
+# @FEATURE smart_connect|on|1|Smart Connect, True Mesh & Roaming|usteer luci-app-usteer|Combines 2.4 GHz & 5 GHz under one Wi-Fi name and includes Wireless/LAN True Mesh, 802.11k/v/r roaming, Wi-Fi PIN Sync, Mesh Node UI lockdown, and usteer peer steering.
 # @FEATURE wifi_schedule|on|1|Wi-Fi Sleep Timer (Auto Off / On)||Automatically turns home Wi-Fi off during bedtime or away hours and turns it back on cleanly.
 # @FEATURE dns_filtering|on|1|Ad Blocking & Safe Internet DNS|https-dns-proxy adblock-fast luci-app-adblock-fast|Blocks annoying ads, trackers, and unsafe websites for the whole house using NextDNS, AdGuard, Cloudflare, or Quad9 — with automatic ISP backup if DNS goes down.
 # @FEATURE adguard_lan|on|0|Choose Which Devices Use AdGuard| |Lets you turn AdGuard filtering on or off per phone, TV, or computer instead of all-or-nothing.
@@ -358,7 +358,7 @@ is_exec_file() {
             return 0 ;;
     esac
     case "${dst##*/}" in
-        rogue-dhcp-guard|15-rogue-dhcp-guard-*|openhome-mesh-announce|restore_luci_mods|wifi-channel-optimizer|jiohome-check|jiohome-netcheck|openhome-led-sync|98-openhome-led|jiohome-qos|jiohome-qos-apply|jiohome-sysopt|jiohome-sysoptd|openhome-version-check|wg-dns-init|wg-watchdog|wg-watchdog.sh|40-jiohome-qos|99-wg-dns-failover|10-clientmonitor-quarantine|20-clientmonitor-vendor)
+        rogue-dhcp-guard|15-rogue-dhcp-guard-*|97-openhome-mesh-failover|openhome-mesh-announce|restore_luci_mods|wifi-channel-optimizer|jiohome-check|jiohome-netcheck|openhome-led-sync|98-openhome-led|jiohome-qos|jiohome-qos-apply|jiohome-sysopt|jiohome-sysoptd|openhome-version-check|wg-dns-init|wg-watchdog|wg-watchdog.sh|40-jiohome-qos|99-wg-dns-failover|10-clientmonitor-quarantine|20-clientmonitor-vendor)
             return 0 ;;
     esac
     case "$(sed -n '1p' "$src" 2>/dev/null)" in
@@ -481,6 +481,7 @@ for f in \
     /usr/sbin/jiohome-netcheck \
     /usr/sbin/openhome-led-sync \
     /etc/hotplug.d/iface/98-openhome-led \
+    /etc/hotplug.d/iface/97-openhome-mesh-failover \
     /usr/sbin/openhome-version-check \
     /usr/sbin/jiohome-sysoptd
 do
@@ -490,7 +491,7 @@ for l in \
     openhome-backend.lua rpcd/jiohome acl/jiohome.json \
     openhome-mesh-announce \
     rogue-dhcp-guard 15-rogue-dhcp-guard-iface 15-rogue-dhcp-guard-net \
-    jiohome-check jiohome-netcheck openhome-led-sync 98-openhome-led openhome-version-check \
+    jiohome-check jiohome-netcheck openhome-led-sync 98-openhome-led 97-openhome-mesh-failover openhome-version-check \
     jiohome-sysopt jiohome-sysoptd jiohome-monitor.sh
 do
     sync_lbu_only "$l"

@@ -78,6 +78,7 @@
 /usr/sbin/jiohome-netcheck
 /usr/sbin/openhome-led-sync
 /etc/hotplug.d/iface/98-openhome-led
+/etc/hotplug.d/iface/97-openhome-mesh-failover
 /usr/libexec/jiohome-monitor.sh
 /usr/libexec/openwrt-services-backend.lua
 /usr/libexec/rpcd/openwrt.services

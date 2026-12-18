@@ -151,6 +151,7 @@ do_restore() {
     restore_file "$BACKUP_DIR/jiohome-netcheck" "/usr/sbin/jiohome-netcheck" 755
     restore_file "$BACKUP_DIR/openhome-led-sync" "/usr/sbin/openhome-led-sync" 755
     restore_file "$BACKUP_DIR/98-openhome-led" "/etc/hotplug.d/iface/98-openhome-led" 755
+    restore_file "$BACKUP_DIR/97-openhome-mesh-failover" "/etc/hotplug.d/iface/97-openhome-mesh-failover" 755
     restore_file "$BACKUP_DIR/jiohome-monitor.sh" "/usr/libexec/jiohome-monitor.sh" 755
     restore_file "$BACKUP_DIR/jiohome-sysopt" "/etc/init.d/jiohome-sysopt" 755
     restore_file "$BACKUP_DIR/jiohome-sysoptd" "/usr/sbin/jiohome-sysoptd" 755
@@ -230,7 +231,7 @@ backup() {
     [ -f /usr/libexec/rpcd/jiohome ] && cp -f /usr/libexec/rpcd/jiohome "$BACKUP_DIR/rpcd/jiohome"
     [ -f /usr/share/rpcd/acl.d/jiohome.json ] && cp -f /usr/share/rpcd/acl.d/jiohome.json "$BACKUP_DIR/acl/jiohome.json"
     # DNS failover, watchdog and health checks
-    for f in /usr/sbin/wg-watchdog.sh /etc/hotplug.d/iface/99-wg-dns-failover /etc/init.d/wg-watchdog /usr/sbin/jiohome-check /usr/sbin/openhome-version-check /usr/sbin/jiohome-netcheck /usr/sbin/openhome-led-sync /etc/hotplug.d/iface/98-openhome-led /usr/libexec/jiohome-monitor.sh /usr/sbin/jiohome-qos-apply /etc/init.d/jiohome-qos /etc/hotplug.d/iface/40-jiohome-qos /etc/init.d/jiohome-sysopt /usr/sbin/jiohome-sysoptd; do
+    for f in /usr/sbin/wg-watchdog.sh /etc/hotplug.d/iface/99-wg-dns-failover /etc/init.d/wg-watchdog /usr/sbin/jiohome-check /usr/sbin/openhome-version-check /usr/sbin/jiohome-netcheck /usr/sbin/openhome-led-sync /etc/hotplug.d/iface/98-openhome-led /etc/hotplug.d/iface/97-openhome-mesh-failover /usr/libexec/jiohome-monitor.sh /usr/sbin/jiohome-qos-apply /etc/init.d/jiohome-qos /etc/hotplug.d/iface/40-jiohome-qos /etc/init.d/jiohome-sysopt /usr/sbin/jiohome-sysoptd; do
         [ -f "$f" ] && cp -f "$f" "$BACKUP_DIR/$(basename "$f")"
     done
     cp -f /etc/config/* "$BACKUP_DIR/config/"

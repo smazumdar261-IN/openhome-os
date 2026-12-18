@@ -5,8 +5,8 @@ import { registerGeneralPages } from './pages/general.js?v=38';
 import { registerProtectionPage } from './pages/protection.js?v=13';
 import { registerMapPage } from './pages/map.js?v=12';
 import { registerClientPages } from './pages/clients.js?v=21';
-import { registerWifiPages } from './pages/wifi.js?v=25';
-import { registerMeshPage } from './pages/mesh.js?v=8';
+import { registerWifiPages } from './pages/wifi.js?v=26';
+import { registerMeshPage } from './pages/mesh.js?v=9';
 import { registerSchedulePage } from './pages/wifi-schedule.js?v=3';
 import { registerNetworkPages } from './pages/network.js?v=18';
 import { registerSecurityPages } from './pages/security.js?v=17';
@@ -31,7 +31,7 @@ const GROUPS = [
       ['wifi-24', '2.4 GHz', 'wifi', 1],
       ['wifi-5', '5 GHz', 'wifi', 1],
       ['wifi-smart', 'Smart Connect', 'mesh', 1],
-      ['mesh', 'EasyMesh & Roaming', 'mesh'],
+      ['mesh', 'True Mesh & Roaming', 'mesh'],
       ['extend', 'Extend Wi-Fi', 'repeat'],
       ['wifi-schedule', 'Wi-Fi Schedule', 'clock'],
       ['channel-analysis', 'Channel Analysis', 'sliders'],
@@ -396,7 +396,7 @@ async function navigate(rawId) {
           <p class="lead">This router is currently in <b>Mesh Node</b> mode. Network, Wi-Fi SSID/schedule, and security settings are managed by your Main Router (<code>${esc(mainIp)}</code>) to prevent DHCP conflicts and keep roaming unified.</p>
           <div class="form-actions" style="justify-content:flex-start;flex-wrap:wrap">
             <a class="btn primary" href="http://${esc(mainIp)}/" target="_blank" rel="noopener">${ic('globe')} Open Main Router UI</a>
-            <a class="btn" href="#mesh">${ic('mesh')} Go to EasyMesh &amp; Roaming</a>
+            <a class="btn" href="#mesh">${ic('mesh')} Go to True Mesh &amp; Roaming</a>
           </div>
         </div>
       </section>`;
