@@ -1114,14 +1114,16 @@ export function registerWifiPages(registerRoute) {
           b.querySelector('span').textContent = i.type === 'text' ? 'Hide' : 'Show';
         });
         const showWrongPwModal = (title, msg, detail = '') => {
-          const { close } = openModal(title,
+          openModal(title,
             `<section class="ms-note warn" role="alert" style="margin:0">${ico('alert')}<div><b>${esc(msg)}</b>${detail ? `<span class="mono" style="font-size:12px;margin-top:6px;word-break:break-word">${esc(detail)}</span>` : ''}</div></section>`,
-            `<button type="button" class="btn primary" id="wp-ok">Try Again</button>`);
-          document.getElementById('wp-ok')?.addEventListener('click', () => {
-            close();
-            const pwEl = el.querySelector('#ext-pw');
-            if (pwEl) { pwEl.focus(); pwEl.select?.(); }
-          });
+            `<button type="button" class="btn primary" id="wp-ok">Try Again</button>`,
+            (host, close) => {
+              host.querySelector('#wp-ok')?.addEventListener('click', () => {
+                close();
+                const pwEl = el.querySelector('#ext-pw');
+                if (pwEl) { pwEl.focus(); pwEl.select?.(); }
+              });
+            });
         };
 
         el.querySelector('#ext-pw')?.addEventListener('keydown', (ev) => {

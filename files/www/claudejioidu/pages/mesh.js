@@ -507,14 +507,16 @@ export function registerMeshPage(register) {
       });
 
       const showMeshKeyModal = (title, msg, detail = '') => {
-        const { close } = openModal(title,
+        openModal(title,
           `<section class="ms-note warn" role="alert" style="margin:0">${ic('alert')}<div><b>${esc(msg)}</b>${detail ? `<span class="mono" style="font-size:12px;margin-top:6px;word-break:break-word">${esc(detail)}</span>` : ''}</div></section>`,
-          `<button type="button" class="btn primary" id="wm-pw-ok">Fix Password</button>`);
-        document.getElementById('wm-pw-ok')?.addEventListener('click', () => {
-          close();
-          const k = el.querySelector('#wm-key');
-          if (k) { k.focus(); k.select?.(); }
-        });
+          `<button type="button" class="btn primary" id="wm-pw-ok">Fix Password</button>`,
+          (host, close) => {
+            host.querySelector('#wm-pw-ok')?.addEventListener('click', () => {
+              close();
+              const k = el.querySelector('#wm-key');
+              if (k) { k.focus(); k.select?.(); }
+            });
+          });
       };
 
       el.querySelector('#wm-enable')?.addEventListener('click', async (e) => {
@@ -656,19 +658,29 @@ export function registerMeshPage(register) {
             b.disabled = false;
             return;
           }
-          const { close } = openModal(`Pair & Sync Wi-Fi (${ip})`, `
+          openModal(`Pair & Sync Wi-Fi (${ip})`, `
             <p class="hint" style="margin:0 0 12px">Enter the 6-digit Pairing PIN shown on <b>${esc(ip)}</b> under <b>True Mesh &amp; Roaming</b>. Once paired, future syncs take 1 click.</p>
             ${row('6-Digit Node PIN', inp('', 'e.g. 482913', 'text', 'id="pair-pin-inp" maxlength="6" inputmode="numeric" spellcheck="false"'))}
-          `, `<button type="button" class="btn" id="pair-cancel">Cancel</button><button type="button" class="btn primary" id="pair-go">Pair &amp; Sync Wi-Fi</button>`);
-          document.getElementById('pair-cancel')?.addEventListener('click', close);
-          document.getElementById('pair-go')?.addEventListener('click', async (ev) => {
-            const p = (document.getElementById('pair-pin-inp')?.value || '').trim();
-            if (!/^\d{6}$/.test(p)) { toast('Enter the exact 6-digit PIN from the Node.'); return; }
-            ev.currentTarget.disabled = true;
-            const ok = await runNodeSync(ip, p);
-            if (ok) close(); else ev.currentTarget.disabled = false;
+          `, `<button type="button" class="btn" id="pair-cancel">Cancel</button><button type="button" class="btn primary" id="pair-go">Pair &amp; Sync Wi-Fi</button>`,
+          (host, close) => {
+            const inpPin = host.querySelector('#pair-pin-inp');
+            const goBtn = host.querySelector('#pair-go');
+            host.querySelector('#pair-cancel')?.addEventListener('click', close);
+            inpPin?.addEventListener('keydown', (ke) => { if (ke.key === 'Enter') goBtn?.click(); });
+            goBtn?.addEventListener('click', async () => {
+              const p = (inpPin?.value || '').trim();
+              if (!/^\d{6}$/.test(p)) { toast('Enter the exact 6-digit PIN from the Node.'); return; }
+              goBtn.disabled = true;
+              try {
+                const ok = await runNodeSync(ip, p);
+                if (ok) close(); else goBtn.disabled = false;
+              } catch (err) {
+                toast(`Error: ${err.message}`);
+                goBtn.disabled = false;
+              }
+            });
+            setTimeout(() => inpPin?.focus(), 50);
           });
-          setTimeout(() => document.getElementById('pair-pin-inp')?.focus(), 50);
         };
       });
 
