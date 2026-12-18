@@ -43,7 +43,7 @@ main() {
     if [ -n "$_need" ] && command -v pkg >/dev/null 2>&1; then
       echo ">> Termux: temporarily installing required helper tools:$_need (will remove after finish)..."
       pkg update -y >/dev/null 2>&1 || true
-      pkg install -y $_need
+      DEBIAN_FRONTEND=noninteractive pkg install -y $_need </dev/null
       TEMP_TERMUX_PKGS="$_need"
     fi
   fi

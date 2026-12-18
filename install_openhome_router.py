@@ -188,21 +188,76 @@ def validate_host(host: str) -> str:
     return host
 
 
+def _is_exec_bundle_file(rel: str, fpath: Path) -> bool:
+    """Return True if rel/fpath must keep 0755 permissions on the router (even when packed from Windows NTFS)."""
+    exec_prefixes = (
+        "files/etc/init.d/",
+        "files/etc/hotplug.d/",
+        "files/usr/bin/",
+        "files/usr/sbin/",
+        "files/usr/libexec/",
+        "files/usr/local/sbin/",
+        "files/www/cgi-bin/",
+        "luci-backups/rpcd/",
+    )
+    if rel.startswith(exec_prefixes) or rel.endswith(".sh") or rel in ("go", INSTALLER_NAME, "install_openhome_router.py"):
+        return True
+    if rel.startswith("luci-backups/") and Path(rel).name in {
+        "rogue-dhcp-guard", "15-rogue-dhcp-guard-iface", "15-rogue-dhcp-guard-net",
+        "openhome-mesh-announce", "restore_luci_mods", "wifi-channel-optimizer",
+        "jiohome-check", "jiohome-netcheck", "jiohome-qos", "jiohome-qos-apply",
+        "jiohome-sysopt", "jiohome-sysoptd", "openhome-version-check",
+        "wg-dns-init", "wg-watchdog", "wg-watchdog.sh",
+        "40-jiohome-qos", "99-wg-dns-failover",
+        "10-clientmonitor-quarantine", "20-clientmonitor-vendor",
+    }:
+        return True
+    try:
+        with fpath.open("rb") as fh:
+            if fh.read(2) == b"#!":
+                return True
+    except OSError:
+        pass
+    return False
+
+
+def fetch_main_commit_sha(timeout: int = 4) -> str:
+    """Best-effort lookup of current GitHub main HEAD commit SHA (no API rate limit)."""
+    url = f"{GITHUB_REPO}.git/info/refs?service=git-upload-pack"
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "OpenHomeOS-Installer"})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read(16384).decode("utf-8", errors="replace")
+        m = re.search(r"([0-9a-f]{40})\s+refs/heads/main", raw)
+        return m.group(1) if m else ""
+    except Exception:
+        return ""
+
+
 def build_tar_gz_bytes(bundle_dir: Path, include_deploy_conf: bool = False) -> bytes:
-    """Pack bundle_dir into an in-memory .tar.gz archive (excluding .git and junk)."""
+    """Pack bundle_dir into an in-memory .tar.gz archive (preserving +x across Windows/macOS/Termux)."""
     buf = io.BytesIO()
-    skip_names = {".git", "__pycache__", ".DS_Store", "screenshots"}
+    skip_names = {".git", "__pycache__", ".DS_Store", ".AppleDouble", "Thumbs.db", "desktop.ini", "screenshots"}
     with tarfile.open(fileobj=buf, mode="w:gz") as tf:
         for root, dirs, files in os.walk(bundle_dir):
             dirs[:] = sorted(d for d in dirs if d not in skip_names)
             for fname in sorted(files):
-                if fname in skip_names:
+                if fname in skip_names or fname.startswith("._"):
                     continue
                 if fname == "deploy.conf" and not include_deploy_conf:
                     continue
                 fpath = Path(root) / fname
                 rel = fpath.relative_to(bundle_dir).as_posix()
-                tf.add(fpath, arcname=rel, recursive=False)
+                ti = tf.gettarinfo(fpath, arcname=rel)
+                ti.uid = 0
+                ti.gid = 0
+                ti.uname = "root"
+                ti.gname = "root"
+                if ti.isreg():
+                    mode_bits = 0o755 if (_is_exec_bundle_file(rel, fpath) or (os.name != "nt" and (ti.mode & 0o111))) else 0o644
+                    ti.mode = (ti.mode & ~0o777) | mode_bits
+                with fpath.open("rb") as fh:
+                    tf.addfile(ti, fh)
     return buf.getvalue()
 
 
@@ -235,6 +290,8 @@ class RouterSession:
         ]
         if batch:
             cmd.extend(["-o", "BatchMode=yes"])
+        else:
+            cmd.extend(["-o", "NumberOfPasswordPrompts=1"])
         cmd.append(f"{self.user}@{self.host}")
         return cmd
 
@@ -251,13 +308,13 @@ class RouterSession:
                 self.mode = "ssh"
                 return
             stderr_l = (probe.stderr or "").lower()
+            if "host key verification failed" in stderr_l or "remote host identification has changed" in stderr_l:
+                raise ConnectionError(f"SSH host key changed for {self.host}. Clear the old key with: ssh-keygen -R {self.host}")
             if "timed out" in stderr_l or "no route" in stderr_l or "refused" in stderr_l:
                 raise ConnectionError(f"Cannot reach {self.user}@{self.host}:{self.port}: {probe.stderr.strip()}")
 
-        # Key auth did not succeed; ask for password only now.
-        self.password = prompt_password_fn()
-        if not self.password:
-            raise PermissionError("Router asked for an SSH password — enter it in the SSH Password box (or CLI prompt) and retry.")
+        # Key auth did not succeed; ask for password (or try blank on fresh OpenWrt).
+        self.password = prompt_password_fn() or ""
 
         # Try standard OpenSSH + SSH_ASKPASS first (works on Linux, macOS, Termux & Windows without third-party packages)
         if shutil.which("ssh"):
@@ -268,12 +325,17 @@ class RouterSession:
                 if rc == 0 and "__JIO_SSH_OK__" in out:
                     return
                 if "permission denied" in (err or "").lower():
+                    if not self.password:
+                        raise PermissionError("Router asked for an SSH password — enter it in the SSH Password box (or CLI prompt) and retry.")
                     raise PermissionError(f"SSH password rejected for {self.user}@{self.host}.")
             except PermissionError:
                 self.mode = None
                 raise
             except Exception:
                 self.mode = None
+
+        if not self.password:
+            raise PermissionError("Router asked for an SSH password — enter it in the SSH Password box (or CLI prompt) and retry.")
 
         try:
             import paramiko  # type: ignore
@@ -322,7 +384,7 @@ class RouterSession:
             )
         else:
             ap = d / "ap.sh"
-            ap.write_text("#!/bin/sh\nprintf '%s\\n' \"$OPENHOME_SSH_PW\"\n", encoding="utf-8")
+            ap.write_text("#!/usr/bin/env sh\nprintf '%s\\n' \"$OPENHOME_SSH_PW\"\n", encoding="utf-8")
             os.chmod(ap, 0o700)
         self._askpass_path = ap
 
@@ -1235,7 +1297,13 @@ def run_tkinter_wizard(features: List[Feature], bundle_dir: Path, prefill_host: 
                 log_q.put(("log", ">> Uploading OpenHome OS bundle..."))
                 tar_bytes = build_tar_gz_bytes(bundle_dir, include_deploy_conf=False)
                 session.upload_bundle(tar_bytes, REMOTE_STAGE)
-                env_prefix = f"JIO_WG_IP={shlex.quote(d_cfg.vps_host)} " if (d_cfg.mode == "adguard-vps" and d_cfg.vps_host) else ""
+                env_parts = []
+                if d_cfg.mode == "adguard-vps" and d_cfg.vps_host:
+                    env_parts.append(f"JIO_WG_IP={shlex.quote(d_cfg.vps_host)}")
+                head_sha = fetch_main_commit_sha()
+                if head_sha:
+                    env_parts.append(f"JIOHOME_TARGET_SHA={shlex.quote(head_sha)}")
+                env_prefix = (" ".join(env_parts) + " ") if env_parts else ""
                 remote_exec = f"{env_prefix}sh {shlex.quote(REMOTE_STAGE + '/' + INSTALLER_NAME)} --features {shlex.quote(','.join(sel_ids))}"
                 log_q.put(("log", ">> Running installer on router (please wait)..."))
 
@@ -1381,12 +1449,16 @@ def verify_web_ui(host: str, session: RouterSession) -> Tuple[bool, str]:
 
     rc, out, _ = session.run("ubus -v list jiohome 2>/dev/null | head -n 5", timeout=10)
     ubus_ok = rc == 0 and "jiohome" in out
+    rc_s, out_s, _ = session.run("ubus -v list openwrt.services 2>/dev/null | head -n 5", timeout=10)
+    svc_ok = rc_s == 0 and "openwrt.services" in out_s
 
-    if jio_url:
+    if jio_url and ubus_ok and svc_ok:
         root_note = f"{reachable_scheme}://{host}/ -> /openhomeos/" if root_ok else f"check root {reachable_scheme}://{host}/"
         luci_note = "LuCI fallback /cgi-bin/luci/ OK" if luci_ok else "LuCI fallback check inconclusive"
-        ubus_note = "ubus 'jiohome' registered" if ubus_ok else "ubus 'jiohome' empty (check rpcd)"
-        return True, f"Web UI reachable at {jio_url} ({root_note}; {luci_note}; {ubus_note})."
+        return True, f"Web UI reachable at {jio_url} ({root_note}; {luci_note}; ubus jiohome + openwrt.services OK)."
+    if jio_url:
+        missing = [n for n, ok_v in (("jiohome", ubus_ok), ("openwrt.services", svc_ok)) if not ok_v]
+        return False, f"Web UI loaded at {jio_url}, but RPCD backend(s) failed to register: {', '.join(missing)} (check /usr/libexec/rpcd permissions and rpcd)."
     return False, "Could not reach /openhomeos over HTTP/HTTPS (check firewall/uhttpd or router LAN routing)."
 
 
@@ -1546,7 +1618,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         session = RouterSession(host=host, user=args.user, port=args.port)
         try:
             print(f"\n>> Connecting to {args.user}@{host}:{args.port} (trying key auth first)...")
-            session.connect(lambda: getpass.getpass(f"SSH password for {args.user}@{host}: "))
+            session.connect(lambda: getpass.getpass(f"SSH password for {args.user}@{host} (Enter if blank): "))
             print(f">> Connected via {session.mode}.")
 
             info = fetch_preflight(session)
@@ -1565,6 +1637,9 @@ def main(argv: Optional[List[str]] = None) -> int:
                     effective_no_packages = True
 
             env_vars: Dict[str, str] = {}
+            head_sha = fetch_main_commit_sha()
+            if head_sha:
+                env_vars["JIOHOME_TARGET_SHA"] = head_sha
             if dns_cfg.mode == "adguard-vps" and dns_cfg.vps_host:
                 env_vars["JIO_WG_IP"] = dns_cfg.vps_host
             if not args.yes and sys.stdin.isatty():

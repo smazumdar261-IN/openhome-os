@@ -350,6 +350,23 @@ backup_if_diff() {
     fi
 }
 
+is_exec_file() {
+    dst="$1"; src="$2"
+    [ -x "$src" ] && return 0
+    case "$dst" in
+        */etc/init.d/*|*/etc/hotplug.d/*/*|*/usr/libexec/rpcd/*|*/usr/sbin/*|*/usr/bin/*|*/usr/local/sbin/*|*/www/cgi-bin/*|*/etc/luci-backups/rpcd/*|*.sh)
+            return 0 ;;
+    esac
+    case "${dst##*/}" in
+        rogue-dhcp-guard|15-rogue-dhcp-guard-*|openhome-mesh-announce|restore_luci_mods|wifi-channel-optimizer|jiohome-check|jiohome-netcheck|jiohome-qos|jiohome-qos-apply|jiohome-sysopt|jiohome-sysoptd|openhome-version-check|wg-dns-init|wg-watchdog|wg-watchdog.sh|40-jiohome-qos|99-wg-dns-failover|10-clientmonitor-quarantine|20-clientmonitor-vendor)
+            return 0 ;;
+    esac
+    case "$(sed -n '1p' "$src" 2>/dev/null)" in
+        '#!'*) return 0 ;;
+    esac
+    return 1
+}
+
 deploy_file() {
     src="$1"; dst="$2"
     [ -f "$src" ] || { warn "Missing source: $src"; return 1; }
@@ -371,7 +388,7 @@ deploy_file() {
             fi
             ;;
     esac
-    if [ -x "$src" ]; then
+    if is_exec_file "$dst" "$src"; then
         chmod 755 "$dst" 2>/dev/null || true
     else
         chmod 644 "$dst" 2>/dev/null || true
@@ -1106,6 +1123,12 @@ else
     rm -f /tmp/luci-indexcache* /tmp/luci-modulecache/* /tmp/nextdns-analytics-*.json 2>/dev/null || true
     rm -f /tmp/jiohome-net.state 2>/dev/null || true
     /etc/init.d/rpcd restart   >/dev/null 2>&1 || warn "rpcd restart failed"
+    _w=0
+    while [ "$_w" -lt 6 ]; do
+        ubus list jiohome >/dev/null 2>&1 && ubus list openwrt.services >/dev/null 2>&1 && break
+        sleep 1
+        _w=$((_w + 1))
+    done
     /etc/init.d/uhttpd restart >/dev/null 2>&1 || warn "uhttpd restart failed"
 fi
 

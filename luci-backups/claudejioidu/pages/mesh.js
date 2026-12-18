@@ -291,7 +291,7 @@ export function registerMeshPage(register) {
         ${topTile('chip', 'LAN DHCP & Port', esc(dhcp.disabled ? 'DHCP Locked Off' : 'DHCP Active'), esc(meshSt?.wan_as_lan ? `WAN (${meshSt.wan_device || 'wan'}) bridged to LAN` : 'Standard LAN ports'))}
       </div>`;
 
-      const banner = !raw ? `<section class="ms-note warn" role="alert">${ico('alert')}<div><b>${esc(problem?.title || 'Backend update needed')}</b><span>${esc(problem ? `${problem.body} ${problem.fix}` : 'Capability check did not answer.')}</span></div></section>` : '';
+      const banner = !raw ? `<section class="ms-note warn" role="alert">${ic('alert')}<div><b>${esc(problem?.title || 'Backend update needed')}</b><span>${esc(problem ? `${problem.body} ${problem.fix}` : 'Capability check did not answer.')}</span></div></section>` : '';
 
       // ---- Role-first & 2-tab selector bar ----
       const roleBar = `<div class="panel"><div class="panel-b" style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between">
@@ -313,7 +313,7 @@ export function registerMeshPage(register) {
         : row('LAN DHCP on Main Router', `${bd('Enabled', 'good')}`, 'Stays active on the Main Router to assign IPs to clients and nodes.');
 
       const nodeReachRows = role === 'node' ? `
-        ${hasCollision ? `<section class="ms-note warn" role="alert">${ico('alert')}<div><b>IP collision guard</b><span>Never connect two routers with the same LAN IP (e.g. both <code>192.168.1.1</code>). Pick a free IP on the main subnet (like <code>192.168.1.2</code>) or switch the node LAN to DHCP.</span></div></section>` : ''}
+        ${hasCollision ? `<section class="ms-note warn" role="alert">${ic('alert')}<div><b>IP collision guard</b><span>Never connect two routers with the same LAN IP (e.g. both <code>192.168.1.1</code>). Pick a free IP on the main subnet (like <code>192.168.1.2</code>) or switch the node LAN to DHCP.</span></div></section>` : ''}
         ${row('Node LAN reachability', seg('data-wmlan', [['dhcp', 'DHCP from Main Router'], ['static', 'Static IP on Main Subnet']], wmDraft.lanMode), 'Keeps this node reachable after LAN DHCP is disabled.')}
         <div id="wm-static-wrap" class="${wmDraft.lanMode === 'static' ? '' : 'hide'}">
           ${row('Node Static IP', inp(wmDraft.staticIp, '192.168.1.2', 'text', 'id="wm-ip" spellcheck="false"'), 'Must not equal the Main Router IP (e.g. 192.168.1.1).')}
@@ -322,7 +322,7 @@ export function registerMeshPage(register) {
 
       const wirelessTab = ipanel('wifi', `Wireless True Mesh · ${role === 'node' ? 'Mesh Node' : 'Main Router'}`, `
         <p class="lead">Configures <b>802.11s</b> wireless backhaul (SAE encrypted) together with <b>802.11k/v/r</b> fast roaming and <b>usteer</b> peer steering.</p>
-        ${!wpadOk ? `<section class="ms-note warn" role="alert">${ico('alert')}<div><b>wpad mesh support not detected</b><span>Installed wpad (${esc(raw?.wpad?.name || 'unknown')}) may lack 802.11s SAE mesh support. Install <code>wpad-mesh-mbedtls</code> or <code>wpad-openssl</code>.</span></div></section>` : ''}
+        ${!wpadOk ? `<section class="ms-note warn" role="alert">${ic('alert')}<div><b>wpad mesh support not detected</b><span>Installed wpad (${esc(raw?.wpad?.name || 'unknown')}) may lack 802.11s SAE mesh support. Install <code>wpad-mesh-mbedtls</code> or <code>wpad-openssl</code>.</span></div></section>` : ''}
         ${row('Mesh ID (802.11s)', inp(wmDraft.meshId, 'OpenHomeMesh', 'text', 'id="wm-id" maxlength="32" spellcheck="false"'), 'Identical on Main Router and every Wireless Mesh Node.')}
         ${row('Mesh Backhaul Password', inp(wmDraft.key, 'Min 8 characters (SAE)', 'password', 'id="wm-key" autocomplete="new-password"'), 'Required when enabling 802.11s SAE mesh.')}
         ${row('Backhaul Band', seg('data-wmband', [['5g', '5 GHz (Faster)'], ['2g', '2.4 GHz (Longer range)']], wmDraft.band))}
@@ -357,7 +357,7 @@ export function registerMeshPage(register) {
 
       const probeFallbackHtml = probeRes ? `
         <div class="ms-note ${probeRes.openhome ? '' : 'warn'}" style="margin-top:14px">
-          ${ico(probeRes.openhome ? 'check' : 'alert')}
+          ${ic(probeRes.openhome ? 'check' : 'alert')}
           <div style="min-width:0;flex:1">
             <b>${esc(probeRes.hostname || 'Probed Node')} — ${esc(probeRes.ip)} ${probeRes.mac ? `(${esc(probeRes.mac)})` : ''}</b>
             <span>${probeRes.openhome
