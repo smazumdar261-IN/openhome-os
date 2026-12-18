@@ -1289,6 +1289,115 @@ local function mesh_remove_node()
     reply({ ok = true, ip = ip })
 end
 
+local MONTHS = { Jan = 1, Feb = 2, Mar = 3, Apr = 4, May = 5, Jun = 6, Jul = 7, Aug = 8, Sep = 9, Oct = 10, Nov = 11, Dec = 12 }
+
+local function parse_log_ts(line)
+    local mon, day, hh, mm, ss, yr = line:match("^%a+%s+(%a+)%s+(%d+)%s+(%d+):(%d+):(%d+)%s+(%d%d%d%d)%s")
+    if not mon or not MONTHS[mon] then return nil end
+    return os.time({
+        year = tonumber(yr),
+        month = MONTHS[mon],
+        day = tonumber(day),
+        hour = tonumber(hh),
+        min = tonumber(mm),
+        sec = tonumber(ss),
+    })
+end
+
+local function wifi_link_check()
+    local mode = (params.mode == "mesh") and "mesh" or "sta"
+    local ssid = trim(params.ssid or "")
+    local now = os.time()
+    local since = tonumber(params.since) or 0
+    if since <= 0 then since = now - 45 end
+
+    local ws = parse_ubus_json("ubus call network.wireless status 2>/dev/null") or {}
+    local ifname = ""
+    local radio_up = false
+    local pending = false
+    for _, rdata in pairs(ws) do
+        if type(rdata) == "table" and type(rdata.interfaces) == "table" then
+            for _, iface in ipairs(rdata.interfaces) do
+                local cfg = type(iface.config) == "table" and iface.config or {}
+                local match = false
+                if mode == "sta" and cfg.mode == "sta" then
+                    match = (ssid == "" or cfg.ssid == ssid)
+                elseif mode == "mesh" and cfg.mode == "mesh" then
+                    match = (ssid == "" or cfg.mesh_id == ssid)
+                end
+                if match then
+                    ifname = trim(iface.ifname or "")
+                    radio_up = (rdata.up == true)
+                    pending = (rdata.pending == true)
+                    break
+                end
+            end
+        end
+        if ifname ~= "" or pending then break end
+    end
+
+    local linked = false
+    local bssid = ""
+    local peers = 0
+    local ip = ""
+    if ifname ~= "" and valid_token(ifname) then
+        if mode == "sta" then
+            local lnk = cmd_out("iw dev " .. shq(ifname) .. " link 2>/dev/null")
+            if lnk:find("Connected to ") then
+                linked = true
+                bssid = lnk:match("Connected to ([%x:]+)") or ""
+            end
+            local wwan = parse_ubus_json("ubus call network.interface.wwan status 2>/dev/null")
+            if type(wwan) == "table" and type(wwan["ipv4-address"]) == "table" and wwan["ipv4-address"][1] then
+                ip = wwan["ipv4-address"][1].address or ""
+            end
+            if linked then
+                reply({ ok = true, status = "connected", linked = true, ifname = ifname, bssid = bssid, ip = ip, server_ts = now })
+                return
+            end
+        else
+            local dump = cmd_out("iw dev " .. shq(ifname) .. " station dump 2>/dev/null")
+            for _ in dump:gmatch("mesh plink:%s*ESTAB") do peers = peers + 1 end
+            if peers > 0 then
+                reply({ ok = true, status = "connected", peers = peers, ifname = ifname, server_ts = now })
+                return
+            end
+        end
+    end
+
+    -- Check recent syslog entries since `since` for WPA/PSK/SAE authentication failure
+    local logs = cmd_out("logread -l 80 2>/dev/null")
+    local wrong_reason = ""
+    for line in logs:gmatch("[^\r\n]+") do
+        local ts = parse_log_ts(line)
+        if not ts or ts >= since then
+            local low = line:lower()
+            if (mode == "sta" and (low:find("pre%-shared key may be incorrect")
+                or low:find("4%-way handshake failed")
+                or low:find("wrong_key")
+                or low:find("ctrl%-event%-assoc%-reject")
+                or low:find("sae.*fail")
+                or low:find("auth.*failed")
+                or (low:find("wpa_supplicant") and (low:find("reason=15") or low:find("reason=2") or low:find("status_code=15")))))
+                or (mode == "mesh" and (low:find("pre%-shared key")
+                or low:find("wrong_key")
+                or low:find("sae.*fail")
+                or low:find("sae confirm")
+                or low:find("authentication.*failed")
+                or (low:find("mesh") and (low:find("reason=15") or low:find("mic failure") or low:find("invalid key"))))) then
+                wrong_reason = line:sub(-140)
+            end
+        end
+    end
+
+    if wrong_reason ~= "" then
+        reply({ ok = true, status = "wrong_key", reason = wrong_reason, ifname = ifname, up = radio_up, pending = pending, peers = peers, server_ts = now })
+        return
+    end
+
+    reply({ ok = true, status = "pending", ifname = ifname, up = radio_up, pending = pending, peers = peers, ip = ip, server_ts = now })
+end
+
 local dispatch = {
     sys_overview = sys_overview,
     init_list = init_list,
@@ -1302,6 +1411,7 @@ local dispatch = {
     wifi_scan = wifi_scan,
     wifi_optimize = wifi_optimize,
     wifi_caps = wifi_caps,
+    wifi_link_check = wifi_link_check,
     wol_wake = wol_wake,
     term_exec = term_exec,
     mesh_status = mesh_status,

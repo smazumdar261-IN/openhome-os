@@ -1020,12 +1020,16 @@ export function registerWifiPages(registerRoute) {
         for (const rad of svcScan.radios) {
           for (const ap of rad.results || []) {
             if (!ap?.ssid) continue;
+            const auths = Array.isArray(ap.encryption?.authentication) ? ap.encryption.authentication : [];
+            const isSaeOnly = ap.encryption?.enabled && auths.includes('sae') && !auths.includes('psk');
+            const encLabel = ap.encryption?.enabled ? (isSaeOnly ? 'WPA3' : ap.encryption?.wpa ? 'WPA2/3' : 'WEP') : 'Open';
             found.push({
               ssid: ap.ssid,
               bssid: ap.bssid || '',
               channel: ap.channel || 0,
               signal: ap.signal ?? -75,
-              encryption: ap.encryption?.enabled ? (ap.encryption?.wpa ? 'WPA2/3' : 'WEP') : 'Open',
+              encryption: encLabel,
+              encUci: ap.encryption?.enabled ? (isSaeOnly ? 'sae' : 'psk2') : 'none',
               band: Number(ap.channel) > 165 ? '6 GHz' : Number(ap.channel) > 14 ? '5 GHz' : '2.4 GHz',
               radio: rad.radio_name || 'radio0',
             });
@@ -1039,12 +1043,16 @@ export function registerWifiPages(registerRoute) {
           const r = await safeCall('iwinfo', 'scan', { device: ifn });
           for (const ap of Array.isArray(r?.results) ? r.results : []) {
             if (!ap?.ssid) continue;
+            const auths = Array.isArray(ap.encryption?.authentication) ? ap.encryption.authentication : [];
+            const isSaeOnly = ap.encryption?.enabled && auths.includes('sae') && !auths.includes('psk');
+            const encLabel = ap.encryption?.enabled ? (isSaeOnly ? 'WPA3' : ap.encryption?.wpa ? 'WPA2/3' : 'WEP') : 'Open';
             found.push({
               ssid: ap.ssid,
               bssid: ap.bssid || '',
               channel: ap.channel || 0,
               signal: ap.signal ?? -75,
-              encryption: ap.encryption?.enabled ? (ap.encryption?.wpa ? 'WPA2/3' : 'WEP') : 'Open',
+              encryption: encLabel,
+              encUci: ap.encryption?.enabled ? (isSaeOnly ? 'sae' : 'psk2') : 'none',
               band: Number(ap.channel) > 165 ? '6 GHz' : Number(ap.channel) > 14 ? '5 GHz' : '2.4 GHz',
               radio: rName,
             });
@@ -1105,12 +1113,34 @@ export function registerWifiPages(registerRoute) {
           i.type = i.type === 'password' ? 'text' : 'password';
           b.querySelector('span').textContent = i.type === 'text' ? 'Hide' : 'Show';
         });
+        const showWrongPwModal = (title, msg, detail = '') => {
+          const { close } = openModal(title,
+            `<section class="ms-note warn" role="alert" style="margin:0">${ico('alert')}<div><b>${esc(msg)}</b>${detail ? `<span class="mono" style="font-size:12px;margin-top:6px;word-break:break-word">${esc(detail)}</span>` : ''}</div></section>`,
+            `<button type="button" class="btn primary" id="wp-ok">Try Again</button>`);
+          document.getElementById('wp-ok')?.addEventListener('click', () => {
+            close();
+            const pwEl = el.querySelector('#ext-pw');
+            if (pwEl) { pwEl.focus(); pwEl.select?.(); }
+          });
+        };
+
+        el.querySelector('#ext-pw')?.addEventListener('keydown', (ev) => {
+          if (ev.key === 'Enter') el.querySelector('#ext-go')?.click();
+        });
+
         el.querySelector('#ext-go').onclick = async (e) => {
+          const btn = e.currentTarget;
           const pw = el.querySelector('#ext-pw')?.value || '';
-          if (picked.encryption !== 'Open' && pw.length < 8) { toast('Enter the Wi-Fi password (8+ characters)'); return; }
-          e.currentTarget.disabled = true;
-          e.currentTarget.textContent = 'Connecting…';
+          if (picked.encryption !== 'Open' && pw.length < 8) {
+            showWrongPwModal('Wrong Wi-Fi Password', `Enter the correct password for "${picked.ssid}" (minimum 8 characters for ${picked.encryption}).`);
+            return;
+          }
+          btn.disabled = true;
+          btn.textContent = 'Connecting…';
           try {
+            const preCheck = await safeCall('openwrt.services', 'wifi_link_check', { mode: 'sta', ssid: picked.ssid });
+            const sinceTs = Number(preCheck?.server_ts) || 0;
+
             // Configure network.wwan + firewall wan zone + wireless STA iface
             const netCfg = await safeUci('network');
             if (netCfg.wwan) await uciSet('network', 'wwan', { proto: 'dhcp' });
@@ -1130,7 +1160,7 @@ export function registerWifiPages(registerRoute) {
               mode: 'sta',
               network: 'wwan',
               ssid: picked.ssid,
-              encryption: picked.encryption === 'Open' ? 'none' : 'psk2',
+              encryption: picked.encUci || (picked.encryption === 'Open' ? 'none' : 'psk2'),
               disabled: '0',
               ...(picked.encryption !== 'Open' ? { key: pw } : {}),
             };
@@ -1138,6 +1168,40 @@ export function registerWifiPages(registerRoute) {
             else await uciAdd('wireless', 'wifi-iface', 'wwan_sta', staVals);
 
             const needsConfirm = await applyUciSafe(90);
+            if (!ctx.alive()) return;
+
+            let authState = 'pending';
+            let authReason = '';
+            if (picked.encryption !== 'Open') {
+              btn.textContent = 'Verifying password…';
+              for (let i = 0; i < 8; i++) {
+                await new Promise((r) => setTimeout(r, 1500));
+                if (!ctx.alive()) return;
+                const chk = await safeCall('openwrt.services', 'wifi_link_check', { mode: 'sta', ssid: picked.ssid, since: sinceTs });
+                if (chk?.status === 'wrong_key') {
+                  authState = 'wrong_key';
+                  authReason = chk.reason || '';
+                  break;
+                }
+                if (chk?.status === 'connected') {
+                  authState = 'connected';
+                  break;
+                }
+              }
+            }
+
+            if (authState === 'wrong_key') {
+              if (needsConfirm) await uciRevert().catch(() => null);
+              btn.disabled = false;
+              btn.textContent = 'Connect & Extend';
+              showWrongPwModal(
+                'Wrong Wi-Fi Password',
+                `The password for "${picked.ssid}" is incorrect. Please check for typos or Caps Lock and try again.`,
+                authReason
+              );
+              return;
+            }
+
             step = 3;
             render();
             if (needsConfirm) {
@@ -1147,12 +1211,12 @@ export function registerWifiPages(registerRoute) {
                 onRevert: async () => { await uciRevert().catch(() => null); step = 1; toast('Settings reverted to previous state'); render(); },
               });
             } else {
-              toast('Wi-Fi Extender settings applied');
+              toast(authState === 'connected' ? `Connected to "${picked.ssid}"!` : 'Wi-Fi Extender settings applied');
             }
           } catch (err) {
             toast(`Failed: ${err.message}`);
-            e.currentTarget.disabled = false;
-            e.currentTarget.textContent = 'Connect & Extend';
+            btn.disabled = false;
+            btn.textContent = 'Connect & Extend';
           }
         };
       } else {

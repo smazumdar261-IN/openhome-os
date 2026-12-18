@@ -1,7 +1,7 @@
 // EasyMesh & Roaming (2-tab): Role-first Wireless True Mesh (802.11s + k/v/r + usteer)
 // and LAN True Mesh (Wired backhaul, Multi-Router Manager, Node Announcement, WAN-as-LAN).
 import { ubusCall, uciSet, uciApply, uciConfirm, uciRevert, fileRead } from '../ubus.js?v=11';
-import { esc, ic, head, panel, row, inp, sel, tg, seg, bd, toast, openKeep } from '../ui.js?v=9';
+import { esc, ic, head, panel, row, inp, sel, tg, seg, bd, toast, openKeep, openModal } from '../ui.js?v=9';
 import { safeCall, safeUci, confirmModal } from './shared.js?v=15';
 import { loadCaps, capsProblem, describeCaps, capsTable, chip, apIfaces, roamingStats, copyText } from './wifi-caps.js?v=1';
 
@@ -324,7 +324,7 @@ export function registerMeshPage(register) {
         <p class="lead">Configures <b>802.11s</b> wireless backhaul (SAE encrypted) together with <b>802.11k/v/r</b> fast roaming and <b>usteer</b> peer steering.</p>
         ${!wpadOk ? `<section class="ms-note warn" role="alert">${ic('alert')}<div><b>wpad mesh support not detected</b><span>Installed wpad (${esc(raw?.wpad?.name || 'unknown')}) may lack 802.11s SAE mesh support. Install <code>wpad-mesh-mbedtls</code> or <code>wpad-openssl</code>.</span></div></section>` : ''}
         ${row('Mesh ID (802.11s)', inp(wmDraft.meshId, 'OpenHomeMesh', 'text', 'id="wm-id" maxlength="32" spellcheck="false"'), 'Identical on Main Router and every Wireless Mesh Node.')}
-        ${row('Mesh Backhaul Password', inp(wmDraft.key, 'Min 8 characters (SAE)', 'password', 'id="wm-key" autocomplete="new-password"'), 'Required when enabling 802.11s SAE mesh.')}
+        ${row('Mesh Backhaul Password', `<div class="pwrow">${inp(wmDraft.key, 'Min 8 characters (SAE)', 'password', 'id="wm-key" autocomplete="new-password"')}<button type="button" class="btn sm" id="wm-eye">${ic('eye')}<span>Show</span></button></div>`, 'Required when enabling 802.11s SAE mesh — must match identically on all mesh routers.')}
         ${row('Backhaul Band', seg('data-wmband', [['5g', '5 GHz (Faster)'], ['2g', '2.4 GHz (Longer range)']], wmDraft.band))}
         ${dhcpLockRow}
         ${nodeReachRows}
@@ -485,22 +485,71 @@ export function registerMeshPage(register) {
       el.querySelector('#qs-copy')?.addEventListener('click', async () => { toast((await copyText(scriptFor(d))) ? 'Script copied. Edit WIFI_PASS, then run on second router.' : 'Copy failed.'); });
       el.querySelector('#probe-copy')?.addEventListener('click', async () => { toast((await copyText(scriptFor(d, probeRes?.ip || ''))) ? 'Fallback script copied.' : 'Copy failed.'); });
 
+      el.querySelector('#wm-eye')?.addEventListener('click', (e) => {
+        const b = e.currentTarget, i = el.querySelector('#wm-key');
+        if (!i) return;
+        i.type = i.type === 'password' ? 'text' : 'password';
+        b.querySelector('span').textContent = i.type === 'text' ? 'Hide' : 'Show';
+      });
+
+      const showMeshKeyModal = (title, msg, detail = '') => {
+        const { close } = openModal(title,
+          `<section class="ms-note warn" role="alert" style="margin:0">${ic('alert')}<div><b>${esc(msg)}</b>${detail ? `<span class="mono" style="font-size:12px;margin-top:6px;word-break:break-word">${esc(detail)}</span>` : ''}</div></section>`,
+          `<button type="button" class="btn primary" id="wm-pw-ok">Fix Password</button>`);
+        document.getElementById('wm-pw-ok')?.addEventListener('click', () => {
+          close();
+          const k = el.querySelector('#wm-key');
+          if (k) { k.focus(); k.select?.(); }
+        });
+      };
+
       el.querySelector('#wm-enable')?.addEventListener('click', async (e) => {
         syncDraft();
         const btn = e.currentTarget;
         if (!wmDraft.meshId) { toast('Enter a Mesh ID.'); return; }
-        if ((wmDraft.key || '').length < 8) { toast('Mesh password must be at least 8 characters.'); return; }
+        if ((wmDraft.key || '').length < 8) {
+          showMeshKeyModal('Wrong Mesh Password', '802.11s SAE mesh requires a password of at least 8 characters (identical on Main Router and every Mesh Node).');
+          return;
+        }
         btn.disabled = true;
+        const origTxt = btn.innerHTML;
+        btn.textContent = 'Applying & checking mesh link…';
         try {
+          const pre = await safeCall('openwrt.services', 'wifi_link_check', { mode: 'mesh', ssid: wmDraft.meshId });
+          const sinceTs = Number(pre?.server_ts) || 0;
           const r = await ubusCall('openwrt.services', 'mesh_wireless_apply', {
             enable: true, role, mesh_id: wmDraft.meshId, key: wmDraft.key,
             band: wmDraft.band, lan_mode: wmDraft.lanMode,
             static_ip: wmDraft.staticIp, gateway: wmDraft.gateway,
           });
-          if (!r?.ok) { toast(r?.error || 'Failed to enable Wireless True Mesh'); btn.disabled = false; return; }
-          toast(role === 'node' ? 'Wireless True Mesh enabled (LAN DHCP locked off)' : 'Wireless True Mesh enabled on Main Router');
-          setTimeout(refresh, 1800);
-        } catch (err) { toast(`Error: ${err.message}`); btn.disabled = false; }
+          if (!r?.ok) { toast(r?.error || 'Failed to enable Wireless True Mesh'); btn.disabled = false; btn.innerHTML = origTxt; return; }
+
+          const tries = role === 'node' ? 6 : 3;
+          let meshRes = null;
+          for (let i = 0; i < tries; i++) {
+            await new Promise((res) => setTimeout(res, 1500));
+            if (!ctx.alive()) return;
+            meshRes = await safeCall('openwrt.services', 'wifi_link_check', { mode: 'mesh', ssid: wmDraft.meshId, since: sinceTs });
+            if (meshRes?.status === 'wrong_key' || meshRes?.status === 'connected') break;
+          }
+
+          if (meshRes?.status === 'wrong_key') {
+            btn.disabled = false;
+            btn.innerHTML = origTxt;
+            showMeshKeyModal(
+              'Wrong Mesh Password',
+              `The 802.11s SAE password for "${wmDraft.meshId}" did not match the peer router. Enter the exact same password used on the other router and apply again.`,
+              meshRes.reason || ''
+            );
+            return;
+          }
+          if (role === 'node' && meshRes?.status !== 'connected') {
+            toast('Mesh enabled — no peer linked yet. Verify Mesh ID, Band, and Password match the Main Router.');
+          } else {
+            toast(role === 'node' ? 'Wireless True Mesh connected (LAN DHCP locked off)' : 'Wireless True Mesh enabled on Main Router');
+          }
+          setTimeout(refresh, 800);
+        } catch (err) { toast(`Error: ${err.message}`); btn.disabled = false; btn.innerHTML = origTxt; }
       });
 
       el.querySelector('#wm-disable')?.addEventListener('click', async (e) => {
