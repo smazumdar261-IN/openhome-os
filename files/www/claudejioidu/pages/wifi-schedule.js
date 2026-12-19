@@ -2,7 +2,7 @@
 // and Scheduled Auto Reboot (/etc/crontabs/root), plus full multi-rule visual editor.
 import { uciGet, uciSet, uciAdd, uciDelete, uciCommit, fileRead, fileWrite, fileExec } from '../ubus.js?v=11';
 import { esc, ic, head, panel, row, inp, sel, tg, toast, openModal } from '../ui.js?v=9';
-import { confirmModal } from './shared.js?v=16';
+import { confirmModal } from './shared.js?v=17';
 import { ico, iconBtn } from './icons.js?v=1';
 import { loadCaps, chip } from './wifi-caps.js?v=1';
 

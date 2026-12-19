@@ -3,7 +3,7 @@
 //        DDNS Sync/Delete with feedback, QoS icon remove + custom priority select, offload warnings.
 import { ubusCall, uciGet, uciSet, uciAdd, uciDelete, uciCommit, uciApply, uciConfirm, uciRevert, fileExec, fileRead } from '../ubus.js?v=11';
 import { esc, ic, head, panel, row, inp, sel, tg, acts, tiles, kv, adv, seg, tbl, btn, bd, fmtDur, fmtSpeed, toast, openModal, openKeep } from '../ui.js?v=9';
-import { safeCall, safeUci, findWanInterface, confirmModal } from './shared.js?v=16';
+import { safeCall, safeUci, findWanInterface, confirmModal } from './shared.js?v=17';
 
 const TRASH = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2m2 0-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6m5 5v6m4-6v6"/></svg>';
 const WARN = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0zM12 9v4m0 4h.01"/></svg>';

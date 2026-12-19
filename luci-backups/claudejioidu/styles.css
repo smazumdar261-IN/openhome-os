@@ -767,8 +767,23 @@ label.toggle input:disabled+.track{opacity:.45}
 .ov2 .page-head h1{letter-spacing:-.02em}
 /* hero: four separate cards */
 .ov2 .ov-top4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;background:none;border:0;border-radius:0;overflow:visible}
-.ov2 .ov-tile{background:var(--panel);border:1px solid var(--line)!important;border-radius:var(--radius);padding:16px 18px}
+.ov2 .ov-tile{background:var(--panel);border:1px solid var(--line)!important;border-radius:var(--radius);padding:16px 18px;box-sizing:border-box;position:relative;overflow:hidden}
 .ov2 .ov-tile .v{font-size:clamp(19px,1.9vw,24px)}
+.ov2 .ov-tile-lan-mesh::before,.ov2 .ov-tile-wifi-mesh::before,.ov2 .ov-tile-sync-ok::before,.ov2 .ov-tile-sync-warn::before{content:"";position:absolute;top:0;left:0;right:0;height:3px}
+.ov2 .ov-tile-lan-mesh::before{background:linear-gradient(90deg,#10b981,#06b6d4)}
+.ov2 .ov-tile-wifi-mesh::before{background:linear-gradient(90deg,#10b981,#8b5cf6)}
+.ov2 .ov-tile-sync-ok::before{background:#10b981}
+.ov2 .ov-tile-sync-warn::before{background:#f59e0b}
+.ov2 .ov-k-mesh{justify-content:space-between;gap:6px}
+.ov2 .ov-k-l{display:inline-flex;align-items:center;gap:7px;min-width:0}
+.ov2 .ov-mesh-pill{font-size:10px;font-weight:700;padding:2px 7px;border-radius:999px;line-height:1.25;white-space:nowrap;text-decoration:none}
+.ov2 .ov-mesh-pill.lan{background:rgba(16,185,129,.14);color:#059669;border:1px solid rgba(6,182,212,.35)}
+.ov2 .ov-mesh-pill.wifi{background:rgba(139,92,246,.14);color:#7c3aed;border:1px solid rgba(139,92,246,.35)}
+.ov2 .ov-node-ip{font-size:15px;font-weight:700;color:#059669}
+[data-theme="dark"] .ov2 .ov-mesh-pill.lan,[data-theme="dark"] .ov2 .ov-node-ip{color:#34d399}
+[data-theme="dark"] .ov2 .ov-mesh-pill.wifi{color:#c4b5fd}
+.ov2 .ov-note-1l{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ov2 .ov-sync-link{color:inherit;text-decoration:underline;text-underline-offset:2px}
 @media(max-width:1099px){.ov2 .ov-top4{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:479px){.ov2 .ov-top4{grid-template-columns:1fr}}
 /* panel titles with icons */

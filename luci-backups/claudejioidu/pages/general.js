@@ -12,7 +12,7 @@ const flagOn = (v) => v === true || v === 1 || ['1', 'on', 'true', 'enabled', 'y
 const flagOff = (v) => v === false || v === 0 || ['0', 'off', 'false', 'disabled', 'no'].includes(String(v).toLowerCase());
 // panel() with a leading icon in the title (same markup otherwise)
 const ipanel = (icon, title, body, right = '', cls = '') => panel(title, body, right, cls).replace('<h2>', `<h2>${ic(icon)}`);
-import { safeCall, safeUci, fetchSnapshot } from './shared.js?v=16';
+import { safeCall, safeUci, fetchSnapshot } from './shared.js?v=17';
 import { createLiveChart } from './livechart.js?v=1';
 
 // Last known WAN rate, per browser tab. Kills the 0 Mbps flash on reload and on
@@ -296,14 +296,49 @@ export function registerGeneralPages(register) {
       const wanDns = (snap.wan?.['dns-server'] || []).join(', ') || 'Auto';
       const activeSsids = snap.ssids.filter((s) => !s.disabled && s.ssid);
 
+      // Mesh Node hero-tile state (strictly derived from live meshState; Main Router sees zero mesh pills/rims)
+      const ms = (typeof window !== 'undefined' && window.__openhomeMeshState) || null;
+      const isMeshNode = Boolean(ms && ms.role === 'node' && (ms.wanAsLan || ms.wirelessMesh));
+      const meshMainIp = ms?.mainIp || '192.168.1.1';
+      const lanIfObj = (snap.ifdump || []).find((i) => i.interface === 'lan');
+      const nodeIp = ms?.lanIp || lanIfObj?.['ipv4-address']?.[0]?.address || location.hostname || '—';
+      const nodeProto = String(ms?.lanProto || lanIfObj?.proto || 'static').toUpperCase();
+      const meshKind = ms?.wanAsLan ? 'lan' : 'wireless';
+      const meshPillTxt = meshKind === 'lan' ? 'LAN Mesh' : 'Wireless Mesh';
+      const meshNetRim = !isMeshNode ? '' : (meshKind === 'lan' ? ' ov-tile-lan-mesh' : ' ov-tile-wifi-mesh');
+      const meshUpstreamNote = `Upstream ${meshMainIp} · ${nodeProto}`;
+
+      // Derive Wi-Fi Radios sync badge honestly from meshState.sync (never fake Synced)
+      const msSync = ms?.sync || null;
+      const syncTs = Number(msSync?.last_sync_at || 0);
+      const syncBad = Boolean(msSync && (msSync.error || msSync.in_sync === false || msSync.status === 'mismatch' || (msSync.last_from && msSync.last_from !== meshMainIp)));
+      const syncOk = Boolean(isMeshNode && msSync && syncTs > 0 && !syncBad);
+      const syncLabel = syncOk ? 'Synced' : (syncBad ? 'Out of Sync' : 'Not Synced');
+      const syncTip = syncOk
+        ? `Wi-Fi settings synced from ${msSync.last_from || meshMainIp}`
+        : (syncBad
+          ? (msSync.error ? `Sync issue: ${msSync.error}` : `Sync mismatch (last from ${msSync.last_from || 'unknown'}, expected ${meshMainIp})`)
+          : `No Wi-Fi sync recorded from ${meshMainIp} yet`);
+      const meshWifiRim = !isMeshNode ? '' : (syncOk ? ' ov-tile-sync-ok' : ' ov-tile-sync-warn');
+
       // 1. Top 4 Hero Strip (named tiles allow in-place updates without replacing the live speed tile)
-      const tileNet = `<div class="k">${ic('globe')}Internet</div><div class="v"><span id="ov-net-state">${bd(netText, netSev)}</span> <span class="mono" style="font-size:15px">${esc(wanIpObj?.address || '—')}</span></div><div class="m" id="ov-net-note">${esc(netNote)} · ${esc(String(snap.wan?.proto || 'dhcp').toUpperCase())}${wanUp ? ` · ${fmtDur(snap.wan?.uptime || snap.sysinfo?.uptime)}` : ''}</div>`;
+      const tileNet = isMeshNode
+        ? `<div class="k ov-k-mesh"><span class="ov-k-l">${ic('globe')}Internet</span><span class="ov-mesh-pill ${meshKind === 'lan' ? 'lan' : 'wifi'}" title="${esc(meshPillTxt)} backhaul">${esc(meshPillTxt)}</span></div><div class="v"><span id="ov-net-state">${bd('Connected', 'good')}</span> <span class="mono ov-node-ip">${esc(nodeIp)}</span></div><div class="m ov-note-1l" id="ov-net-note" title="${esc(meshUpstreamNote)}">${esc(meshUpstreamNote)}</div>`
+        : `<div class="k">${ic('globe')}Internet</div><div class="v"><span id="ov-net-state">${bd(netText, netSev)}</span> <span class="mono" style="font-size:15px">${esc(wanIpObj?.address || '—')}</span></div><div class="m" id="ov-net-note">${esc(netNote)} · ${esc(String(snap.wan?.proto || 'dhcp').toUpperCase())}${wanUp ? ` · ${fmtDur(snap.wan?.uptime || snap.sysinfo?.uptime)}` : ''}</div>`;
       const tileSys = `<div class="k">${ic('chip')}${esc(snap.board.modelClean)}</div><div class="v">${esc(snap.board.osClean.split(' ')[0] || 'OpenHome')} ${ov?.cpu?.temp_c != null ? bd(`${Number(ov.cpu.temp_c).toFixed(1)}${NB}°C`, Number(ov.cpu.temp_c) > 75 ? 'warn' : 'good') : ''}</div><div class="m">Up ${fmtDur(snap.sysinfo?.uptime)} · Load ${cpuPct}%</div>`;
-      const tileWifi = `<div class="k">${ic('wifi')}Wi-Fi Radios</div><div class="v">${activeSsids.some((s) => s.band === '2.4 GHz') && activeSsids.some((s) => s.band === '5 GHz') ? '2.4G &amp; 5G On' : `${activeSsids.length} active`}</div><div class="m">${onlineClients.filter((c) => c.conn === 'wifi').length} wireless · ${onlineClients.filter((c) => c.conn === 'wired').length} wired</div>`;
+      const wifiSub = isMeshNode
+        ? (syncOk
+          ? `<div class="m ov-note-1l" title="${esc(syncTip)}">In sync with ${esc(meshMainIp)}</div>`
+          : `<div class="m ov-note-1l" title="${esc(syncTip)}"><a class="ov-sync-link" href="#mesh">${esc(syncLabel)} · Open Mesh</a></div>`)
+        : `<div class="m">${onlineClients.filter((c) => c.conn === 'wifi').length} wireless · ${onlineClients.filter((c) => c.conn === 'wired').length} wired</div>`;
+      const wifiK = isMeshNode
+        ? `<div class="k ov-k-mesh"><span class="ov-k-l">${ic('wifi')}Wi-Fi Radios</span>${syncOk ? `<span class="badge good ov-mesh-pill" title="${esc(syncTip)}">Synced</span>` : `<a href="#mesh" class="badge warn ov-mesh-pill" title="${esc(syncTip)}">${esc(syncLabel)}</a>`}</div>`
+        : `<div class="k">${ic('wifi')}Wi-Fi Radios</div>`;
+      const tileWifi = `${wifiK}<div class="v">${activeSsids.some((s) => s.band === '2.4 GHz') && activeSsids.some((s) => s.band === '5 GHz') ? '2.4G &amp; 5G On' : `${activeSsids.length} active`}</div>${wifiSub}`;
       const top4 = `<div class="ov-top4">
-        <div class="ov-tile" id="ov-tile-net">${tileNet}</div>
+        <div class="ov-tile${meshNetRim}" id="ov-tile-net">${tileNet}</div>
         <div class="ov-tile" id="ov-tile-sys">${tileSys}</div>
-        <div class="ov-tile" id="ov-tile-wifi">${tileWifi}</div>
+        <div class="ov-tile${meshWifiRim}" id="ov-tile-wifi">${tileWifi}</div>
         <div class="ov-tile"><div class="k">${ic('pulse')}Internet speed</div><div class="v" id="ov-speed-total">${speedTxt}</div><div class="m" id="ov-speed-io">${ioText}</div></div>
       </div>`;
 
@@ -817,8 +852,12 @@ export function registerGeneralPages(register) {
       if (mounted && el.querySelector('#ov-spark')) {
         const patch = (id, html) => { const n = el.querySelector(`#${id}`); if (n) n.innerHTML = html; };
         patch('ov-tile-net', tileNet);
+        const netEl = el.querySelector('#ov-tile-net');
+        if (netEl) netEl.className = `ov-tile${meshNetRim}`;
         patch('ov-tile-sys', tileSys);
         patch('ov-tile-wifi', tileWifi);
+        const wifiEl = el.querySelector('#ov-tile-wifi');
+        if (wifiEl) wifiEl.className = `ov-tile${meshWifiRim}`;
         const wanBadge = el.querySelector('#ov-wan-dev-badge');
         if (wanBadge) wanBadge.innerHTML = `<span class="dot"></span>${esc(wanDev)} · Live`;
         patch('ov-quick-slot', quickHtml);
@@ -861,18 +900,22 @@ export function registerGeneralPages(register) {
         const badge = el.querySelector('#ov-net-state');
         const note = el.querySelector('#ov-net-note');
         if (!badge || !r?.known) return;
-        const wUp = r.wan ? Boolean(r.wan.up) : wanUp;
-        const reach = Boolean(r.reachable);
-        const dnsBad = wUp && reach && (r.dns_degraded === true || r.dns_ok === false);
-        const txt = !wUp ? 'Disconnected' : (reach ? 'Connected' : 'Disconnected');
-        badge.innerHTML = bd(txt, reach && wUp ? 'good' : 'crit');
-        if (note) {
-          const proto = String(r.wan?.proto || snap.wan?.proto || 'dhcp').toUpperCase();
-          note.textContent = (!wUp
-            ? 'WAN link is down'
-            : (dnsBad ? 'DNS issue — connection is okay'
-              : (reach ? `Internet reachable${Number(r.latency_ms) > 0 ? ` in ${r.latency_ms} ms` : ''}`
-                : 'No internet reachability. The router cannot open a TCP or HTTPS connection.'))) + ` · ${proto}`;
+        const curMs = (typeof window !== 'undefined' && window.__openhomeMeshState) || null;
+        const curNodeActive = Boolean(curMs && curMs.role === 'node' && (curMs.wanAsLan || curMs.wirelessMesh));
+        if (!curNodeActive) {
+          const wUp = r.wan ? Boolean(r.wan.up) : wanUp;
+          const reach = Boolean(r.reachable);
+          const dnsBad = wUp && reach && (r.dns_degraded === true || r.dns_ok === false);
+          const txt = !wUp ? 'Disconnected' : (reach ? 'Connected' : 'Disconnected');
+          badge.innerHTML = bd(txt, reach && wUp ? 'good' : 'crit');
+          if (note) {
+            const proto = String(r.wan?.proto || snap.wan?.proto || 'dhcp').toUpperCase();
+            note.textContent = (!wUp
+              ? 'WAN link is down'
+              : (dnsBad ? 'DNS issue — connection is okay'
+                : (reach ? `Internet reachable${Number(r.latency_ms) > 0 ? ` in ${r.latency_ms} ms` : ''}`
+                  : 'No internet reachability. The router cannot open a TCP or HTTPS connection.'))) + ` · ${proto}`;
+          }
         }
         const dnsRow = el.querySelector('#ov-dns-check');
         if (dnsRow && r.dns_tier !== undefined) {

@@ -1,7 +1,7 @@
 // OpenHome OS — Pure ES Design Application Entry & Router
 import { login, logout, restoreSession, setAuthExpiredHandler, ubusCall, sanitizeName } from './ubus.js?v=11';
 import { esc, ic, bd, toast } from './ui.js?v=9';
-import { registerGeneralPages } from './pages/general.js?v=38';
+import { registerGeneralPages } from './pages/general.js?v=39';
 import { registerProtectionPage } from './pages/protection.js?v=13';
 import { registerMapPage } from './pages/map.js?v=12';
 import { registerClientPages } from './pages/clients.js?v=22';
@@ -14,7 +14,7 @@ import { registerFirewallPage } from './pages/firewall.js?v=5';
 import { registerDnsPages } from './pages/dns.js?v=19';
 import { registerServicePages } from './pages/services.js?v=15';
 import { registerSystemPages } from './pages/system.js?v=25';
-import { confirmModal, detectModel } from './pages/shared.js?v=16';
+import { confirmModal, detectModel } from './pages/shared.js?v=17';
 
 const GROUPS = [
   {
@@ -139,7 +139,20 @@ const NODE_LOCKED_ROUTES = new Set([
   'device-dns', 'dns', 'vpn', 'firewall', 'security',
   'wifi-24', 'wifi-5', 'wifi-smart', 'extend', 'wifi-schedule',
 ]);
-let meshState = { role: 'main', mainIp: '192.168.1.1' };
+let meshState = { role: 'main', mainIp: '192.168.1.1', lanIp: '', lanProto: '', wanAsLan: false, wirelessMesh: false, sync: null };
+if (typeof window !== 'undefined') window.__openhomeMeshState = meshState;
+
+function updateMeshStateFromStatus(ms) {
+  if (!ms || typeof ms !== 'object') return;
+  meshState.role = ms.role === 'node' ? 'node' : 'main';
+  meshState.mainIp = ms.lan?.gateway || ms.lan_mesh?.main_ip || '192.168.1.1';
+  meshState.lanIp = ms.lan?.ip || '';
+  meshState.lanProto = ms.lan?.proto || '';
+  meshState.wanAsLan = Boolean(ms.wan_as_lan);
+  meshState.wirelessMesh = Boolean(ms.wireless_mesh?.enabled);
+  meshState.sync = ms.sync || null;
+  if (typeof window !== 'undefined') window.__openhomeMeshState = meshState;
+}
 
 function applyMeshLockdown() {
   const isNode = meshState.role === 'node';
@@ -504,10 +517,7 @@ export async function renderShell() {
 
   // Fetch mesh_status on boot so Mesh Node lockdown applies before opening locked pages
   await ubusCall('openwrt.services', 'mesh_status', {}).then((ms) => {
-    if (ms && typeof ms === 'object') {
-      meshState.role = ms.role === 'node' ? 'node' : 'main';
-      meshState.mainIp = ms.lan?.gateway || ms.lan_mesh?.main_ip || '192.168.1.1';
-    }
+    updateMeshStateFromStatus(ms);
   }).catch(() => null);
   applyMeshLockdown();
 
@@ -527,6 +537,14 @@ export async function boot() {
     const d = e?.detail || {};
     meshState.role = d.role === 'node' ? 'node' : 'main';
     if (d.mainIp) meshState.mainIp = d.mainIp;
+    if ('wanAsLan' in d) meshState.wanAsLan = Boolean(d.wanAsLan);
+    if ('wan_as_lan' in d) meshState.wanAsLan = Boolean(d.wan_as_lan);
+    if ('wirelessMesh' in d) meshState.wirelessMesh = Boolean(d.wirelessMesh);
+    if (d.wireless_mesh && typeof d.wireless_mesh === 'object') meshState.wirelessMesh = Boolean(d.wireless_mesh.enabled);
+    if ('sync' in d) meshState.sync = d.sync || null;
+    if (d.lanIp) meshState.lanIp = d.lanIp;
+    if (d.lanProto) meshState.lanProto = d.lanProto;
+    if (typeof window !== 'undefined') window.__openhomeMeshState = meshState;
     applyMeshLockdown();
     if (userName !== null && currentRoute !== 'mesh' && meshState.role === 'node' && NODE_LOCKED_ROUTES.has(currentRoute)) {
       navigate(currentRoute);
