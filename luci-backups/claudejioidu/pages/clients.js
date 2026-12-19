@@ -2,7 +2,7 @@
 // Backend/ubus contracts are unchanged (luci.clientmonitor, openwrt.services wol_wake, uci dhcp/firewall).
 import { ubusCall, uciGet, uciSet, uciAdd, uciDelete, uciCommit, fileExec } from '../ubus.js?v=11';
 import { esc, ic, head, panel, row, inp, sel, tg, seg, tbl, bd, sigHtml, deviceIcon, fmtBytes, toast, openModal } from '../ui.js?v=9';
-import { safeCall, safeUci, fetchSnapshot, confirmModal, promptModal } from './shared.js?v=15';
+import { safeCall, safeUci, fetchSnapshot, confirmModal, promptModal } from './shared.js?v=16';
 import { createLiveChart } from './livechart.js?v=1';
 import { ico, iconBtn, statusDot, deviceIconSvg, DEVICE_ICONS, DEVICE_ICON_LABELS } from './icons.js?v=5';
 
@@ -274,7 +274,7 @@ export function registerClientPages(register) {
         const q = st.search.trim().toLowerCase();
         const list = clients
           .filter((c) => matchFilter(c, st.filter))
-          .filter((c) => !q || c.name.toLowerCase().includes(q) || c.ip.toLowerCase().includes(q) || c.mac.toLowerCase().includes(q))
+          .filter((c) => !q || c.name.toLowerCase().includes(q) || c.ip.toLowerCase().includes(q) || c.mac.toLowerCase().includes(q) || (c.ouiVendor || '').toLowerCase().includes(q))
           .sort((a, b) => {
             if (st.sortBy === 'name') return a.name.localeCompare(b.name);
             if (st.sortBy === 'traffic') return b.totalBytes - a.totalBytes;
@@ -319,7 +319,7 @@ export function registerClientPages(register) {
             ${list.length ? list.map((c) => {
     const sp = live[c.mac] || { rx: 0, tx: 0 };
     return `<div class="cm-dev ${c.quarantined ? 'quarantined' : c.blocked ? 'blocked' : ''}" data-mac="${esc(c.mac)}">
-              <div class="d-name"><div class="cname">${devIconBtn(c)}<div class="cn-t"><b>${esc(c.name)}</b><span class="mono">${esc(c.ip || '—')}</span><span class="hint mono">${esc(c.mac)}</span></div></div></div>
+              <div class="d-name"><div class="cname">${devIconBtn(c)}<div class="cn-t"><b>${esc(c.name)}${c.meshNode ? ` ${bd('Mesh Node', 'good')}` : ''}</b><span class="mono">${esc(c.ip || '—')}</span><span class="hint mono">${esc(c.mac)}</span>${c.ouiVendor ? `<span class="hint">${esc(c.ouiVendor)}</span>` : ''}</div></div></div>
               <div class="d-conn"><div class="cm-cap">Connection</div>${connCell(c)}</div>
               <div class="d-live"><div class="cm-cap">Live speed</div>${c.online
     ? `<div class="cm-spd dl"><i>↓</i><b class="js-dl" data-mac="${esc(c.mac)}">${liveSeen ? fmtRate(sp.rx) : MEASURING}</b></div><div class="cm-spd ul"><i>↑</i><b class="js-ul" data-mac="${esc(c.mac)}">${liveSeen ? fmtRate(sp.tx) : MEASURING}</b></div>`
@@ -416,7 +416,7 @@ export function registerClientPages(register) {
           ${tbl(
     [['Device', 'minmax(130px,2fr)'], ['Connection', 'minmax(90px,1.2fr)'], ['Download', '90px'], ['Upload', '90px'], ['Total', '90px'], ['', '52px']],
     visibleRows.map((c) => [
-      `<div class="cname"><div class="devicon">${deviceIconSvg(c.icon)}</div><div class="cn-t"><b>${esc(c.name)}${c.meshNode ? ` ${bd('Mesh Node', 'good')}` : ''}</b><span class="mono">${c.ip ? `${esc(c.ip)} · ` : ''}${esc(c.mac)}</span></div></div>`,
+      `<div class="cname"><div class="devicon">${deviceIconSvg(c.icon)}</div><div class="cn-t"><b>${esc(c.name)}${c.meshNode ? ` ${bd('Mesh Node', 'good')}` : ''}</b><span class="mono">${c.ip ? `${esc(c.ip)} · ` : ''}${esc(c.mac)}</span>${c.ouiVendor ? `<span class="hint">${esc(c.ouiVendor)}</span>` : ''}</div></div>`,
       c.online ? (c.conn === 'wifi' ? `${esc(c.ssid || 'Wi-Fi')} · ${esc(c.band && c.band !== 'Wi-Fi' ? c.band : 'Wireless')}` : 'Wired') : statusDot('off', 'Offline'),
       fmtBytes(c.rxBytes),
       fmtBytes(c.txBytes),

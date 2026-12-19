@@ -1717,6 +1717,10 @@ local approved_map = load_approved_map()
 local settings = load_settings()
 local icons_map = load_icons_map()
 local vendors_map = load_vendors_map()
+local ok_oui, oui_mod = pcall(dofile, "/usr/libexec/openhome-oui-lookup.lua")
+if not (ok_oui and type(oui_mod) == "table" and oui_mod.lookup) then
+    oui_mod = nil
+end
 
 for b_mac, b_info in pairs(blocked_map) do
     b_mac = b_mac:lower()
@@ -1846,13 +1850,13 @@ for mac, c in pairs(clients) do
 
         -- Device icon: a manual choice (stored by normalized MAC) beats auto-detection.
         local nmac = normalize_mac(mac) or mac
-        c.vendor = vendors_map[nmac] or nil
-        if not c.vendor and file_exists("/usr/libexec/openhome-oui-lookup.lua") then
-            local ok_oui, oui_mod = pcall(dofile, "/usr/libexec/openhome-oui-lookup.lua")
-            if ok_oui and type(oui_mod) == "table" and oui_mod.lookup then
-                c.vendor = oui_mod.lookup(mac) or nil
-            end
+        local oui_v = nil
+        if oui_mod then
+            local ok_l, v = pcall(oui_mod.lookup, mac)
+            if ok_l and v and v ~= "" then oui_v = v end
         end
+        c.oui_vendor = oui_v
+        c.vendor = vendors_map[nmac] or oui_v or nil
         local mnode = mesh_by_mac[mac:lower()] or (c.ip and mesh_by_ip[c.ip])
         if mnode then
             c.mesh_node = true
