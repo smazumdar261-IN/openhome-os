@@ -251,7 +251,7 @@ export function registerClientPages(register) {
       if (so && so.value !== st.sortBy) so.value = st.sortBy;
     };
 
-    const statusOf = (c, autoQ) => (c.quarantined ? statusDot('warn', 'Quarantined') : c.blocked ? statusDot('crit', 'Blocked') : autoQ && !c.approved ? statusDot('warn', 'New') : c.online ? statusDot('on', 'Online') : statusDot('off', 'Offline'));
+    const statusOf = (c, autoQ) => (c.quarantined ? statusDot('warn', 'Quarantined') : c.blocked ? statusDot('crit', 'Blocked') : autoQ && !c.approved ? statusDot('warn', 'New') : c.dhcpOnly ? bd('DHCP lease', 'warn') : c.online ? statusDot('on', 'Online') : statusDot('off', 'Offline'));
 
     const render = ({ dhcpCfg, fwCfg, preserveLive = false } = {}) => {
       if (!snap || !ctx.alive()) return;
@@ -292,7 +292,7 @@ export function registerClientPages(register) {
 
         const tilesHtml = `
             <div class="cm-tile"><div class="k">${ic('users')}Total known</div><div class="cm-v">${clients.length}</div><div class="cm-m">Seen by router</div></div>
-            <div class="cm-tile"><div class="k">${ic('pulse')}Online now</div><div class="cm-v">${online.length}</div><div class="cm-m">${ic('wifi')}${nw(`${wifiN} Wi-Fi`)} · ${nw(`${wiredN} Wired`)}</div></div>
+            <div class="cm-tile"><div class="k">${ic('pulse')}Online now</div><div class="cm-v">${online.length}</div><div class="cm-m">${snap.cmFallback ? `${bd('Fallback · DHCP', 'warn')} ` : ''}${ic('wifi')}${nw(`${wifiN} Wi-Fi`)} · ${nw(`${wiredN} Wired`)}</div></div>
             <div class="cm-tile"><div class="k">${ic('lock')}New / Quarantine</div><div class="cm-v">${unapproved.length}</div><div class="cm-m">${autoQ ? (unapproved.length ? 'Awaiting your approval' : 'All devices approved') : 'Approval off'}</div></div>
             <div class="cm-tile"><div class="k">${ic('block')}Blocked</div><div class="cm-v">${blocked.length}</div><div class="cm-m">Blocked by you</div></div>`;
 

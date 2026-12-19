@@ -63,4 +63,35 @@ with tempfile.TemporaryDirectory() as td:
         assert stat.S_IMODE(os.stat(stage / rp).st_mode) == 0o755, f"stage mode wrong: {rp}"
 PY
 
+echo "[6/6] Checking Lua syntax (if luac) & undefined helper globals..."
+python3 - <<'PY'
+import glob, re, shutil, subprocess, sys
+
+HELPERS = ("file_exists", "read_file", "write_file", "cmd_out", "parse_ubus_json", "trim", "valid_token", "uci_get")
+luac = shutil.which("luac")
+files = sorted(set(glob.glob("files/usr/libexec/*.lua") + glob.glob("luci-backups/*.lua")))
+errs = []
+for path in files:
+    if luac:
+        r = subprocess.run([luac, "-p", path], capture_output=True, text=True)
+        if r.returncode != 0:
+            errs.append(f"{path}: luac syntax error: {r.stderr.strip()}")
+    raw = open(path, encoding="utf-8", errors="replace").read()
+    # Single-pass strip of Lua comments and quoted strings to avoid false positives
+    cleaned = re.sub(
+        r"--\[\[.*?\]\]|--[^\n]*|\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'",
+        lambda m: "" if m.group(0).startswith("--") else '""',
+        raw,
+        flags=re.S,
+    )
+    for h in HELPERS:
+        defined = re.search(rf"\b(?:local\s+)?function\s+{h}\s*\(|\b(?:local\s+)?{h}\s*=", cleaned)
+        called = re.search(rf"(?<![.\w:])\b{h}\s*\(", cleaned)
+        if called and not defined:
+            errs.append(f"{path}: calls undefined helper {h}()")
+if errs:
+    print("FAIL:\n  " + "\n  ".join(errs), file=sys.stderr)
+    sys.exit(1)
+PY
+
 echo "ALL_OPENHOME_CHECKS_OK"

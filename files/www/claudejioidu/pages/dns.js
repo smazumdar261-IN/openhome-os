@@ -8,7 +8,7 @@
 //      AdGuard footer buttons now stack instead of overflowing. No ids, data-* hooks or RPC calls changed.
 import { ubusCall } from '../ubus.js?v=11';
 import { esc, ic, head, panel, bd, adv, toast, seg } from '../ui.js?v=9';
-import { safeCall, confirmModal } from './shared.js?v=14';
+import { safeCall, confirmModal } from './shared.js?v=16';
 
 const PRESETS = [
   { id: 'isp', name: 'ISP Default', desc: 'Use the DNS servers your internet provider sends. No filtering.', icon: 'globe' },

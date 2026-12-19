@@ -1,7 +1,7 @@
 // Security pages: adguard-lan, vpn (WireGuard / Tailscale / OpenVPN), security (Firewall / Port Forward / UPnP / DMZ)
 import { ubusCall, uciGet, uciSet, uciAdd, uciDelete, uciCommit, fileExec } from '../ubus.js?v=11';
 import { esc, ic, head, panel, row, inp, sel, tg, acts, tiles, kv, adv, seg, tbl, btn, bd, deviceIcon, fmtBytes, toast, openModal } from '../ui.js?v=9';
-import { safeCall, safeUci, confirmModal } from './shared.js?v=14';
+import { safeCall, safeUci, confirmModal } from './shared.js?v=16';
 import { ico, iconBtn, deviceIconSvg } from './icons.js?v=5';
 
 const getSid = () => { try { return sessionStorage.getItem('untangled-session') || ''; } catch { return ''; } };

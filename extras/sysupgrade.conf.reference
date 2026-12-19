@@ -104,3 +104,4 @@
 /etc/clientmonitor_icons.json
 /etc/clientmonitor_vendors.json
 /etc/hotplug.d/dhcp/20-clientmonitor-vendor
+/etc/openhome/oui.tsv

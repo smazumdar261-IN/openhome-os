@@ -397,7 +397,10 @@ export async function fetchSnapshot({ period = 'current', includePeriod = false 
     if (!rec.hostname && l.hostname && l.hostname !== '*') rec.hostname = l.hostname;
     if (!rec.ip && l.ipaddr) rec.ip = l.ipaddr;
     // A DHCP lease only proves the address was handed out, not that the device is connected
-    if (!backendOk && !rec.lastSeen) rec.online = true;
+    if (!backendOk && !rec.lastSeen) {
+      rec.online = true;
+      rec.dhcpOnly = true;
+    }
   }
 
   for (const [mac, st] of wifiStaByMac.entries()) {
@@ -405,6 +408,7 @@ export async function fetchSnapshot({ period = 'current', includePeriod = false 
     if (!rec) continue;
     if (backendOk && !rec.online) continue; // hostapd only enriches devices the backend says are online
     rec.online = true;
+    rec.dhcpOnly = false;
     rec.conn = 'wifi';
     if (!rec.band || rec.band === 'Wi-Fi') rec.band = st.band;
     if (!rec.ssid) rec.ssid = st.ssid;
@@ -454,6 +458,7 @@ export async function fetchSnapshot({ period = 'current', includePeriod = false 
     ssids,
     clients,
     has6GHz: ssids.some((s) => s.band === '6 GHz') || clients.some((c) => c.band === '6 GHz'),
+    cmFallback: !backendOk,
     cmRaw: cmRes || {},
   };
 }

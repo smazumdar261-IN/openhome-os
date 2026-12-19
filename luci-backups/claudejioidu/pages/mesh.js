@@ -2,7 +2,7 @@
 // and LAN True Mesh (Wired backhaul, Multi-Router Manager, Node Announcement, WAN-as-LAN).
 import { ubusCall, uciSet, uciApply, uciConfirm, uciRevert, fileRead } from '../ubus.js?v=11';
 import { esc, ic, head, panel, row, inp, sel, tg, seg, bd, toast, openKeep, openModal } from '../ui.js?v=9';
-import { safeCall, safeUci, confirmModal } from './shared.js?v=15';
+import { safeCall, safeUci, confirmModal } from './shared.js?v=16';
 import { loadCaps, capsProblem, describeCaps, capsTable, chip, apIfaces, roamingStats, copyText } from './wifi-caps.js?v=1';
 
 const ipanel = (icon, title, body, right = '', cls = '') => panel(title, body, right, cls).replace('<h2>', `<h2>${ic(icon)}`);
