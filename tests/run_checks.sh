@@ -94,4 +94,25 @@ if errs:
     sys.exit(1)
 PY
 
+echo "[7/7] Checking mirror parity & single shared.js?v= version..."
+diff -rq files/www/claudejioidu luci-backups/claudejioidu >/dev/null || { echo "FAIL: files/www/claudejioidu != luci-backups/claudejioidu" >&2; exit 1; }
+for pair in \
+    "files/usr/sbin/wg-watchdog.sh:luci-backups/wg-watchdog.sh" \
+    "files/etc/init.d/wg-watchdog:luci-backups/wg-watchdog" \
+    "files/usr/libexec/openhome-backend.lua:luci-backups/openhome-backend.lua"
+do
+    a="${pair%%:*}"; b="${pair#*:}"
+    diff -q "$a" "$b" >/dev/null || { echo "FAIL: mirror drift $a != $b" >&2; exit 1; }
+done
+python3 - <<'PY'
+import glob, re, sys
+vers = set()
+for p in glob.glob("files/www/claudejioidu/*.js") + glob.glob("files/www/claudejioidu/pages/*.js") + glob.glob("luci-backups/claudejioidu/*.js") + glob.glob("luci-backups/claudejioidu/pages/*.js"):
+    for m in re.findall(r"shared\.js\?v=([0-9]+)", open(p, encoding="utf-8", errors="replace").read()):
+        vers.add(m)
+if len(vers) != 1:
+    print(f"FAIL: mixed shared.js?v= versions found: {sorted(vers)}", file=sys.stderr)
+    sys.exit(1)
+PY
+
 echo "ALL_OPENHOME_CHECKS_OK"

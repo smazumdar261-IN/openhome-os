@@ -1060,7 +1060,7 @@ local function dns_apply()
             return
         end
         dns_set_adguard_upstream(c.host, c.port)
-        dns_cache_standard()
+        dns_cache_nextdns()
         uci_commit("dhcp")
         uci_set("jiohome_dns.settings", "jiohome_dns")
         uci_set("jiohome_dns.settings.preset", "adguard-home")
@@ -1113,7 +1113,7 @@ local function dns_apply()
         end
         uci_commit("https-dns-proxy")
         dns_set_upstream_proxy()
-        dns_cache_standard()
+        dns_cache_nextdns()
         uci_commit("dhcp")
         cmd_out("/etc/init.d/https-dns-proxy enable 2>&1; /etc/init.d/https-dns-proxy restart 2>&1")
         cmd_out("/etc/init.d/dnsmasq restart 2>&1")
