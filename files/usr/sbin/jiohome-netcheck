@@ -237,7 +237,18 @@ fi
 if [ -n "$probe_target" ]; then
     t0=$(cut -d' ' -f1 /proc/uptime 2>/dev/null)
     if command -v nslookup >/dev/null 2>&1; then
-        run_to 3 nslookup google.com "$probe_target" >/dev/null 2>&1 && dns_ok=1
+        # Non-cacheable label avoids false-healthy results from dnsmasq cache.
+        _probe_host="ohcheck-$(date +%s)-$$.example.com"
+        _ns_out=$(run_to 3 nslookup "$_probe_host" "$probe_target" 2>&1)
+        _ns_rc=$?
+        case "$_ns_out" in
+            *REFUSED*|*SERVFAIL*|*"timed out"*|*"no servers"*|*"connection refused"*)
+                dns_ok=0 ;;
+            *NXDOMAIN*|*"Non-existent"*|*"can't find"*|*"Name:"*|*"Address 1:"*)
+                dns_ok=1 ;;
+            *)
+                [ "$_ns_rc" -eq 0 ] && dns_ok=1 || dns_ok=0 ;;
+        esac
     else
         run_to 3 ping -c 1 google.com >/dev/null 2>&1 && dns_ok=1
     fi

@@ -60,6 +60,9 @@
 /www/jiohomeos
 /www/index.html
 /usr/libexec/openhome-backend.lua
+/usr/libexec/openhome-oui-lookup.lua
+/usr/libexec/openhome-redact.lua
+/usr/libexec/openhome-board-profile.lua
 /usr/libexec/rpcd/jiohome
 /usr/share/rpcd/acl.d/jiohome.json
 /etc/init.d/jiohome-perf

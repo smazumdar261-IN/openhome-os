@@ -1282,6 +1282,10 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
   .ov-tile:first-child{border-top:0}
   .devrow2 .rt{display:flex;align-items:center;gap:6px}
 }
+/* Screenshot privacy toggle ("Hide sensitive") */
+.js-redact-btn.is-on{color:var(--accent-ink);background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 40%,var(--line))}
+html.redact-on .mono,html.redact-on .cname b,html.redact-on .cn-t b,html.redact-on .ms-node .dn b,html.redact-on .ms-node .dn small,html.redact-on .ov-port-io,html.redact-on .ssid b{filter:blur(5px);transition:filter .15s}
+html.redact-on .mono:hover,html.redact-on .cname b:hover,html.redact-on .cn-t b:hover{filter:none}
 
 /* =====================================================================================
    v35 — Wi-Fi & Mesh: vertical rhythm + progressive disclosure (EasyMesh & Roaming)

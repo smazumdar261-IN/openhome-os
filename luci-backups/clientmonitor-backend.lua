@@ -1847,6 +1847,12 @@ for mac, c in pairs(clients) do
         -- Device icon: a manual choice (stored by normalized MAC) beats auto-detection.
         local nmac = normalize_mac(mac) or mac
         c.vendor = vendors_map[nmac] or nil
+        if not c.vendor and file_exists("/usr/libexec/openhome-oui-lookup.lua") then
+            local ok_oui, oui_mod = pcall(dofile, "/usr/libexec/openhome-oui-lookup.lua")
+            if ok_oui and type(oui_mod) == "table" and oui_mod.lookup then
+                c.vendor = oui_mod.lookup(mac) or nil
+            end
+        end
         local mnode = mesh_by_mac[mac:lower()] or (c.ip and mesh_by_ip[c.ip])
         if mnode then
             c.mesh_node = true

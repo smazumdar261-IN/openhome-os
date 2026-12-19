@@ -1629,8 +1629,88 @@ local function mesh_sync_node()
     reply({ ok = (#synced > 0 and #failed == 0), synced = synced, failed = failed, error = (#failed > 0 and failed[1].error or nil) })
 end
 
+local function doctor_report()
+    local profile = { id = "generic", label = "Generic OpenWrt", soc_family = "unknown", offload_kind = "sw", wed_supported = false, wed_active = false }
+    if file_exists("/usr/libexec/openhome-board-profile.lua") then
+        local okp, pmod = pcall(dofile, "/usr/libexec/openhome-board-profile.lua")
+        if okp and type(pmod) == "table" and pmod.detect then profile = pmod.detect() end
+    end
+
+    local dump = parse_ubus_json("ubus call network.interface dump 2>/dev/null") or {}
+    local clat = { present = false, up = false, ifname = "", ip4 = "" }
+    local wan_vlan = nil
+    local ipv6_pd = ""
+    local wan_proto = ""
+    for _, iface in ipairs(type(dump.interface) == "table" and dump.interface or {}) do
+        local p = tostring(iface.proto or "")
+        local nm = tostring(iface.interface or "")
+        local dev = tostring(iface.l3_device or iface.device or "")
+        if p == "464xlat" or nm:match("clat") or dev:match("^464%-") then
+            clat.present = true
+            clat.up = (iface.up == true)
+            clat.ifname = (dev ~= "" and dev or nm)
+            if type(iface["ipv4-address"]) == "table" and iface["ipv4-address"][1] then
+                clat.ip4 = iface["ipv4-address"][1].address or ""
+            end
+        end
+        if nm == "wan" then
+            wan_proto = p
+            wan_vlan = tonumber(dev:match("%.([0-9]+)$"))
+        end
+        if nm == "wan6" and type(iface["ipv6-prefix"]) == "table" and iface["ipv6-prefix"][1] then
+            local pf = iface["ipv6-prefix"][1]
+            if pf.address and pf.mask then ipv6_pd = pf.address .. "/" .. tostring(pf.mask) end
+        end
+    end
+
+    local conntrack_acct = trim(read_file("/proc/sys/net/netfilter/nf_conntrack_acct") or "") == "1"
+    local flow_sw = uci_get("firewall.@defaults[0].flow_offloading") == "1"
+    local flow_hw = uci_get("firewall.@defaults[0].flow_offloading_hw") == "1"
+
+    local crashes = {}
+    local ps_out = cmd_out("ls -1 /sys/fs/pstore/ 2>/dev/null | head -n 5")
+    for fname in ps_out:gmatch("[^\r\n]+") do
+        if valid_token(fname) then crashes[#crashes + 1] = fname end
+    end
+
+    local red_sample = ""
+    if file_exists("/usr/libexec/openhome-redact.lua") then
+        local okr, rmod = pcall(dofile, "/usr/libexec/openhome-redact.lua")
+        if okr and type(rmod) == "table" and rmod.new then
+            local R = rmod.new()
+            local hname = uci_get("system.@system[0].hostname")
+            if hname ~= "" then R.learn(hname, "Host") end
+            local wshow = cmd_out("uci -q show wireless 2>/dev/null")
+            for s in wshow:gmatch("%.ssid='([^']+)'") do R.learn(s, "SSID") end
+            red_sample = R.text(cmd_out("uci -q show network 2>/dev/null | head -n 40"))
+        end
+    end
+
+    reply({
+        ok = true,
+        profile = profile,
+        wan = {
+            proto = wan_proto,
+            vlan = wan_vlan,
+            ipv6_pd = ipv6_pd,
+            clat = clat,
+            flow_offloading = flow_sw,
+            flow_offloading_hw = flow_hw,
+            conntrack_acct = conntrack_acct,
+        },
+        pstore_files = crashes,
+        redacted_network_preview = red_sample,
+        split_tunnel_groups = {
+            { id = "upi_in", label = "Indian Banking & UPI (bypass VPN)", domains = { "upi.npci.org.in", "onlinesbi.sbi", "hdfcbank.com", "icicibank.com", "axisbank.com", "paytm.in", "phonepe.com" } },
+            { id = "streaming", label = "Streaming (Netflix / Prime / Hotstar)", domains = { "netflix.com", "primevideo.com", "hotstar.com" } },
+            { id = "dev", label = "Developer & Cloud (GitHub / Docker)", domains = { "github.com", "docker.io", "npmjs.org" } },
+        },
+    })
+end
+
 local dispatch = {
     sys_overview = sys_overview,
+    doctor_report = doctor_report,
     init_list = init_list,
     init_action = init_action,
     proc_list = proc_list,

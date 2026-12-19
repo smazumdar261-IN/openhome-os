@@ -13,7 +13,7 @@ import { registerSecurityPages } from './pages/security.js?v=17';
 import { registerFirewallPage } from './pages/firewall.js?v=5';
 import { registerDnsPages } from './pages/dns.js?v=19';
 import { registerServicePages } from './pages/services.js?v=15';
-import { registerSystemPages } from './pages/system.js?v=24';
+import { registerSystemPages } from './pages/system.js?v=25';
 import { confirmModal, detectModel } from './pages/shared.js?v=15';
 
 const GROUPS = [
@@ -169,6 +169,18 @@ function applyMeshLockdown() {
   });
 }
 
+function applyRedact(on) {
+  document.documentElement.classList.toggle('redact-on', Boolean(on));
+  try { localStorage.setItem('oh-redact', on ? '1' : '0'); } catch {}
+  document.querySelectorAll('.js-redact-btn').forEach((b) => {
+    b.title = on ? 'Show sensitive IPs/MACs' : 'Hide sensitive IPs/MACs (screenshot privacy)';
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    b.classList.toggle('is-on', Boolean(on));
+  });
+}
+
+try { if (localStorage.getItem('oh-redact') === '1') document.documentElement.classList.add('redact-on'); } catch {}
+
 function applyTheme(next) {
   theme = next === 'dark' ? 'dark' : 'light';
   document.documentElement.dataset.theme = theme === 'dark' ? 'dark' : '';
@@ -255,6 +267,8 @@ function renderLogin(errMsg = '') {
       </main>
     </div>`;
 
+  root().querySelectorAll('.js-redact-btn').forEach((b) => { b.onclick = () => applyRedact(!document.documentElement.classList.contains('redact-on')); });
+  applyRedact(document.documentElement.classList.contains('redact-on'));
   root().querySelectorAll('.js-theme-btn').forEach((b) => { b.onclick = () => applyTheme(theme === 'dark' ? 'light' : 'dark'); });
   const pw = root().querySelector('#lp');
   root().querySelector('#l-eye').onclick = () => { pw.type = pw.type === 'password' ? 'text' : 'password'; };
@@ -428,6 +442,7 @@ export async function renderShell() {
         <button type="button" class="topsearch" id="open-cmd">${ic('search')}<span>Jump to screen or setting…</span><span class="kbd">Ctrl K</span></button>
         <div class="top-spacer"></div>
         <div class="pill" id="top-model"><span class="dot on"></span><span>Router</span></div>
+        <button type="button" class="tbtn js-redact-btn" aria-label="Hide sensitive data" title="Hide sensitive IPs/MACs (screenshot privacy)">${ic('eye')}</button>
         <button type="button" class="tbtn js-theme-btn" aria-label="Toggle theme">${ic(theme === 'dark' ? 'sun' : 'moon')}</button>
         <button type="button" class="tbtn" id="top-reb" title="Reboot router">${ic('power')}</button>
         <button type="button" class="tbtn" id="top-out" title="Sign out">${ic('x')}</button>
@@ -468,6 +483,8 @@ export async function renderShell() {
     };
   });
 
+  root().querySelectorAll('.js-redact-btn').forEach((b) => { b.onclick = () => applyRedact(!document.documentElement.classList.contains('redact-on')); });
+  applyRedact(document.documentElement.classList.contains('redact-on'));
   root().querySelectorAll('.js-theme-btn').forEach((b) => { b.onclick = () => applyTheme(theme === 'dark' ? 'light' : 'dark'); });
   root().querySelector('#open-cmd').onclick = openCmd;
   root().querySelector('#top-reb').onclick = () => confirmModal('Reboot router?', 'Internet and Wi-Fi will pause for ~60 seconds.', 'Reboot now', true, async () => {

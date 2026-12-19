@@ -5,6 +5,7 @@
       "ubus": {
         "openwrt.services": [
           "sys_overview",
+          "doctor_report",
           "init_list",
           "proc_list",
           "led_list",

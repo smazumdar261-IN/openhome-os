@@ -105,6 +105,20 @@ while [ $# -gt 0 ]; do
             list_feature_defs
             exit 0
             ;;
+        --uninstall)
+            say "Removing OpenHome OS custom UI/scripts (keeping /etc/config/* intact)"
+            rm -rf /www/openhomeos /www/jiohomeos /usr/libexec/rpcd/jiohome /usr/libexec/rpcd/openwrt.services \
+                   /usr/libexec/openhome-backend.lua /usr/libexec/openwrt-services-backend.lua \
+                   /usr/libexec/openhome-oui-lookup.lua /usr/libexec/openhome-redact.lua /usr/libexec/openhome-board-profile.lua \
+                   /usr/sbin/openhome-led-sync /etc/hotplug.d/iface/98-openhome-led /etc/hotplug.d/iface/97-openhome-mesh-failover \
+                   /etc/init.d/rogue-dhcp-guard /etc/hotplug.d/iface/15-rogue-dhcp-guard /etc/hotplug.d/net/15-rogue-dhcp-guard \
+                   /www/cgi-bin/openhome-mesh-announce 2>/dev/null || true
+            [ -f /etc/jiohome/backup/www/index.html ] && cp -f /etc/jiohome/backup/www/index.html /www/index.html 2>/dev/null || true
+            /etc/init.d/rpcd restart >/dev/null 2>&1 || true
+            /etc/init.d/uhttpd restart >/dev/null 2>&1 || true
+            say "Uninstall complete. Stock LuCI remains at /cgi-bin/luci/ and /etc/config/* was preserved."
+            exit 0
+            ;;
         -h|--help)       sed -n '2,25p' "$0"; exit 0 ;;
         *)               die "Unknown option: $1" ;;
     esac
@@ -421,6 +435,19 @@ sync_lbu_only() {
     deploy_file "$src" "$(target "/etc/luci-backups/$lbu_rel")"
 }
 
+# ---- flash space guard (keep >= 1 MB free on /overlay) --------------------
+if [ -z "$DESTDIR" ] && [ "$DRY_RUN" -eq 0 ] && [ -d /overlay ]; then
+    _free_kb=$(df -k /overlay 2>/dev/null | awk 'NR==2{print $4}')
+    case "$_free_kb" in
+        ''|*[!0-9]*) ;;
+        *)
+            if [ "$_free_kb" -lt 1024 ]; then
+                die "Not enough free flash on /overlay (${_free_kb} KB free; need >= 1024 KB). Free space and retry."
+            fi
+            ;;
+    esac
+fi
+
 # ---- deploy frontend, backend, scripts and hotplug hooks by feature -------
 say "Deploying Core OpenHome OS Web UI & backends"
 if [ "$DRY_RUN" -ne 1 ] && [ -L "$(target /www/openhomeos)" ]; then
@@ -466,6 +493,9 @@ fi
 
 for f in \
     /usr/libexec/openhome-backend.lua \
+    /usr/libexec/openhome-oui-lookup.lua \
+    /usr/libexec/openhome-redact.lua \
+    /usr/libexec/openhome-board-profile.lua \
     /usr/libexec/rpcd/jiohome \
     /usr/share/rpcd/acl.d/jiohome.json \
     /www/cgi-bin/openhome-mesh-announce \

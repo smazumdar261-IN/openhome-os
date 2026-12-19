@@ -2157,7 +2157,7 @@ local function wg_vps_write(cfg)
     if cfg.persistent_keepalive and cfg.persistent_keepalive > 0 then
         uci_set("network." .. psec .. ".persistent_keepalive", tostring(cfg.persistent_keepalive))
     end
-    uci_set("network." .. psec .. ".route_allowed_ips", "1")
+    uci_set("network." .. psec .. ".route_allowed_ips", (cfg.route_allowed_ips == false) and "0" or "1")
     local rc, out = uci_commit("network")
     if rc ~= 0 then
         return false, out ~= "" and out or "Could not commit network config"

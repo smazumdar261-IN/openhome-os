@@ -815,13 +815,14 @@ export function registerSystemPages(register) {
       el.innerHTML = `${head('Network Doctor', 'Automated health checks across WAN, DNS, routing, Wi-Fi, and router storage.', 'System')}
         ${panel('Running diagnostics…', `<div class="empty">Testing gateway connectivity, DNS resolution, radios, and flash space…</div>`)}`;
 
-      const [dump, wireless, sysinfo, ov, pingWan, nslRes] = await Promise.all([
+      const [dump, wireless, sysinfo, ov, pingWan, nslRes, docRep] = await Promise.all([
         safeCall('network.interface', 'dump'),
         getWirelessStatus(),
         safeCall('system', 'info'),
         safeCall('openwrt.services', 'sys_overview'),
         safeCall('openwrt.services', 'term_exec', { cmd: 'ping -c 2 -W 2 1.1.1.1' }).then((r) => r || fileExec('ping', ['-c', '2', '-W', '2', '1.1.1.1']).catch(() => null)),
         safeCall('openwrt.services', 'term_exec', { cmd: 'nslookup one.one.one.one' }).then((r) => r || fileExec('nslookup', ['one.one.one.one']).catch(() => null)),
+        safeCall('openwrt.services', 'doctor_report'),
       ]);
       if (!ctx.alive()) return;
 
@@ -847,6 +848,16 @@ export function registerSystemPages(register) {
       ];
       const passCount = checks.filter((c) => c[3] === 'good').length;
 
+      const extraDoc = docRep?.ok ? adv('Hardware Profile, Offload & Redacted Diagnostics', `
+        ${kv([
+          ['Board Profile', `${esc(docRep.profile?.label || 'Generic')} (${esc(docRep.profile?.target || '—')})`],
+          ['Offload / WED', `SW=${docRep.wan?.flow_offloading ? 'On' : 'Off'} · HW=${docRep.wan?.flow_offloading_hw ? 'On' : 'Off'}${docRep.profile?.wed_supported ? ` · WED=${docRep.profile?.wed_active ? 'On' : 'Off'}` : ''}`],
+          ['Conntrack Byte Acct', docRep.wan?.conntrack_acct ? 'Enabled (accurate flow deltas)' : 'Disabled (using nlbwmon / offload counters)'],
+          ['WAN VLAN / IPv6-PD / 464XLAT', `VLAN=${docRep.wan?.vlan ?? '—'} · PD=${esc(docRep.wan?.ipv6_pd || '—')} · 464XLAT=${docRep.wan?.clat?.present ? (docRep.wan.clat.up ? 'Up' : 'Down') : 'No'}`],
+          ['Kernel Crash Logs (pstore)', Array.isArray(docRep.pstore_files) && docRep.pstore_files.length ? esc(docRep.pstore_files.join(', ')) : 'None'],
+        ])}
+        ${docRep.redacted_network_preview ? `<pre class="codeblock-raw" style="margin-top:10px;max-height:200px;overflow:auto">${esc(docRep.redacted_network_preview)}</pre>` : ''}
+      `) : '';
       el.innerHTML = `${head('Network Doctor', 'Automated health checks across WAN, DNS, routing, Wi-Fi, and storage.', 'System',
         `${ib('refresh', 'Run checks again', { cls: 'primary', attrs: 'id="doc-run"' })}`)}
         ${tiles([
@@ -858,7 +869,7 @@ export function registerSystemPages(register) {
           [['Diagnostic Check', '1.4fr'], ['Status', '100px'], ['Details', '2fr']],
           checks.map((c) => [`<b>${esc(c[0])}</b>`, bd(c[1], c[3]), esc(c[2])]),
           ''
-        )}`;
+        )}${extraDoc}`;
       el.querySelector('#doc-run').onclick = runChecks;
     };
     await runChecks();
