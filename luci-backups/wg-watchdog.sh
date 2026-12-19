@@ -7,12 +7,13 @@
 #   - VPS AdGuard Home over WireGuard (wg_vps -> <dns_ip>:<port>)
 #
 # Anti-loop safeguards:
-#   1. Failover requires FAIL_THRESHOLD=2 consecutive failures (~6s).
-#   2. Recovery requires RECOVER_THRESHOLD=3 consecutive healthy probes AND
-#      RECOVER_COOLDOWN=30s minimum dwell on fallback before switching back.
+#   1. Failover requires FAIL_THRESHOLD=4 consecutive failures (~12s).
+#   2. Recovery requires RECOVER_THRESHOLD=6 consecutive healthy probes AND
+#      RECOVER_COOLDOWN=180s minimum dwell on fallback before switching back.
 #   3. Service restarts / WireGuard bounces are gated by a 120s cooldown.
 #   4. /tmp/dnsmasq.servers is diff-guarded so dnsmasq reloads only on change.
 #   5. Fallback order: live WAN/ISP DNS first, public DNS second, gateway last.
+#   6. Idle no-op when jiohome_mesh.state.role='node' (main router owns DNS).
 
 SERVERS_FILE="/tmp/dnsmasq.servers"
 STATE_FILE="/tmp/jiohome-dns-failover.state"
@@ -27,9 +28,9 @@ PUBLIC_DNS="1.1.1.1 8.8.8.8 9.9.9.9"
 
 CHECK_INTERVAL=3
 FALLBACK_INTERVAL=5
-FAIL_THRESHOLD=2
-RECOVER_THRESHOLD=3
-RECOVER_COOLDOWN=30
+FAIL_THRESHOLD=4
+RECOVER_THRESHOLD=6
+RECOVER_COOLDOWN=180
 RESTART_COOLDOWN=120
 ADGUARD_DOWN_BOUNCE=4
 
@@ -172,19 +173,19 @@ get_fallback_dns() {
 }
 
 dns_works() {
-    run_to 2 nslookup google.com "$1" >/dev/null 2>&1 && return 0
-    run_to 2 nslookup cloudflare.com "$1" >/dev/null 2>&1
+    run_to 3 nslookup google.com "$1" >/dev/null 2>&1 && return 0
+    run_to 3 nslookup cloudflare.com "$1" >/dev/null 2>&1
 }
 
 dns_works_port() {
     _ip="$1"
     _port="$2"
     if [ "$_port" = "53" ] || [ -z "$_port" ]; then
-        run_to 2 nslookup google.com "$_ip" >/dev/null 2>&1 && return 0
-        run_to 2 nslookup cloudflare.com "$_ip" >/dev/null 2>&1
+        run_to 3 nslookup google.com "$_ip" >/dev/null 2>&1 && return 0
+        run_to 3 nslookup cloudflare.com "$_ip" >/dev/null 2>&1
     else
-        run_to 2 nslookup -port="$_port" google.com "$_ip" >/dev/null 2>&1 && return 0
-        run_to 2 nslookup -port="$_port" cloudflare.com "$_ip" >/dev/null 2>&1
+        run_to 3 nslookup -port="$_port" google.com "$_ip" >/dev/null 2>&1 && return 0
+        run_to 3 nslookup -port="$_port" cloudflare.com "$_ip" >/dev/null 2>&1
     fi
 }
 
@@ -323,13 +324,25 @@ primary_healthy() {
     esac
 }
 
+is_mesh_node() {
+    [ "$(uci -q get jiohome_mesh.state.role 2>/dev/null)" = "node" ]
+}
+
 read_cfg
-if [ -r "$SERVERS_FILE" ] && [ -n "$PRIMARY_LINE" ] && [ "$(cat "$SERVERS_FILE" 2>/dev/null)" != "$PRIMARY_LINE" ]; then
+if ! is_mesh_node && [ -r "$SERVERS_FILE" ] && [ -n "$PRIMARY_LINE" ] && [ "$(cat "$SERVERS_FILE" 2>/dev/null)" != "$PRIMARY_LINE" ]; then
     STATE="fallback"
 fi
-write_state
+if ! is_mesh_node; then
+    write_state
+fi
 
 while true; do
+    if is_mesh_node; then
+        FAIL_COUNT=0
+        RECOVER_COUNT=0
+        sleep 30
+        continue
+    fi
     read_cfg
     if [ -z "$MODE" ]; then
         sleep 30
