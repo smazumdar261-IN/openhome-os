@@ -12,7 +12,7 @@ const flagOn = (v) => v === true || v === 1 || ['1', 'on', 'true', 'enabled', 'y
 const flagOff = (v) => v === false || v === 0 || ['0', 'off', 'false', 'disabled', 'no'].includes(String(v).toLowerCase());
 // panel() with a leading icon in the title (same markup otherwise)
 const ipanel = (icon, title, body, right = '', cls = '') => panel(title, body, right, cls).replace('<h2>', `<h2>${ic(icon)}`);
-import { safeCall, safeUci, fetchSnapshot } from './shared.js?v=17';
+import { safeCall, safeUci, fetchSnapshot, getMeshNodeState, nodeLockBadge } from './shared.js?v=17';
 import { createLiveChart } from './livechart.js?v=1';
 
 // Last known WAN rate, per browser tab. Kills the 0 Mbps flash on reload and on
@@ -64,7 +64,9 @@ async function openAdguardModal(onDone) {
   const enabledDevs = devs.filter((d) => d.adguard_enabled).length;
 
   openModal(
-    'AdGuard Home (VPS over WireGuard)',
+    /^https?:\/\/(192\.168\.|172\.(1[6-9]|2\d|3[01])\.|10\.(?!66\.66\.))/i.test(String(ov?.admin_url || ''))
+      ? 'AdGuard Home on LAN'
+      : 'AdGuard Home (VPS over WireGuard)',
     `${row('Filtering engine', adgOk ? bd(ov.protection_enabled ? `Protection on · ${ov.version || 'v1.0.0'}` : 'Paused', ov.protection_enabled ? 'good' : 'warn') : bd('Unreachable', 'crit'))}
      ${row('WireGuard tunnel (wg_vps)', lanSt?.wg_up ? bd(`Up · handshake ${lanSt.handshake_age_sec ?? '—'}s ago`, 'good') : bd('Down / Check peer', 'crit'))}
      ${row(`DNS health (${adgLabel})`, lanSt?.adguard_dns_ok ? bd('Responding', 'good') : bd('Timeout', 'warn'))}
@@ -72,7 +74,7 @@ async function openAdguardModal(onDone) {
      ${row('Queries / Blocked (24h)', `<span class="mono">${Number(ov?.num_dns_queries || 0).toLocaleString()} queries · ${Number(ov?.num_blocked_filtering || 0).toLocaleString()} blocked</span>`)}
      ${row('Per-device LAN filter', `${enabledDevs} of ${devs.length} devices enabled`)}
      <div class="acts2" style="margin-top:12px">
-       <a class="btn sm" href="http://adguard.lan" target="_blank" rel="noopener">Open http://adguard.lan</a>
+       <a class="btn sm" href="${esc(/^https?:\/\//i.test(String(ov?.admin_url || '')) ? ov.admin_url : 'http://adguard.lan')}" target="_blank" rel="noopener">Open ${esc(/^https?:\/\//i.test(String(ov?.admin_url || '')) ? ov.admin_url : 'http://adguard.lan')}</a>
        <a class="btn sm" href="#adguard-lan">Manage LAN Devices</a>
      </div>`,
     `<button type="button" class="btn m-close">Close</button><button type="button" class="btn primary m-sync">Sync AdGuard Rules</button>`,
@@ -297,9 +299,13 @@ export function registerGeneralPages(register) {
       const activeSsids = snap.ssids.filter((s) => !s.disabled && s.ssid);
 
       // Mesh Node hero-tile state (strictly derived from live meshState; Main Router sees zero mesh pills/rims)
-      const ms = (typeof window !== 'undefined' && window.__openhomeMeshState) || null;
-      const isMeshNode = Boolean(ms && ms.role === 'node' && (ms.wanAsLan || ms.wirelessMesh));
-      const meshMainIp = ms?.mainIp || '192.168.1.1';
+      const { isNode: isNodeRole, mainIp: meshMainIp, mainUrl: meshMainUrl, ms } = getMeshNodeState();
+      const isMeshNode = Boolean(isNodeRole && (ms?.wanAsLan || ms?.wirelessMesh));
+      const lockTip = `Managed by main router (${meshMainIp})`;
+      const nodeBadgeHtml = isNodeRole ? nodeLockBadge(meshMainIp, meshMainUrl) : '';
+      const nodeDnsNotice = isNodeRole
+        ? `<div class="oh-node-note">${ic('lock')}<span>DNS settings are managed by the main router (<a href="${esc(meshMainUrl)}" target="_blank" rel="noopener">${esc(meshMainUrl)}</a>).</span></div>`
+        : '';
       const lanIfObj = (snap.ifdump || []).find((i) => i.interface === 'lan');
       const nodeIp = ms?.lanIp || lanIfObj?.['ipv4-address']?.[0]?.address || location.hostname || '—';
       const nodeProto = String(ms?.lanProto || lanIfObj?.proto || 'static').toUpperCase();
@@ -367,9 +373,12 @@ export function registerGeneralPages(register) {
           <div>${kv([
             ['DNS check', !netKnown
               ? bd('Checking', 'warn')
-              : `<span id="ov-dns-check">${bd(netDnsOk ? 'Working' : 'Issue', netDnsOk ? 'good' : 'warn')}${dnsProvider ? ` <b>${esc(dnsProvider)}</b>` : ''}${netRes?.dns_server && netRes.dns_server !== dnsProvider ? ` <span class="mono">${esc(netRes.dns_server)}</span>` : ''}</span>`],
+              : (isNodeRole
+                ? `<span id="ov-dns-check">${bd('Synced from main', 'good')} <span class="mono">${esc(meshMainIp)}</span></span>`
+                : `<span id="ov-dns-check">${bd(netDnsOk ? 'Working' : 'Issue', netDnsOk ? 'good' : 'warn')}${dnsProvider ? ` <b>${esc(dnsProvider)}</b>` : ''}${netRes?.dns_server && netRes.dns_server !== dnsProvider ? ` <span class="mono">${esc(netRes.dns_server)}</span>` : ''}</span>`)],
           ])}</div>
         </div>
+        ${isNodeRole ? `<div class="oh-node-note">${ic('lock')}<span>Read-only Internet status synced from main router (<a href="${esc(meshMainUrl)}" target="_blank" rel="noopener">${esc(meshMainIp)}</a>).</span></div>` : ''}
         <div style="margin-top:14px">${bar('Active connections (NAT)', `<span class="mono nw">${natCount.toLocaleString()} / ${natMax.toLocaleString()}</span>`, natPct)}</div>`;
 
       const ovPorts = Array.isArray(ov?.ports) ? ov.ports : [];
@@ -440,17 +449,24 @@ export function registerGeneralPages(register) {
       const ndDnsActive = nd.dns_active === true || nd.dns_preset === 'nextdns' || /dns\.nextdns\.io\//i.test(String(nd.doh_url || ''));
       const adgActive = !ndDnsActive && (adgLive || Boolean(nd.adguard_active) || flagOn(adgLan?.router_using_adguard) || flagOn(adgLan?.adguard_dns_ok) || adgLocalDns);
       const ndActive = ndDnsActive || (!adgActive && ndOk);
-      const adgWhere = adgVpsDns || wgUp ? 'VPS' : 'Router';
+      const adgLanHost = /^https?:\/\/(192\.168\.|172\.(1[6-9]|2\d|3[01])\.|10\.(?!66\.66\.))/i.test(String(adgNow.admin_url || ''))
+        || /(?:^|[=,;\s])192\.168\.\d+\.(?!1\b)\d+/.test(adgServers);
+      const adgWhere = adgLanHost ? 'LAN' : (adgVpsDns || wgUp ? 'VPS' : 'Router');
       const adgLabel = adgLive ? `AdGuard ${adgWhere}` : adgActive ? 'AdGuard Router' : 'DNS Off';
-      const providerChip = ndActive
-        ? `<a class="btn sm pill" href="#dns">${ic('shield')} ${ndDnsActive ? 'NextDNS Active' : 'NextDNS Saved'}</a>`
-        : `<button type="button" class="btn sm pill" id="ov-adg">${ic('shield')} ${adgLabel}</button>`;
+      const providerChip = isNodeRole
+        ? `<button type="button" class="btn sm pill is-node-locked" disabled aria-disabled="true" title="${esc(lockTip)}">${ic('shield')} ${adgLabel}</button>`
+        : (ndActive
+          ? `<a class="btn sm pill" href="#dns">${ic('shield')} ${ndDnsActive ? 'NextDNS Active' : 'NextDNS Saved'}</a>`
+          : `<button type="button" class="btn sm pill" id="ov-adg">${ic('shield')} ${adgLabel}</button>`);
       const quickStrip = `<div class="chips">
           ${providerChip}
-          <button type="button" class="btn sm pill" id="ov-sqm">${ic('sliders')} SQM QoS</button>
-          <button type="button" class="btn sm pill" id="ov-upd">${ic('refresh')} Updates</button>
-          <a class="btn sm pill" href="#vpn">${ic('lock')} ${wgUp ? `WireGuard (${esc(wgIface)})` : 'Configure VPN'}</a>
+          <button type="button" class="btn sm pill${isNodeRole ? ' is-node-locked' : ''}" id="ov-sqm"${isNodeRole ? ` disabled aria-disabled="true" title="${esc(lockTip)}"` : ''}>${ic('sliders')} SQM QoS</button>
+          <button type="button" class="btn sm pill${isNodeRole ? ' is-node-locked' : ''}" id="ov-upd"${isNodeRole ? ` disabled aria-disabled="true" title="${esc(lockTip)}"` : ''}>${ic('refresh')} Updates</button>
+          ${isNodeRole
+            ? `<button type="button" class="btn sm pill is-node-locked" disabled aria-disabled="true" title="${esc(lockTip)}">${ic('lock')} ${wgUp ? `WireGuard (${esc(wgIface)})` : 'Configure VPN'}</button>`
+            : `<a class="btn sm pill" href="#vpn">${ic('lock')} ${wgUp ? `WireGuard (${esc(wgIface)})` : 'Configure VPN'}</a>`}
         </div>
+        ${isNodeRole ? `<div class="oh-node-note">${ic('lock')}<span>Quick controls &amp; VPN are read-only on this node. Manage them on <a href="${esc(meshMainUrl)}" target="_blank" rel="noopener">${esc(meshMainIp)}</a>.</span></div>` : ''}
         ${kv([
           ['VPN tunnel', wgUp ? `${bd('Active', 'good')} <span class="mono">${esc(wgIface)} · ${esc(wgPeer?.endpoint || '')}</span>` : bd('Disabled')],
           ['VPN transfer', wgUp ? `<span class="nw">↓ ${fmtBytes(wgPeer.rx_bytes || 0)}</span> · <span class="nw">↑ ${fmtBytes(wgPeer.tx_bytes || 0)}</span>` : '—'],
@@ -546,7 +562,10 @@ export function registerGeneralPages(register) {
           ${topBlk.length ? `<div><div class="ov-subh">Top blocked</div>${topBlk.map(([d, c]) => bar(d, `${c.toLocaleString()} (${((c / Math.max(1, adgB)) * 100).toFixed(1)}%)`, adgB ? (c / adgB) * 100 : 0, 'var(--crit)')).join('')}</div>` : ''}
           ${topCli.length ? `<div><div class="ov-subh">Top clients</div>${topCli.map(([ip, c]) => bar(ip, `${c.toLocaleString()} (${((c / cliTotal) * 100).toFixed(1)}%)`, (c / cliTotal) * 100, '#6366f1')).join('')}</div>` : ''}
         </div>` : ''}
-        <div class="acts2" style="margin-top:10px"><a class="btn sm pill" href="${esc(adgAdminUrl)}" target="_blank" rel="noopener">${ic('globe')} Open AdGuard</a><button type="button" class="btn sm pill" data-ov-disable="1">${ic('pause')} Disable / Stop</button></div>
+        ${nodeDnsNotice}
+        <div class="acts2" style="margin-top:10px"><a class="btn sm pill" href="${esc(adgAdminUrl)}" target="_blank" rel="noopener">${ic('globe')} Open AdGuard</a>${isNodeRole
+          ? `<button type="button" class="btn sm pill is-node-locked" disabled aria-disabled="true" title="${esc(lockTip)}">${ic('pause')} Disable / Stop</button>`
+          : `<button type="button" class="btn sm pill" data-ov-disable="1">${ic('pause')} Disable / Stop</button>`}</div>
       `, bd(adgOk ? (adg.protection_enabled ? 'Protection on' : 'Paused') : 'Offline', adgOk && adg.protection_enabled ? 'good' : 'warn'), 'ov-dns-compact');
 
       // NextDNS Card: cloud DNS filtering with the free-tier quota bar.
@@ -583,7 +602,10 @@ export function registerGeneralPages(register) {
           <div class="nd-empty">
             <b>${ndDnsActive ? 'NextDNS DoH is active on the router' : 'No NextDNS account saved'}</b>
             <p>${ndDnsActive ? 'Save your NextDNS profile and API key in DNS &amp; Ad Blocking to show queries, blocked domains and the monthly quota bar here.' : 'NextDNS filters ads and trackers in the cloud, so no VPS is needed. Save a free-tier account in Security → DNS &amp; Ad Blocking.'}</p>
-            <a class="btn sm pill primary" href="#dns">${ic('shield')} ${ndDnsActive ? 'Add API key' : 'Set up NextDNS'}</a>
+            ${nodeDnsNotice}
+            ${isNodeRole
+              ? `<button type="button" class="btn sm pill primary is-node-locked" disabled aria-disabled="true" title="${esc(lockTip)}">${ic('shield')} ${ndDnsActive ? 'Add API key' : 'Set up NextDNS'}</button>`
+              : `<a class="btn sm pill primary" href="#dns">${ic('shield')} ${ndDnsActive ? 'Add API key' : 'Set up NextDNS'}</a>`}
           </div>`
         : (!ndKey || nd.error)
           ? `<div class="hint" style="margin:0 0 8px">Cloud DNS filtering · current month · ${esc(ndName)} · <span class="mono">${esc(nd.profile || '')}</span></div>
@@ -591,7 +613,10 @@ export function registerGeneralPages(register) {
             <b>${nd.error ? 'Analytics not available' : 'Account saved, no API key yet'}</b>
             <p>${nd.error ? esc(String(nd.error)) : 'Add the NextDNS API key for this account to show queries, blocks and the free-quota bar here.'}</p>
             ${kv([['Router DNS', ndDnsActive ? bd('NextDNS DoH active', 'good') : bd('Not applied on router', 'warn')]])}
-            <div class="acts2" style="margin-top:10px"><a class="btn sm pill" href="#dns">${ic('shield')} ${nd.error ? 'Check NextDNS accounts' : 'Add API key'}</a></div>
+            ${nodeDnsNotice}
+            <div class="acts2" style="margin-top:10px">${isNodeRole
+              ? `<button type="button" class="btn sm pill is-node-locked" disabled aria-disabled="true" title="${esc(lockTip)}">${ic('shield')} ${nd.error ? 'Check NextDNS accounts' : 'Add API key'}</button>`
+              : `<a class="btn sm pill" href="#dns">${ic('shield')} ${nd.error ? 'Check NextDNS accounts' : 'Add API key'}</a>`}</div>
           </div>`
           : `<div class="hint" style="margin:0 0 6px">Current month · ${esc(ndName)} · <span class="mono">${esc(nd.profile || '')}</span></div>
           <div class="adg-kpis">
@@ -608,7 +633,10 @@ export function registerGeneralPages(register) {
             ${ndClients.length ? `<div><div class="ov-subh">Top clients</div>${ndClients.map((c) => bar(c.name || c.id || 'Device', `${Number(c.queries || 0).toLocaleString()} (${((Number(c.queries || 0) / ndCliSum) * 100).toFixed(1)}%)`, (Number(c.queries || 0) / ndCliSum) * 100, '#6366f1')).join('')}</div>` : ''}
           </div>` : ''}
           ${ndWarn}
-          <div class="acts2" style="margin-top:10px"><a class="btn sm pill" href="#dns">${ic('sliders')} Manage NextDNS</a>${ndActive ? `<button type="button" class="btn sm pill" data-ov-disable="1">${ic('pause')} Disable / Stop</button>` : ''}</div>`;
+          ${nodeDnsNotice}
+          <div class="acts2" style="margin-top:10px">${isNodeRole
+            ? `<button type="button" class="btn sm pill is-node-locked" disabled aria-disabled="true" title="${esc(lockTip)}">${ic('sliders')} Manage NextDNS</button>${ndActive ? `<button type="button" class="btn sm pill is-node-locked" disabled aria-disabled="true" title="${esc(lockTip)}">${ic('pause')} Disable / Stop</button>` : ''}`
+            : `<a class="btn sm pill" href="#dns">${ic('sliders')} Manage NextDNS</a>${ndActive ? `<button type="button" class="btn sm pill" data-ov-disable="1">${ic('pause')} Disable / Stop</button>` : ''}`}</div>`;
       const ndPanel = ipanel('shield', 'NextDNS', ndBody, ndBadge, 'ov-nd-card ov-dns-compact');
 
       // 5. Side-by-Side 2.4 GHz Wi-Fi & 5 GHz Wi-Fi Panels (matching 11-23-38 + interactive switches)
@@ -699,10 +727,15 @@ export function registerGeneralPages(register) {
             <p>${(nd.dns_preset === 'adguard' || nd.dns_preset === 'nextdns')
               ? 'Router DNS uses AdGuard public DoH with local block lists. Set up AdGuard Home or NextDNS for query telemetry.'
               : 'Neither AdGuard Home nor NextDNS is configured yet, so network-wide DNS filtering telemetry is unavailable.'}</p></div>
+          ${nodeDnsNotice}
           <div class="sx-btns">
-            <a class="btn sm pill primary" href="#adguard-lan">${ic('shield')} Set up AdGuard</a>
-            <a class="btn sm pill" href="#dns">${ic('sliders')} Set up NextDNS</a>
-            ${nd.dns_preset && nd.dns_preset !== 'isp' ? `<button type="button" class="btn sm pill" data-ov-disable="1">${ic('pause')} Disable / Stop</button>` : ''}
+            ${isNodeRole
+              ? `<button type="button" class="btn sm pill primary is-node-locked" disabled aria-disabled="true" title="${esc(lockTip)}">${ic('shield')} Set up AdGuard</button>
+                 <button type="button" class="btn sm pill is-node-locked" disabled aria-disabled="true" title="${esc(lockTip)}">${ic('sliders')} Set up NextDNS</button>
+                 <button type="button" class="btn sm pill is-node-locked" disabled aria-disabled="true" title="${esc(lockTip)}">${ic('pause')} Disable / Stop</button>`
+              : `<a class="btn sm pill primary" href="#adguard-lan">${ic('shield')} Set up AdGuard</a>
+                 <a class="btn sm pill" href="#dns">${ic('sliders')} Set up NextDNS</a>
+                 ${nd.dns_preset && nd.dns_preset !== 'isp' ? `<button type="button" class="btn sm pill" data-ov-disable="1">${ic('pause')} Disable / Stop</button>` : ''}`}
           </div>
         </div>`, bd((nd.dns_preset === 'adguard' || nd.dns_preset === 'nextdns') ? 'Active' : 'Off', (nd.dns_preset === 'adguard' || nd.dns_preset === 'nextdns') ? 'good' : ''), 'ov-adg-off');
 
@@ -715,15 +748,19 @@ export function registerGeneralPages(register) {
           ['DNS health', adgLan?.adguard_dns_ok ? bd('Responding', 'good') : bd('Timeout', 'warn')],
           ['WireGuard tunnel', adgLan?.wg_up ? bd('Up', 'good') : bd('Disabled')],
         ])}
+        ${nodeDnsNotice}
         <div class="acts2" style="margin-top:12px">
-          <a class="btn sm pill" href="#adguard-lan">${ic('sliders')} Manage LAN filter</a>
-          <button type="button" class="btn sm pill" data-ov-disable="1">${ic('pause')} Disable / Stop</button>
+          ${isNodeRole
+            ? `<button type="button" class="btn sm pill is-node-locked" disabled aria-disabled="true" title="${esc(lockTip)}">${ic('sliders')} Manage LAN filter</button>
+               <button type="button" class="btn sm pill is-node-locked" disabled aria-disabled="true" title="${esc(lockTip)}">${ic('pause')} Disable / Stop</button>`
+            : `<a class="btn sm pill" href="#adguard-lan">${ic('sliders')} Manage LAN filter</a>
+               <button type="button" class="btn sm pill" data-ov-disable="1">${ic('pause')} Disable / Stop</button>`}
         </div>`, bd('Router-local', 'good'), 'ov-adg-min');
 
       // 6. Overview header actions (Client Monitor bar removed)
 
       const ddnsEntries = Object.entries(ddnsCfg || {}).filter(([, v]) => v?.['.type'] === 'service');
-      const ddnsPanel = ipanel('refresh', 'Dynamic DNS', ddnsEntries.length ? `<div class="ov-ddns-grid${ddnsEntries.length === 1 ? ' one' : ''}">${ddnsEntries.map(([id, cfg]) => {
+      const ddnsBody = ddnsEntries.length ? `<div class="ov-ddns-grid${ddnsEntries.length === 1 ? ' one' : ''}">${ddnsEntries.map(([id, cfg]) => {
         const st = ddnsSt?.[id] || {};
         const en = String(cfg.enabled || '0') === '1';
         return `<div class="wifi-sub" style="margin:0">
@@ -736,8 +773,19 @@ export function registerGeneralPages(register) {
             ['IP · Next', `<span class="mono">${esc(st.ip || 'No data')}</span> · ${esc(st.next_update || (en ? 'Pending' : 'Off'))}`],
           ])}
         </div>`;
-      }).join('')}</div>` : `<div class="empty" style="padding:14px">No DDNS services configured. <a href="#ddns">Add Dynamic DNS →</a></div>`,
-      `<a class="btn sm pill" href="#ddns">Configure</a>`, 'ov-ddns-card');
+      }).join('')}</div>` : `<div class="empty" style="padding:14px">No DDNS services configured. ${isNodeRole ? `Configure on <a href="${esc(meshMainUrl)}" target="_blank" rel="noopener">${esc(meshMainIp)}</a>.` : '<a href="#ddns">Add Dynamic DNS →</a>'}</div>`;
+      const ddnsNote = isNodeRole
+        ? `<div class="oh-node-note">${ic('lock')}<span>Dynamic DNS is managed by the main router (<a href="${esc(meshMainUrl)}" target="_blank" rel="noopener">${esc(meshMainIp)}</a>).</span></div>`
+        : '';
+      const ddnsPanel = ipanel(
+        'refresh',
+        'Dynamic DNS',
+        `${ddnsBody}${ddnsNote}`,
+        isNodeRole
+          ? `<button type="button" class="btn sm pill is-node-locked" disabled aria-disabled="true" title="${esc(lockTip)}">${ic('lock')} Configure</button>`
+          : `<a class="btn sm pill" href="#ddns">Configure</a>`,
+        'ov-ddns-card'
+      );
 
       // System Optimizer (jiohome-sysopt) live daemon telemetry from sys_overview.sysopt
       const so = ov?.sysopt || {};
@@ -747,7 +795,8 @@ export function registerGeneralPages(register) {
       const soLabel = { cool: 'Cool', warm: 'Warm', hot: 'Hot', stopped: 'Stopped' }[soState];
       const soTone = { cool: 'good', warm: 'warn', hot: 'crit', stopped: '' }[soState];
       const soTemp = so.max_temp_c != null && Number.isFinite(Number(so.max_temp_c)) ? Number(so.max_temp_c) : null;
-      const soGov = so.cpu_governor != null ? String(so.cpu_governor).trim() : '';
+      const soGovRaw = so.cpu_governor != null ? String(so.cpu_governor).trim() : '';
+      const soGov = soGovRaw && soGovRaw.toUpperCase() !== 'N/A' ? soGovRaw : 'fixed';
       const soAvailKb = Number(so.mem_avail_kb);
       const soTotalKb = Number(so.mem_total_kb);
       const soMemTxt = Number.isFinite(soAvailKb) && soAvailKb > 0
@@ -758,7 +807,7 @@ export function registerGeneralPages(register) {
         <div class="ov-dns-kv">
           <div class="kv"><span class="l">Thermal</span><span class="r">${bd(soLabel, soTone)}</span></div>
           <div class="kv"><span class="l">Peak temp</span><span class="r">${soTemp != null ? bd(`${soTemp}${NB}°C`, soTemp > 75 ? 'crit' : soTemp > 60 ? 'warn' : 'good') : '—'}</span></div>
-          ${soGov.length > 0 ? `<div class="kv"><span class="l">Governor</span><span class="r mono">${esc(soGov)}</span></div>` : ''}
+          <div class="kv"><span class="l">Governor</span><span class="r mono">${esc(soGov)}</span></div>
           <div class="kv"><span class="l">Pressure</span><span class="r">${bd(soPressure, Number(so.mem_pressure) === 1 ? 'warn' : 'good')}</span></div>
           <div class="kv"><span class="l">MemAvailable</span><span class="r">${esc(soMemTxt)}</span></div>
         </div>
@@ -769,6 +818,7 @@ export function registerGeneralPages(register) {
       `, bd(soRunning ? `Running - ${soLabel}` : 'Stopped', soRunning ? soTone : 'warn'), 'ov-sysopt');
 
       const bindQuickEvents = (root = el) => {
+        if (isNodeRole) return;
         root.querySelector('#ov-adg')?.addEventListener('click', () => openAdguardModal(renderView));
         root.querySelector('#ov-sqm')?.addEventListener('click', () => openSqmModal(wanDev));
         root.querySelector('#ov-upd')?.addEventListener('click', openUpdatesModal);
@@ -794,6 +844,14 @@ export function registerGeneralPages(register) {
         });
       };
       const bindWifiEvents = (root = el) => {
+        if (isNodeRole) {
+          root.querySelectorAll('[data-sc], [data-sid]').forEach((b) => {
+            b.disabled = true;
+            b.setAttribute('aria-disabled', 'true');
+            b.title = lockTip;
+          });
+          return;
+        }
         root.querySelectorAll('[data-sc]').forEach((b) => {
           b.onclick = async () => {
             const ids = String(b.dataset.sc).split(',').filter(Boolean);
@@ -830,8 +888,23 @@ export function registerGeneralPages(register) {
         });
       };
 
-      const quickHtml = ipanel('sliders', 'Quick controls & VPN', quickStrip, `<a class="btn sm pill" href="#wifi-24">Wi-Fi settings</a>`);
-      const wanHtml = ipanel('globe', 'Internet', wanPanelBody, `<a class="btn sm pill" href="#wan">Edit</a>`, 'ov-balance');
+      const quickHtml = ipanel(
+        'sliders',
+        'Quick controls & VPN',
+        quickStrip,
+        isNodeRole
+          ? `${nodeBadgeHtml} <button type="button" class="btn sm pill is-node-locked" disabled aria-disabled="true" title="${esc(lockTip)}">${ic('lock')} Wi-Fi settings</button>`
+          : `<a class="btn sm pill" href="#wifi-24">Wi-Fi settings</a>`
+      );
+      const wanHtml = ipanel(
+        'globe',
+        'Internet',
+        wanPanelBody,
+        isNodeRole
+          ? `<button type="button" class="btn sm pill is-node-locked" disabled aria-disabled="true" title="${esc(lockTip)}">${ic('lock')} Edit</button>`
+          : `<a class="btn sm pill" href="#wan">Edit</a>`,
+        'ov-balance'
+      );
       const portsHtml = ipanel('repeat', 'Ethernet Ports', `<div class="ov-ports">${portCards || '<div class="empty">No physical ports reported.</div>'}</div><div class="ov-lan6">${lan6Body}</div>`, '', 'ov-balance');
       const wifiHtml = `${scBlock ? `<div class="ov-sc-wrap">${scBlock}</div>` : ''}
         <div class="grid12 eq ov-wifi">
@@ -918,7 +991,7 @@ export function registerGeneralPages(register) {
           }
         }
         const dnsRow = el.querySelector('#ov-dns-check');
-        if (dnsRow && r.dns_tier !== undefined) {
+        if (dnsRow && r.dns_tier !== undefined && !isNodeRole) {
           const ok = r.dns_ok !== false;
           const lbl = String(r.dns_provider || { adguard: 'AdGuard Home', nextdns: 'NextDNS', wan: 'ISP DNS', public: 'Public DNS', gateway: 'Gateway DNS', custom: 'Custom DNS', doh: 'Encrypted DNS' }[String(r.dns_tier || '')] || '');
           dnsRow.innerHTML = `${bd(ok ? 'Working' : 'Issue', ok ? 'good' : 'warn')}${lbl ? ` <b>${esc(lbl)}</b>` : ''}${r.dns_server && r.dns_server !== lbl ? ` <span class="mono">${esc(r.dns_server)}</span>` : ''}`;

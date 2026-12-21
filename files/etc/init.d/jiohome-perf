@@ -4,26 +4,101 @@ START=99
 STOP=01
 USE_PROCD=0
 
+hw_mem_kb() {
+    awk '/^MemTotal:/ {print $2; exit}' /proc/meminfo 2>/dev/null || echo 0
+}
+
+hw_cpu_cores() {
+    local c
+    c=$(grep -c '^processor[[:space:]]*:' /proc/cpuinfo 2>/dev/null || echo 1)
+    [ "${c:-0}" -ge 1 ] 2>/dev/null || c=1
+    echo "$c"
+}
+
+hw_offload_safe() {
+    local t
+    t=$(sed -n "s/^DISTRIB_TARGET='\\([^']*\\)'/\\1/p" /etc/openwrt_release 2>/dev/null | head -n1 | tr 'A-Z' 'a-z')
+    case "$t" in
+        mediatek/filogic*|qualcommbe*|qualcommax*|ipq*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+apply_net_buffers() {
+    command -v sysctl >/dev/null 2>&1 || return 0
+    local m
+    m=$(hw_mem_kb)
+    case "$m" in ''|*[!0-9]*) m=0 ;; esac
+    [ "$m" -gt 0 ] || return 0
+
+    if [ "$m" -ge 262144 ]; then
+        [ -f /etc/sysctl.d/99-performance-buffers.conf ] && sysctl -p /etc/sysctl.d/99-performance-buffers.conf >/dev/null 2>&1 || true
+    elif [ "$m" -ge 98304 ]; then
+        # core-node (~128 MB RAM)
+        sysctl -w \
+            net.core.rmem_max=524288 \
+            net.core.wmem_max=524288 \
+            net.core.rmem_default=65536 \
+            net.core.wmem_default=65536 \
+            "net.ipv4.tcp_rmem=4096 65536 524288" \
+            "net.ipv4.tcp_wmem=4096 16384 524288" \
+            net.core.netdev_max_backlog=2000 \
+            net.netfilter.nf_conntrack_max=8192 \
+            vm.min_free_kbytes=4096 \
+            vm.vfs_cache_pressure=150 \
+            vm.watermark_scale_factor=50 >/dev/null 2>&1 || true
+    else
+        # micro-node (<= 64 MB RAM)
+        sysctl -w \
+            net.core.rmem_max=262144 \
+            net.core.wmem_max=262144 \
+            net.core.rmem_default=32768 \
+            net.core.wmem_default=32768 \
+            "net.ipv4.tcp_rmem=4096 32768 262144" \
+            "net.ipv4.tcp_wmem=4096 16384 262144" \
+            net.core.netdev_max_backlog=1000 \
+            net.netfilter.nf_conntrack_max=4096 \
+            vm.min_free_kbytes=2048 \
+            vm.vfs_cache_pressure=150 \
+            vm.watermark_scale_factor=50 >/dev/null 2>&1 || true
+    fi
+}
+
 # Set the performance defaults one time only. After that the values in
 # System -> Processes are the source of truth, so an OFF toggle stays off.
 apply_defaults() {
     [ -f /etc/jiohome/perf-defaults.done ] && return 0
     mkdir -p /etc/jiohome
 
-    local changed=0
-    [ -n "$(uci -q get network.globals.packet_steering)" ] || { uci -q set network.globals.packet_steering='2'; changed=1; }
-    [ -n "$(uci -q get network.globals.steering_flows)" ] || { uci -q set network.globals.steering_flows='128'; changed=1; }
+    local cores changed=0
+    cores=$(hw_cpu_cores)
+    if [ "$cores" -gt 1 ]; then
+        [ -n "$(uci -q get network.globals.packet_steering)" ] || { uci -q set network.globals.packet_steering='2'; changed=1; }
+        [ -n "$(uci -q get network.globals.steering_flows)" ] || { uci -q set network.globals.steering_flows='128'; changed=1; }
+    else
+        [ -n "$(uci -q get network.globals.packet_steering)" ] || { uci -q set network.globals.packet_steering='0'; changed=1; }
+    fi
     [ "$changed" = "1" ] && uci -q commit network
 
     local sec
     sec="$(uci -q show irqbalance | grep '=irqbalance$' | head -n1 | cut -d. -f2 | cut -d= -f1)"
-    if [ -n "$sec" ] && [ -z "$(uci -q get irqbalance.$sec.enabled)" ]; then
-        uci -q set irqbalance.$sec.enabled='1'
-        uci -q commit irqbalance
-    fi
-    if [ -n "$sec" ] && [ "$(uci -q get irqbalance.$sec.enabled)" = "1" ]; then
-        [ -x /etc/init.d/irqbalance ] && /etc/init.d/irqbalance enable >/dev/null 2>&1
-        [ -x /etc/init.d/irqbalance ] && /etc/init.d/irqbalance restart >/dev/null 2>&1
+    if [ "$cores" -le 1 ]; then
+        # Disable irqbalance on single-core CPUs (adds pure overhead)
+        if [ -n "$sec" ]; then
+            uci -q set irqbalance.$sec.enabled='0'
+            uci -q commit irqbalance
+        fi
+        [ -x /etc/init.d/irqbalance ] && /etc/init.d/irqbalance stop >/dev/null 2>&1 || true
+        [ -x /etc/init.d/irqbalance ] && /etc/init.d/irqbalance disable >/dev/null 2>&1 || true
+    else
+        if [ -n "$sec" ] && [ -z "$(uci -q get irqbalance.$sec.enabled)" ]; then
+            uci -q set irqbalance.$sec.enabled='1'
+            uci -q commit irqbalance
+        fi
+        if [ -n "$sec" ] && [ "$(uci -q get irqbalance.$sec.enabled)" = "1" ]; then
+            [ -x /etc/init.d/irqbalance ] && /etc/init.d/irqbalance enable >/dev/null 2>&1
+            [ -x /etc/init.d/irqbalance ] && /etc/init.d/irqbalance restart >/dev/null 2>&1
+        fi
     fi
     touch /etc/jiohome/perf-defaults.done
     return 0
@@ -31,7 +106,9 @@ apply_defaults() {
 
 start_service() {
     apply_defaults
-    # Keep SQM and offloading in step after every boot.
+    apply_net_buffers
+    # Keep SQM and offloading in step after every boot; never force HW offload
+    # on legacy MIPS / non-offload targets.
     local q
     q="$(uci -q show sqm | grep '=queue$' | head -n1 | cut -d. -f2 | cut -d= -f1)"
     if [ -n "$q" ]; then
@@ -39,7 +116,7 @@ start_service() {
             uci -q set firewall.@defaults[0].flow_offloading='1'
             uci -q set firewall.@defaults[0].flow_offloading_hw='0'
             uci -q commit firewall
-        else
+        elif hw_offload_safe; then
             uci -q set firewall.@defaults[0].flow_offloading='1'
             uci -q set firewall.@defaults[0].flow_offloading_hw='1'
             uci -q commit firewall
@@ -48,6 +125,11 @@ start_service() {
                 uci -q commit firewall
                 /etc/init.d/firewall reload >/dev/null 2>&1
             fi
+        else
+            uci -q set firewall.@defaults[0].flow_offloading='1'
+            uci -q set firewall.@defaults[0].flow_offloading_hw='0'
+            uci -q commit firewall
+            /etc/init.d/firewall reload >/dev/null 2>&1 || true
         fi
     fi
 }

@@ -35,12 +35,13 @@
 # @FEATURE adguard_lan|on|0|Choose Which Devices Use AdGuard| |Lets you turn AdGuard filtering on or off per phone, TV, or computer instead of all-or-nothing.
 # @FEATURE qos_sqm|on|1|Smooth Video Calls & Lag-Free Gaming|sqm-scripts kmod-sched-cake|Prevents big downloads or updates from slowing down Zoom calls, movies, or online games.
 # @FEATURE traffic_monitor|on|1|Daily & Monthly Data Usage History|nlbwmon luci-app-nlbwmon|Tracks how much internet data each device and the whole home use each day and month.
-# @FEATURE wireguard_vps|on|0|Private VPN Tunnel & DNS Failover|wireguard-tools kmod-wireguard tinyproxy|Lets you connect your router to a personal WireGuard server/VPS with automatic backup DNS.
-# @FEATURE network_tools|on|0|Backup Internet, Wake PC & Tools|mwan3 ddns-scripts watchcat etherwake ttyd|Supports second backup internet connection, Wake-on-LAN, Dynamic DNS, and built-in web terminal.
-# @FEATURE protection_upnp_dlna|on|0|Attack Blocker, Gaming Ports & Media Share|banip miniupnpd-nftables minidlna|Blocks known hacker IPs, opens game console ports automatically, and streams USB drives to smart TVs.
+# @FEATURE wireguard_vps|off|0|Private VPN Tunnel & DNS Failover|wireguard-tools kmod-wireguard|Lets you connect your router to a personal WireGuard server/VPS with automatic backup DNS (tinyproxy excluded by default).
+# @FEATURE network_tools_lite|off|0|Wake PC & Dynamic DNS|etherwake ddns-scripts|Lightweight Wake-on-LAN and Dynamic DNS helpers.
+# @FEATURE network_tools|off|0|Backup Internet, Watchcat & Web Terminal|mwan3 watchcat ttyd|Heavy tools: second backup internet connection, Watchcat, and built-in web terminal.
+# @FEATURE protection_upnp_dlna|off|0|Attack Blocker, Gaming Ports & Media Share|banip miniupnpd-nftables minidlna|Blocks known hacker IPs, opens game console ports automatically, and streams USB drives to smart TVs.
 # @FEATURE restore_guard|on|1|Auto Memory Relief & Settings Protection|zram-swap|Compresses memory cleanly, backs up settings every night, and protects your OpenHome dashboard across reboots.
 # @FEATURE auto_updater|on|1|Automatic OpenHome OS Updates & Undo||Automatically checks GitHub every 6 hours for improvements and keeps a 1-click undo snapshot.
-# @FEATURE extra_optional|on|0|USB File Sharing & OpenVPN|openvpn-openssl ksmbd-server|Lets you share a plugged-in USB drive with Windows/Mac computers or run OpenVPN (safely skipped if unsupported).
+# @FEATURE extra_optional|off|0|USB File Sharing & OpenVPN|openvpn-openssl ksmbd-server|Lets you share a plugged-in USB drive with Windows/Mac computers or run OpenVPN (safely skipped if unsupported).
 
 set -u
 
@@ -84,11 +85,18 @@ NO_PKGS=0
 DRY_RUN=0
 DESTDIR=""
 CLI_FEATURES=""
+CLI_PROFILE=""
 
 while [ $# -gt 0 ]; do
     case "$1" in
         --no-packages)   NO_PKGS=1 ;;
         --dry-run)       DRY_RUN=1 ;;
+        --profile)
+            shift
+            CLI_PROFILE="${1:-}"
+            [ -n "$CLI_PROFILE" ] || die "--profile needs full, core-node, or micro-node"
+            ;;
+        --profile=*)     CLI_PROFILE="${1#--profile=}" ;;
         --destdir)
             shift
             DESTDIR="${1:-}"
@@ -126,20 +134,110 @@ while [ $# -gt 0 ]; do
 done
 DESTDIR=${DESTDIR%/}
 
+# ---- hardware profile & tiered preflight gate -----------------------------
+detect_mem_kb() {
+    [ -r /proc/meminfo ] || { echo 0; return; }
+    awk '/^MemTotal:/ {print $2; exit}' /proc/meminfo 2>/dev/null || echo 0
+}
+detect_overlay_kb() {
+    if [ -d /overlay ]; then
+        df -k /overlay 2>/dev/null | awk 'NR==2{print $4}'
+    else
+        df -k / 2>/dev/null | awk 'NR==2{print $4}'
+    fi
+}
+detect_cpu_cores() {
+    [ -r /proc/cpuinfo ] || { echo 1; return; }
+    _c=$(grep -c '^processor[[:space:]]*:' /proc/cpuinfo 2>/dev/null || echo 1)
+    [ "${_c:-0}" -ge 1 ] 2>/dev/null || _c=1
+    echo "$_c"
+}
+
+HW_MEM_KB=$(detect_mem_kb)
+HW_FREE_KB=$(detect_overlay_kb)
+HW_CORES=$(detect_cpu_cores)
+case "$HW_MEM_KB" in ''|*[!0-9]*) HW_MEM_KB=0 ;; esac
+case "$HW_FREE_KB" in ''|*[!0-9]*) HW_FREE_KB=0 ;; esac
+
+case "$CLI_PROFILE" in
+    full|core-node|micro-node)
+        HW_PROFILE="$CLI_PROFILE"
+        ;;
+    "")
+        if [ -n "$DESTDIR" ] || [ "$DRY_RUN" -eq 1 ]; then
+            HW_PROFILE="full"
+        elif [ "$HW_MEM_KB" -ge 262144 ] && [ "$HW_FREE_KB" -ge 32768 ]; then
+            HW_PROFILE="full"
+        elif [ "$HW_MEM_KB" -ge 98304 ] && [ "$HW_FREE_KB" -ge 4096 ]; then
+            HW_PROFILE="core-node"
+        else
+            HW_PROFILE="micro-node"
+        fi
+        ;;
+    *)
+        die "Invalid --profile '$CLI_PROFILE' (expected: full, core-node, or micro-node)"
+        ;;
+esac
+say "Hardware profile: $HW_PROFILE (RAM=${HW_MEM_KB} KB, free /overlay=${HW_FREE_KB} KB, cores=${HW_CORES})"
+
+# Preflight /overlay floor check BEFORE any package install or file write
+if [ -z "$DESTDIR" ] && [ "$DRY_RUN" -eq 0 ] && [ -d /overlay ]; then
+    case "$HW_PROFILE" in
+        micro-node)
+            if [ "$HW_FREE_KB" -lt 2048 ]; then
+                die "Not enough free flash on /overlay for micro-node (${HW_FREE_KB} KB free; need >= 2048 KB). Free space and retry."
+            fi
+            ;;
+        core-node)
+            if [ "$NO_PKGS" -eq 0 ] && [ "$HW_FREE_KB" -lt 4096 ]; then
+                die "Not enough free flash on /overlay for core-node optional packages (${HW_FREE_KB} KB free; need >= 4096 KB). Free space or rerun with --profile=micro-node --no-packages."
+            fi
+            ;;
+        full)
+            if [ "$HW_FREE_KB" -lt 1024 ]; then
+                die "Not enough free flash on /overlay (${HW_FREE_KB} KB free; need >= 1024 KB). Free space and retry."
+            fi
+            ;;
+    esac
+fi
+
 SEL_FEATURES="${CLI_FEATURES:-$JIO_FEATURES}"
 if [ -z "$SEL_FEATURES" ]; then
-    SEL_FEATURES=$(default_features_csv)
+    case "$HW_PROFILE" in
+        full)
+            # Preserve full-tier behavior completely unchanged (excluding tinyproxy from wireguard_vps)
+            SEL_FEATURES=$(all_features_csv)
+            ;;
+        core-node)
+            SEL_FEATURES="core_ui,client_monitor,smart_connect,wifi_schedule,dns_filtering,adguard_lan,restore_guard"
+            ;;
+        micro-node)
+            SEL_FEATURES="core_ui,client_monitor,smart_connect,wifi_schedule"
+            ;;
+    esac
 elif [ "$SEL_FEATURES" = "all" ]; then
     SEL_FEATURES=$(all_features_csv)
 fi
-# Always include required features (core_ui)
+# Always include required features (core_ui, client_monitor, smart_connect, wifi_schedule, ...)
 SEL_FEATURES_NORM=",$SEL_FEATURES,"
 for req_f in $(list_feature_defs | awk -F'|' '$3=="1" {print $1}'); do
+    # On micro-node, do not force heavy required packages like sqm/traffic_monitor/restore_guard/auto_updater
+    if [ "$HW_PROFILE" = "micro-node" ]; then
+        case "$req_f" in
+            qos_sqm|traffic_monitor|dns_filtering|restore_guard|auto_updater) continue ;;
+        esac
+    fi
     case "$SEL_FEATURES_NORM" in
         *",$req_f,"*) ;;
         *) SEL_FEATURES_NORM="${SEL_FEATURES_NORM}${req_f}," ;;
     esac
 done
+# Strip incompatible heavy features automatically on micro-node
+if [ "$HW_PROFILE" = "micro-node" ]; then
+    for drop_f in extra_optional protection_upnp_dlna network_tools network_tools_lite wireguard_vps qos_sqm traffic_monitor dns_filtering adguard_lan auto_updater; do
+        SEL_FEATURES_NORM=$(printf '%s' "$SEL_FEATURES_NORM" | sed "s/,$drop_f,/,/g")
+    done
+fi
 
 feature_enabled() {
     case "$SEL_FEATURES_NORM" in
@@ -265,21 +363,32 @@ pkg_update_retry() {
     return 1
 }
 
-# Build package lists dynamically from the selected features.
+# Build package lists dynamically from the selected features and hardware profile.
 REQUIRED="rpcd rpcd-mod-file rpcd-mod-luci rpcd-mod-ucode rpcd-mod-iwinfo rpcd-mod-rpcsys ucode ucode-mod-fs lua libuci-lua libubus-lua luci-lib-jsonc curl jsonfilter luci-base uhttpd uhttpd-mod-ubus ca-bundle iwinfo iw wifi-scripts"
-SERVICE_PKGS="irqbalance rpcd-mod-rrdns luci-light"
+SERVICE_PKGS="rpcd-mod-rrdns luci-light"
+# Disable/skip irqbalance on 1-core CPUs
+if [ "$HW_CORES" -gt 1 ]; then
+    SERVICE_PKGS="irqbalance $SERVICE_PKGS"
+else
+    say "Single-core CPU detected (${HW_CORES} core): skipping irqbalance."
+fi
 OPTIONAL_PKGS=""
 
 feature_enabled smart_connect && REQUIRED="$REQUIRED usteer" && SERVICE_PKGS="$SERVICE_PKGS luci-app-usteer"
 feature_enabled client_monitor && SERVICE_PKGS="$SERVICE_PKGS conntrack"
-feature_enabled dns_filtering && SERVICE_PKGS="$SERVICE_PKGS https-dns-proxy adblock-fast luci-app-adblock-fast"
-feature_enabled qos_sqm && SERVICE_PKGS="$SERVICE_PKGS sqm-scripts kmod-sched-cake"
-feature_enabled traffic_monitor && SERVICE_PKGS="$SERVICE_PKGS nlbwmon luci-app-nlbwmon"
-feature_enabled wireguard_vps && SERVICE_PKGS="$SERVICE_PKGS wireguard-tools kmod-wireguard tinyproxy"
-feature_enabled network_tools && SERVICE_PKGS="$SERVICE_PKGS mwan3 ddns-scripts watchcat etherwake ttyd"
-feature_enabled protection_upnp_dlna && SERVICE_PKGS="$SERVICE_PKGS banip miniupnpd-nftables minidlna"
-feature_enabled restore_guard && SERVICE_PKGS="$SERVICE_PKGS zram-swap"
-feature_enabled extra_optional && OPTIONAL_PKGS="$OPTIONAL_PKGS openvpn-openssl ksmbd-server"
+if feature_enabled dns_filtering; then
+    SERVICE_PKGS="$SERVICE_PKGS https-dns-proxy"
+    # Heavy adblock-fast lists only on full profile
+    [ "$HW_PROFILE" = "full" ] && SERVICE_PKGS="$SERVICE_PKGS adblock-fast luci-app-adblock-fast"
+fi
+feature_enabled qos_sqm && [ "$HW_PROFILE" != "micro-node" ] && SERVICE_PKGS="$SERVICE_PKGS sqm-scripts kmod-sched-cake"
+feature_enabled traffic_monitor && [ "$HW_PROFILE" != "micro-node" ] && SERVICE_PKGS="$SERVICE_PKGS nlbwmon luci-app-nlbwmon"
+feature_enabled wireguard_vps && [ "$HW_PROFILE" != "micro-node" ] && SERVICE_PKGS="$SERVICE_PKGS wireguard-tools kmod-wireguard"
+feature_enabled network_tools_lite && [ "$HW_PROFILE" != "micro-node" ] && SERVICE_PKGS="$SERVICE_PKGS etherwake ddns-scripts"
+feature_enabled network_tools && [ "$HW_PROFILE" = "full" ] && SERVICE_PKGS="$SERVICE_PKGS mwan3 watchcat ttyd"
+feature_enabled protection_upnp_dlna && [ "$HW_PROFILE" = "full" ] && SERVICE_PKGS="$SERVICE_PKGS banip miniupnpd-nftables minidlna"
+feature_enabled restore_guard && [ "$HW_PROFILE" != "micro-node" ] && SERVICE_PKGS="$SERVICE_PKGS zram-swap"
+feature_enabled extra_optional && [ "$HW_PROFILE" = "full" ] && OPTIONAL_PKGS="$OPTIONAL_PKGS openvpn-openssl ksmbd-server"
 
 PKG_FAILED=0
 if [ -n "$DESTDIR" ] || [ "$DRY_RUN" -eq 1 ]; then
@@ -448,15 +557,33 @@ if [ -z "$DESTDIR" ] && [ "$DRY_RUN" -eq 0 ] && [ -d /overlay ]; then
     esac
 fi
 
+# Persist selected hardware profile for backends, updater, and UI
+if [ "$DRY_RUN" -eq 1 ]; then
+    printf '   [dry-run] write profile=%s to %s\n' "$HW_PROFILE" "$(target /etc/jiohome/profile)"
+else
+    mkdir -p "$(target /etc/jiohome)"
+    printf '%s\n' "$HW_PROFILE" > "$(target /etc/jiohome/profile)"
+    chmod 644 "$(target /etc/jiohome/profile)" 2>/dev/null || true
+fi
+
 # ---- deploy frontend, backend, scripts and hotplug hooks by feature -------
-say "Deploying Core OpenHome OS Web UI & backends"
+say "Deploying Core OpenHome OS Web UI & backends (profile=$HW_PROFILE)"
 if [ "$DRY_RUN" -ne 1 ] && [ -L "$(target /www/openhomeos)" ]; then
     rm -f "$(target /www/openhomeos)"
 fi
 deploy_tree_dir "$FILES/www/claudejioidu" "$(target /www/openhomeos)"
-deploy_tree_dir "$LBU/claudejioidu" "$(target /etc/luci-backups/claudejioidu)"
+if [ "$HW_PROFILE" = "micro-node" ]; then
+    say "micro-node: skipping duplicate /etc/luci-backups/claudejioidu/ copy and large mode PNG assets"
+    if [ "$DRY_RUN" -ne 1 ]; then
+        rm -rf "$(target /etc/luci-backups/claudejioidu)" \
+               "$(target /www/openhomeos/assets/openhome-light-mode.png)" \
+               "$(target /www/openhomeos/assets/openhome-dark-mode.png)" 2>/dev/null || true
+    fi
+else
+    deploy_tree_dir "$LBU/claudejioidu" "$(target /etc/luci-backups/claudejioidu)"
+fi
 deploy_file "$FILES/www/index.html" "$(target /www/index.html)"
-sync_lbu_only root-index.html
+[ "$HW_PROFILE" != "micro-node" ] && sync_lbu_only root-index.html
 if [ "$DRY_RUN" -eq 1 ]; then
     printf '   [dry-run] install %s; symlink %s -> openhomeos; /claudejioidu disabled unless enabled\n' "$(target /www/openhomeos)" "$(target /www/jiohomeos)"
 else
@@ -622,8 +749,7 @@ fi
 if feature_enabled wireguard_vps; then
     say "Deploying WireGuard & VPN Failover Hotplugs"
     for f in \
-        /etc/hotplug.d/iface/99-wg-vps-wan \
-        /etc/hotplug.d/iface/99-tinyproxy-wg
+        /etc/hotplug.d/iface/99-wg-vps-wan
     do
         deploy_file "$FILES$f" "$(target "$f")"
     done
@@ -634,7 +760,7 @@ if feature_enabled wireguard_vps; then
     fi
 fi
 
-if feature_enabled restore_guard; then
+if feature_enabled restore_guard && [ "$HW_PROFILE" != "micro-node" ]; then
     say "Deploying restore_luci_mods persistence service"
     deploy_file "$FILES/etc/init.d/restore_luci_mods" "$(target /etc/init.d/restore_luci_mods)"
     sync_lbu_only restore_luci_mods
@@ -903,8 +1029,12 @@ else
         warn "iw is missing. Wi-Fi channel scan and survey will skip cleanly."
     fi
     if [ -f /etc/sysctl.d/99-performance-buffers.conf ] && command -v sysctl >/dev/null 2>&1; then
-        sysctl -p /etc/sysctl.d/99-performance-buffers.conf >/dev/null 2>&1 || true
-        say "   sysctl buffers applied: /etc/sysctl.d/99-performance-buffers.conf"
+        if [ "$HW_MEM_KB" -ge 262144 ]; then
+            sysctl -p /etc/sysctl.d/99-performance-buffers.conf >/dev/null 2>&1 || true
+            say "   sysctl buffers applied: /etc/sysctl.d/99-performance-buffers.conf"
+        else
+            say "   low-RAM (${HW_MEM_KB} KB): dynamic buffer scaling delegated to jiohome-sysoptd / jiohome-perf"
+        fi
     fi
 fi
 
@@ -1010,11 +1140,15 @@ if [ -z "$DESTDIR" ] && [ "$DRY_RUN" -eq 0 ] && command -v uci >/dev/null 2>&1; 
     [ "$(uci -q get jiohome_mesh.state.role 2>/dev/null || echo main)" = "node" ] && _is_mesh_node=1
 fi
 if [ "$_is_mesh_node" -eq 1 ]; then
-    BOOT_SVCS="cron network rpcd uhttpd wpad sysntpd packet_steering zram irqbalance"
+    BOOT_SVCS="cron network rpcd uhttpd wpad sysntpd packet_steering"
+    [ "$HW_PROFILE" != "micro-node" ] && BOOT_SVCS="$BOOT_SVCS zram"
+    [ "$HW_CORES" -gt 1 ] && BOOT_SVCS="$BOOT_SVCS irqbalance"
     say "   detected Mesh Node mode: keeping dnsmasq/odhcpd/firewall/rogue-dhcp-guard disabled"
     [ -x /etc/init.d/rogue-dhcp-guard ] && { /etc/init.d/rogue-dhcp-guard stop >/dev/null 2>&1 || true; /etc/init.d/rogue-dhcp-guard disable >/dev/null 2>&1 || true; }
 else
-    BOOT_SVCS="cron firewall dnsmasq rogue-dhcp-guard network odhcpd rpcd uhttpd wpad sysntpd packet_steering zram irqbalance"
+    BOOT_SVCS="cron firewall dnsmasq rogue-dhcp-guard network odhcpd rpcd uhttpd wpad sysntpd packet_steering"
+    [ "$HW_PROFILE" != "micro-node" ] && BOOT_SVCS="$BOOT_SVCS zram"
+    [ "$HW_CORES" -gt 1 ] && BOOT_SVCS="$BOOT_SVCS irqbalance"
     if [ -z "$DESTDIR" ] && [ "$DRY_RUN" -eq 0 ] && command -v uci >/dev/null 2>&1 && [ -f /etc/config/dhcp ]; then
         if [ "$(uci -q get dhcp.lan.force 2>/dev/null || echo 0)" != "1" ]; then
             uci set dhcp.lan.force='1' >/dev/null 2>&1 && uci commit dhcp >/dev/null 2>&1 || true
@@ -1026,9 +1160,15 @@ else
         say "   active: rogue-dhcp-guard — $(svc_purpose rogue-dhcp-guard)"
     fi
 fi
+if [ "$HW_CORES" -le 1 ] && [ -z "$DESTDIR" ] && [ "$DRY_RUN" -eq 0 ] && [ -x /etc/init.d/irqbalance ]; then
+    /etc/init.d/irqbalance stop >/dev/null 2>&1 || true
+    /etc/init.d/irqbalance disable >/dev/null 2>&1 || true
+    say "   disabled irqbalance (1-core CPU)"
+fi
 feature_enabled smart_connect && BOOT_SVCS="$BOOT_SVCS usteer"
 feature_enabled traffic_monitor && BOOT_SVCS="$BOOT_SVCS nlbwmon"
-feature_enabled network_tools && BOOT_SVCS="$BOOT_SVCS etherwake watchcat"
+feature_enabled network_tools_lite && BOOT_SVCS="$BOOT_SVCS etherwake"
+feature_enabled network_tools && BOOT_SVCS="$BOOT_SVCS watchcat"
 
 # Ensure usteer allows LAN peer communication (local_mode=0) so mesh discovery works out of the box
 if feature_enabled smart_connect && [ -z "$DESTDIR" ] && [ "$DRY_RUN" -eq 0 ] && command -v uci >/dev/null 2>&1 && [ -f /etc/config/usteer ]; then

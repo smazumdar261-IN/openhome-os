@@ -2,10 +2,19 @@
 import { ubusCall } from '../ubus.js?v=11';
 import { esc, ic, head, panel, tiles, kv, btn, bd, sigHtml, deviceIcon, fmtBytes, fmtSpeed, fmtDur, toast } from '../ui.js?v=9';
 import { statusDot, ico } from './icons.js?v=1';
-import { safeCall, fetchSnapshot, promptModal } from './shared.js?v=17';
+import { safeCall, fetchSnapshot, promptModal, getMeshNodeState, meshNodeLockCard } from './shared.js?v=17';
 
 export function registerMapPage(register) {
   register('map', async (el, ctx) => {
+    const initialNode = getMeshNodeState();
+    if (initialNode.isNode) {
+      el.innerHTML = meshNodeLockCard(
+        initialNode.mainIp,
+        initialNode.mainUrl,
+        'Network Map and topology controls are managed by your Main Router to prevent conflicts and keep roaming unified.'
+      );
+      return;
+    }
     let snap = null;
     let selected = { kind: 'router', id: 'router' }; // { kind: 'router'|'hub'|'device', id: string }
 
@@ -173,6 +182,8 @@ export function registerMapPage(register) {
         groupRow('Offline', 'Offline', b.Offline),
       ].join('')}</div>`;
 
+      const { isNode, mainIp } = getMeshNodeState();
+      const lockTip = `Managed by main router (${mainIp})`;
       if (selected.kind === 'wan') {
         const w = snap.wan || {};
         return panel('Internet (ISP / WAN)', `
@@ -186,7 +197,9 @@ export function registerMapPage(register) {
     ['Connected for', w.up ? fmtDur(w.uptime) : '—'],
     ['Shared by', `${online} online device${online === 1 ? '' : 's'}`],
   ])}
-          <div class="acts2 map-links"><a class="btn sm" href="#wan">${ic('globe')} Internet settings</a></div>`);
+          <div class="acts2 map-links">${isNode
+            ? `<button type="button" class="btn sm is-node-locked" disabled aria-disabled="true" title="${esc(lockTip)}">${ic('lock')} Internet settings</button>`
+            : `<a class="btn sm" href="#wan">${ic('globe')} Internet settings</a>`}</div>`);
       }
 
       if (selected.kind === 'router') {
@@ -207,7 +220,9 @@ export function registerMapPage(register) {
           <div class="map-sub">Connected groups</div>
           ${groupsList()}
           <div class="acts2 map-links">
-            <a class="btn sm" href="#wifi-24">${ic('wifi')} Wi-Fi settings</a>
+            ${isNode
+              ? `<button type="button" class="btn sm is-node-locked" disabled aria-disabled="true" title="${esc(lockTip)}">${ic('lock')} Wi-Fi settings</button>`
+              : `<a class="btn sm" href="#wifi-24">${ic('wifi')} Wi-Fi settings</a>`}
           </div>`);
       }
 
@@ -247,10 +262,10 @@ export function registerMapPage(register) {
           ['Session data', `<span class="map-rates"><span class="map-rate">${ic('down')} ${nw(fmtBytes(dev.rxBytes))}</span><span class="map-rate up">${ic('down')} ${nw(fmtBytes(dev.txBytes))}</span></span>`],
         ])}
         <div class="acts2 map-acts" style="margin-top:16px">
-          ${btn(`${ic('edit')} Rename`, 'id="mi-ren"')}
-          ${dev.quarantined || !dev.approved ? btn(`${ic('check')} Approve device`, 'id="mi-app"', 'primary') : ''}
-          ${dev.quarantined ? '' : btn(dev.blocked ? `${ic('unlock')} Unblock` : `${ic('block')} Block Internet`, 'id="mi-blk"', dev.blocked ? 'primary' : 'danger')}
-          ${btn(`${ic('power')} Wake (WoL)`, 'id="mi-wol"')}
+          ${btn(`${ic('edit')} Rename`, isNode ? `id="mi-ren" disabled aria-disabled="true" title="${esc(lockTip)}"` : 'id="mi-ren"')}
+          ${dev.quarantined || !dev.approved ? btn(`${ic('check')} Approve device`, isNode ? `id="mi-app" disabled aria-disabled="true" title="${esc(lockTip)}"` : 'id="mi-app"', 'primary') : ''}
+          ${dev.quarantined ? '' : btn(dev.blocked ? `${ic('unlock')} Unblock` : `${ic('block')} Block Internet`, isNode ? `id="mi-blk" disabled aria-disabled="true" title="${esc(lockTip)}"` : 'id="mi-blk"', dev.blocked ? 'primary' : 'danger')}
+          ${btn(`${ic('power')} Wake (WoL)`, isNode ? `id="mi-wol" disabled aria-disabled="true" title="${esc(lockTip)}"` : 'id="mi-wol"')}
         </div>
       `, `<button type="button" class="btn sm" data-pick="hub:${esc(dev.online ? dev.band : 'Offline')}">${ic('map')} Back to ${esc(dev.online ? dev.band : 'Offline')}</button>`);
     };
@@ -272,7 +287,7 @@ export function registerMapPage(register) {
         };
       });
       const dev = selected.kind === 'device' ? snap?.clients.find((c) => c.mac === selected.id) : null;
-      if (dev) {
+      if (dev && !getMeshNodeState().isNode) {
         el.querySelector('#mi-ren')?.addEventListener('click', () => {
           promptModal('Rename device', 'Device name', dev.name, async (name) => {
             if (!name) return;
@@ -303,6 +318,15 @@ export function registerMapPage(register) {
 
     const renderDomOnly = () => {
       if (!snap || !ctx.alive()) return;
+      const { isNode, mainIp, mainUrl } = getMeshNodeState();
+      if (isNode) {
+        el.innerHTML = meshNodeLockCard(
+          mainIp,
+          mainUrl,
+          'Network Map and topology controls are managed by your Main Router to prevent conflicts and keep roaming unified.'
+        );
+        return;
+      }
       const b = buckets(snap);
       const online = snap.clients.filter((c) => c.online).length;
       const keepX = el.querySelector('.mapw')?.scrollLeft || 0;

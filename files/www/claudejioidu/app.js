@@ -154,27 +154,57 @@ function updateMeshStateFromStatus(ms) {
   if (typeof window !== 'undefined') window.__openhomeMeshState = meshState;
 }
 
+const TIER_GATED_ROUTES = new Set(['qos', 'usb', 'vpn', 'dualwan', 'terminal', 'usage']);
+let hwState = { tier: 'full', memTotalKb: 0, overlayFreeKb: 0, capabilities: {} };
+if (typeof window !== 'undefined') window.__openhomeHwState = hwState;
+
+function updateHwState(hs) {
+  if (!hs || typeof hs !== 'object') return;
+  hwState.tier = (hs.tier === 'core-node' || hs.tier === 'micro-node' || hs.tier === 'full') ? hs.tier : 'full';
+  hwState.memTotalKb = Number(hs.mem_total_kb || 0);
+  hwState.overlayFreeKb = Number(hs.overlay_free_kb || 0);
+  hwState.capabilities = (hs.capabilities && typeof hs.capabilities === 'object') ? hs.capabilities : {};
+  if (typeof window !== 'undefined') window.__openhomeHwState = hwState;
+}
+
+function isRouteTierExcluded(routeId) {
+  if (hwState.tier === 'full') return false;
+  if (!TIER_GATED_ROUTES.has(routeId)) return false;
+  if (Object.prototype.hasOwnProperty.call(hwState.capabilities, routeId)) {
+    return hwState.capabilities[routeId] === false;
+  }
+  return hwState.tier === 'micro-node';
+}
+
 function applyMeshLockdown() {
   const isNode = meshState.role === 'node';
   const mainIp = meshState.mainIp || '192.168.1.1';
   const tip = `Managed by ${mainIp}`;
+  const tierTip = `Excluded / Offloaded on this hardware tier (${hwState.tier})`;
   document.querySelectorAll('.nav-item[data-route]').forEach((a) => {
-    const locked = isNode && NODE_LOCKED_ROUTES.has(a.dataset.route);
+    const rid = a.dataset.route;
+    const meshLocked = isNode && NODE_LOCKED_ROUTES.has(rid);
+    const tierLocked = !meshLocked && isRouteTierExcluded(rid);
+    const locked = meshLocked || tierLocked;
     a.classList.toggle('is-locked', locked);
+    a.classList.toggle('is-tier-excluded', tierLocked);
     a.setAttribute('aria-disabled', locked ? 'true' : 'false');
-    if (locked) a.title = tip;
+    if (meshLocked) a.title = tip;
+    else if (tierLocked) a.title = tierTip;
     else a.removeAttribute('title');
     const prev = a.querySelector('.tag.lock');
     if (locked) {
+      const labelTxt = meshLocked ? tip : 'Excluded / Offloaded';
+      const titleTxt = meshLocked ? tip : tierTip;
       if (!prev) {
         const tag = document.createElement('span');
         tag.className = 'tag lock';
-        tag.title = tip;
-        tag.innerHTML = `${ic('lock')}<span>${esc(tip)}</span>`;
+        tag.title = titleTxt;
+        tag.innerHTML = `${ic('lock')}<span>${esc(labelTxt)}</span>`;
         a.appendChild(tag);
       } else {
-        prev.title = tip;
-        prev.innerHTML = `${ic('lock')}<span>${esc(tip)}</span>`;
+        prev.title = titleTxt;
+        prev.innerHTML = `${ic('lock')}<span>${esc(labelTxt)}</span>`;
       }
     } else if (prev) {
       prev.remove();
@@ -414,6 +444,19 @@ async function navigate(rawId) {
   const pageEl = document.getElementById('page');
   const mainEl = document.querySelector('.main');
   if (mainEl) mainEl.scrollTop = 0;
+  if (isRouteTierExcluded(target)) {
+    pageEl.innerHTML = `
+      <section class="panel mesh-lock-card">
+        <div class="panel-h"><h2>${ic('chip')} Excluded / Offloaded on this hardware tier</h2>${bd(hwState.tier, 'warn')}</div>
+        <div class="panel-b">
+          <p class="lead">Excluded / Offloaded on this hardware tier (<code>${esc(hwState.tier)}</code>). This keeps memory and flash storage safe on lower-spec OpenWrt devices.</p>
+          <div class="form-actions" style="justify-content:flex-start;flex-wrap:wrap">
+            <a class="btn primary" href="#overview">${ic('grid')} Back to Overview</a>
+          </div>
+        </div>
+      </section>`;
+    return;
+  }
   if (meshState.role === 'node' && NODE_LOCKED_ROUTES.has(target)) {
     const mainIp = meshState.mainIp || '192.168.1.1';
     pageEl.innerHTML = `
@@ -515,10 +558,11 @@ export async function renderShell() {
     if (p) p.innerHTML = `<span class="dot on"></span><span>${esc(sanitizeName(m))}</span>`;
   }).catch(() => null);
 
-  // Fetch mesh_status on boot so Mesh Node lockdown applies before opening locked pages
-  await ubusCall('openwrt.services', 'mesh_status', {}).then((ms) => {
-    updateMeshStateFromStatus(ms);
-  }).catch(() => null);
+  // Fetch mesh_status & hw_status on boot so Mesh Node lockdown and tier gating apply immediately
+  await Promise.all([
+    ubusCall('openwrt.services', 'mesh_status', {}).then((ms) => updateMeshStateFromStatus(ms)).catch(() => null),
+    ubusCall('jiohome', 'hw_status', {}).then((hs) => updateHwState(hs)).catch(() => null),
+  ]);
   applyMeshLockdown();
 
   navigate(startId);

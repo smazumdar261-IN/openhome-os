@@ -762,6 +762,103 @@ local function package_present(name)
     return opkg == "yes"
 end
 
+local function detect_overlay_free_kb()
+    local out = cmd_out("df -k /overlay 2>/dev/null || df -k / 2>/dev/null")
+    local line = out:match("[^\r\n]+\r?\n([^\r\n]+)")
+    if not line then return 0 end
+    local _, _, _, avail = line:match("(%S+)%s+(%S+)%s+(%S+)%s+(%S+)")
+    return tonumber(avail) or 0
+end
+
+local function detect_hw_tier()
+    local mem_s = read_file("/proc/meminfo") or ""
+    local mem_kb = tonumber(mem_s:match("MemTotal:%s*(%d+)")) or 0
+    local free_kb = detect_overlay_free_kb()
+    local saved = trim(read_file("/etc/jiohome/profile") or "")
+    local tier = saved
+    if tier ~= "full" and tier ~= "core-node" and tier ~= "micro-node" then
+        if mem_kb >= 262144 and free_kb >= 32768 then
+            tier = "full"
+        elseif mem_kb >= 98304 and free_kb >= 4096 then
+            tier = "core-node"
+        else
+            tier = "micro-node"
+        end
+    end
+    return { tier = tier, mem_total_kb = mem_kb, overlay_free_kb = free_kb }
+end
+
+local function pkg_manager()
+    if trim(cmd_out("command -v apk 2>/dev/null")) ~= "" then return "apk" end
+    if trim(cmd_out("command -v opkg 2>/dev/null")) ~= "" then return "opkg" end
+    return nil
+end
+
+-- Unified package installer: detects apk vs opkg, enforces free /overlay floors,
+-- and blocks heavy local packages (e.g. adguardhome) on low-flash hardware.
+local function pkg_install(pkgs, min_free_kb)
+    local mgr = pkg_manager()
+    if not mgr then
+        return false, "No supported package manager (apk or opkg) found."
+    end
+    local hw = detect_hw_tier()
+    local req_kb = tonumber(min_free_kb) or ((hw.tier == "micro-node") and 2048 or 4096)
+    local plist = (type(pkgs) == "table") and pkgs or { tostring(pkgs) }
+    local joined = {}
+    for _, p in ipairs(plist) do
+        local name = trim(tostring(p or ""))
+        if name ~= "" then
+            if name == "adguardhome" and (hw.tier ~= "full" or hw.overlay_free_kb < 32768) then
+                return false, "Local AdGuard Home is blocked on low-flash hardware (" .. hw.tier .. ", " .. tostring(hw.overlay_free_kb) .. " KB free). Use external/VPS AdGuard Home or DoH forwarding instead."
+            end
+            if (name == "adblock-fast" or name == "luci-app-adblock-fast") and hw.tier == "micro-node" then
+                return false, "adblock-fast is excluded on micro-node hardware to prevent OOM. Use upstream/VPS DNS filtering instead."
+            end
+            joined[#joined + 1] = shq(name)
+        end
+    end
+    if #joined == 0 then return false, "No package specified." end
+    if hw.overlay_free_kb > 0 and hw.overlay_free_kb < req_kb then
+        return false, "Not enough free flash on /overlay (" .. tostring(hw.overlay_free_kb) .. " KB free; need >= " .. tostring(req_kb) .. " KB)."
+    end
+    local args = table.concat(joined, " ")
+    local rc, out
+    if mgr == "apk" then
+        rc, out = cmd_rc("apk add -q " .. args .. " 2>&1")
+    else
+        rc, out = cmd_rc("(opkg update >/dev/null 2>&1; opkg install " .. args .. ") 2>&1")
+    end
+    if rc ~= 0 then
+        return false, "Could not install " .. table.concat(plist, " ") .. " via " .. mgr .. ". Check internet access and free flash."
+    end
+    return true, out
+end
+
+local function hw_capabilities()
+    local hw = detect_hw_tier()
+    local tier = hw.tier
+    local has_sqm = package_present("sqm-scripts")
+    local has_nlbw = package_present("nlbwmon")
+    local has_wg = package_present("wireguard-tools")
+    local has_mwan = package_present("mwan3")
+    local has_ttyd = package_present("ttyd")
+    local has_usb = package_present("ksmbd-server") or package_present("minidlna")
+    return {
+        tier = tier,
+        mem_total_kb = hw.mem_total_kb,
+        overlay_free_kb = hw.overlay_free_kb,
+        capabilities = {
+            qos = (tier ~= "micro-node") and has_sqm,
+            usage = (tier ~= "micro-node") and has_nlbw,
+            vpn = (tier ~= "micro-node") and has_wg,
+            dualwan = (tier == "full") and has_mwan,
+            terminal = (tier == "full") and has_ttyd,
+            usb = (tier == "full") and has_usb,
+            adguard_local = (tier == "full") and (hw.overlay_free_kb >= 32768 or adguard_local_installed()),
+        },
+    }
+end
+
 -- Defined with the NextDNS account store below; declared here so dns_status
 -- can report the saved slots without a second copy of the credential reader.
 local nextdns_summary
@@ -1046,12 +1143,16 @@ local function dns_apply()
     if name == "adguard-home" then
         local c = adguard_home_config()
         if c.mode == "local" and not adguard_local_installed() then
-            cmd_rc("(apk add -q adguardhome || (opkg update && opkg install adguardhome)) >/dev/null 2>&1")
+            local ok_i, err_i = pkg_install("adguardhome", 32768)
+            if not ok_i then
+                reply({ ok = false, error = err_i })
+                return
+            end
         end
         if c.mode == "local" and not adguard_local_installed() then
             reply({
                 ok = false,
-                error = "AdGuard Home package is not installed on this router (install adguardhome, or choose VPS / WireGuard).",
+                error = "AdGuard Home package is not installed on this router (use external/VPS AdGuard Home).",
             })
             return
         end
@@ -1097,9 +1198,9 @@ local function dns_apply()
 
     if p.doh then
         if not package_present("https-dns-proxy") then
-            local rc = cmd_rc("apk add -q https-dns-proxy 2>&1")
-            if rc ~= 0 then
-                reply({ ok = false, error = "Could not install https-dns-proxy. Check internet access." })
+            local ok_i, err_i = pkg_install("https-dns-proxy", 4096)
+            if not ok_i then
+                reply({ ok = false, error = err_i or "Could not install https-dns-proxy. Check internet access." })
                 return
             end
         end
@@ -1127,7 +1228,7 @@ local function dns_apply()
 
     if p.adblock then
         if not package_present("adblock-fast") then
-            cmd_rc("apk add -q adblock-fast luci-app-adblock-fast 2>&1")
+            pkg_install({ "adblock-fast", "luci-app-adblock-fast" }, 4096)
         end
         if package_present("adblock-fast") then
             if uci_get("adblock-fast.config") == "" then
@@ -1367,7 +1468,7 @@ local function nextdns_apply_profile(id)
     local url = "https://dns.nextdns.io/" .. id
     local installed = package_present("https-dns-proxy")
     if not installed then
-        cmd_rc("apk add -q https-dns-proxy 2>&1")
+        pkg_install("https-dns-proxy", 4096)
         installed = package_present("https-dns-proxy")
     end
     if not installed then
@@ -2431,10 +2532,15 @@ local function hw_status()
     local wd_status = wd:match('"status"%s*:%s*"([^"]+)"') or "unknown"
     local wd_timeout = tonumber(wd:match('"timeout"%s*:%s*(%d+)') or "") or 0
     local mon_enabled = trim(cmd_out("[ -x /etc/init.d/jiohome-monitor ] && /etc/init.d/jiohome-monitor enabled && echo 1")) == "1"
+    local caps = hw_capabilities()
     reply({
         irqbalance_enabled = enabled,
         irqbalance_running = trim(cmd_out("pidof irqbalance")) ~= "",
         cores = cpu_count(),
+        tier = caps.tier,
+        mem_total_kb = caps.mem_total_kb,
+        overlay_free_kb = caps.overlay_free_kb,
+        capabilities = caps.capabilities,
         packet_steering = ps ~= "" and ps or "0",
         steering_mode = (ps == "1" or ps == "2") and ps or "2",
         watchdog_status = wd_status,

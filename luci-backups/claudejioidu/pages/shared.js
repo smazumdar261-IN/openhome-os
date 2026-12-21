@@ -1,6 +1,41 @@
 // Shared OpenWrt RPC & client-normalization helpers (single source of truth)
 import { ubusCall, ubusList, uciGet, fileRead, sanitizeName } from '../ubus.js?v=11';
-import { esc, openModal, closeModal, inp } from '../ui.js?v=9';
+import { esc, ic, bd, openModal, closeModal, inp } from '../ui.js?v=9';
+
+
+// ---- Mesh Node read-only state (single source of truth from window.__openhomeMeshState) --
+export function getMeshNodeState() {
+  const ms = (typeof window !== 'undefined' && window.__openhomeMeshState) || null;
+  const isNode = Boolean(ms && ms.role === 'node');
+  const rawMain = String(ms?.mainIp || '192.168.1.1').trim() || '192.168.1.1';
+  const mainUrl = /^https?:\/\//i.test(rawMain) ? rawMain : `http://${rawMain}`;
+  const mainIp = rawMain.replace(/^https?:\/\//i, '').replace(/\/.*$/, '') || '192.168.1.1';
+  return { isNode, mainIp, mainUrl, ms };
+}
+
+export function nodeLockBadge(mainIp, mainUrl) {
+  return `<a class="oh-node-badge" href="${esc(mainUrl)}" target="_blank" rel="noopener" title="Managed by main router (${esc(mainIp)})">${ic('lock')}<span>Managed by main router (${esc(mainIp)})</span></a>`;
+}
+
+export function nodeLockBanner(mainIp, mainUrl, subject = 'These settings') {
+  return `<div class="oh-node-banner" role="note">${ic('lock')}<div class="oh-node-banner-t"><b>Read-only on Mesh Node</b><span>${esc(subject)} are managed by the main router (<a href="${esc(mainUrl)}" target="_blank" rel="noopener">${esc(mainIp)}</a>).</span></div><a class="btn sm pill" href="${esc(mainUrl)}" target="_blank" rel="noopener">Open ${esc(mainIp)}</a></div>`;
+}
+
+// Matches app.js's full .mesh-lock-card used by locked Wi-Fi / Network / Security routes.
+export function meshNodeLockCard(mainIp, mainUrl, detail = 'This page is managed by your Main Router to prevent conflicts and keep roaming unified.') {
+  const href = `${mainUrl.replace(/\/+$/, '')}/`;
+  return `
+    <section class="panel mesh-lock-card">
+      <div class="panel-h"><h2>${ic('lock')} Managed by Main Router (${esc(mainIp)})</h2>${bd('Mesh Node Mode', 'warn')}</div>
+      <div class="panel-b">
+        <p class="lead">This router is currently in <b>Mesh Node</b> mode. ${esc(detail)} (<code>${esc(mainIp)}</code>)</p>
+        <div class="form-actions" style="justify-content:flex-start;flex-wrap:wrap">
+          <a class="btn primary" href="${esc(href)}" target="_blank" rel="noopener">${ic('globe')} Open Main Router UI</a>
+          <a class="btn" href="#mesh">${ic('mesh')} Go to True Mesh &amp; Roaming</a>
+        </div>
+      </div>
+    </section>`;
+}
 
 
 // ---- Router model: detected from the live system, never hard-coded -----------------------

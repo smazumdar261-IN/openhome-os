@@ -2,7 +2,7 @@
 // Backend/ubus contracts are unchanged (luci.clientmonitor, openwrt.services wol_wake, uci dhcp/firewall).
 import { ubusCall, uciGet, uciSet, uciAdd, uciDelete, uciCommit, fileExec } from '../ubus.js?v=11';
 import { esc, ic, head, panel, row, inp, sel, tg, seg, tbl, bd, sigHtml, deviceIcon, fmtBytes, toast, openModal } from '../ui.js?v=9';
-import { safeCall, safeUci, fetchSnapshot, confirmModal, promptModal } from './shared.js?v=17';
+import { safeCall, safeUci, fetchSnapshot, confirmModal, promptModal, getMeshNodeState, meshNodeLockCard } from './shared.js?v=17';
 import { createLiveChart } from './livechart.js?v=1';
 import { ico, iconBtn, statusDot, deviceIconSvg, DEVICE_ICONS, DEVICE_ICON_LABELS } from './icons.js?v=5';
 
@@ -134,6 +134,15 @@ function trackHtml(start, stop) {
 
 export function registerClientPages(register) {
   const mountClientMonitor = (defaultTab = 'list') => async (el, ctx) => {
+    const initialNode = getMeshNodeState();
+    if (initialNode.isNode) {
+      el.innerHTML = meshNodeLockCard(
+        initialNode.mainIp,
+        initialNode.mainUrl,
+        'Client Monitor, device blocking, schedules, and DHCP reservations are managed by your Main Router to prevent DHCP conflicts and keep roaming unified.'
+      );
+      return;
+    }
     let tab = defaultTab;
     const st = loadState();
     let usageLimit = USAGE_ROWS;
@@ -262,6 +271,16 @@ export function registerClientPages(register) {
       const blocked = clients.filter((c) => c.blocked && !c.quarantined);
       if (st.filter === 'quarantine' && !autoQ && !unapproved.length) { st.filter = 'all'; persistState(st); }
 
+      const { isNode, mainIp, mainUrl } = getMeshNodeState();
+      if (isNode) {
+        el.innerHTML = meshNodeLockCard(
+          mainIp,
+          mainUrl,
+          'Client Monitor, device blocking, schedules, and DHCP reservations are managed by your Main Router to prevent DHCP conflicts and keep roaming unified.'
+        );
+        return;
+      }
+      const nodeBanner = '';
       const header = head(
         'Client Monitor',
         'Inspect connected devices, set fixed LAN IPs, track bandwidth usage, and pause internet access.',
@@ -290,6 +309,10 @@ export function registerClientPages(register) {
         const wifiN = online.filter((c) => c.conn === 'wifi').length;
         const wiredN = online.filter((c) => c.conn === 'wired').length;
 
+        // `Fallback · DHCP` comes from shared.js (`cmFallback: !backendOk`) when the
+        // authoritative luci.clientmonitor backend is unavailable (e.g. a non-authoritative
+        // Mesh Node with DHCP disabled falling back to local ARP/neighbor/lease tables).
+        // Main router DHCP handling is unaffected.
         const tilesHtml = `
             <div class="cm-tile"><div class="k">${ic('users')}Total known</div><div class="cm-v">${clients.length}</div><div class="cm-m">Seen by router</div></div>
             <div class="cm-tile"><div class="k">${ic('pulse')}Online now</div><div class="cm-v">${online.length}</div><div class="cm-m">${snap.cmFallback ? `${bd('Fallback · DHCP', 'warn')} ` : ''}${ic('wifi')}${nw(`${wifiN} Wi-Fi`)} · ${nw(`${wiredN} Wired`)}</div></div>
@@ -347,6 +370,8 @@ export function registerClientPages(register) {
           devsHost.innerHTML = devsInnerHtml;
           bindControlEvents(ctlHost);
           bindDeviceEvents(devsHost);
+          lockClientControls(ctlHost);
+          lockClientControls(devsHost);
           syncToolbar();
           return;
         }
@@ -464,8 +489,9 @@ export function registerClientPages(register) {
       const keepSearch = ae && ae.id === 'cm-q' && el.contains(ae);
       const caret = keepSearch ? ae.selectionStart : null;
       const scrollY = el.closest('.main')?.scrollTop;
-      el.innerHTML = `${header}${body}`;
+      el.innerHTML = `${header}${nodeBanner}${body}`;
       bindEvents();
+      lockClientControls(el);
       if (tab === 'list') {
         chart.attach(el.querySelector('#cm-live-chart'));
         syncToolbar();
@@ -478,7 +504,22 @@ export function registerClientPages(register) {
       if (mainEl && scrollY != null) mainEl.scrollTop = scrollY;
     };
 
+    const lockClientControls = (rootEl) => {
+      const { isNode, mainIp } = getMeshNodeState();
+      if (!isNode || !rootEl) return;
+      const tip = `Managed by main router (${mainIp})`;
+      rootEl.querySelectorAll(
+        '[data-appr], #cm-app-all, #cm-autoq, [data-act], #dhcp-add, [data-del-dhcp], [data-wol], #cm-reset, #pc-add, [data-pc-edit], [data-pc-tg], [data-pc-del]'
+      ).forEach((n) => {
+        n.disabled = true;
+        n.setAttribute('aria-disabled', 'true');
+        n.title = tip;
+        if (n.classList?.contains('btn')) n.classList.add('is-node-locked');
+      });
+    };
+
     const approve = async (list) => {
+      if (getMeshNodeState().isNode) return;
       let failed = 0;
       for (const c of list) {
         try { await ubusCall('luci.clientmonitor', 'approveClient', { mac: c.mac, name: c.name, ip: c.ip }); } catch { failed++; }
@@ -493,6 +534,7 @@ export function registerClientPages(register) {
     };
 
     const bindControlEvents = (root = el) => {
+      if (getMeshNodeState().isNode) return;
       bindApprove(root);
       root.querySelector('#cm-app-all')?.addEventListener('click', () => {
         const list = snap.clients.filter(isNewDev);
@@ -561,6 +603,7 @@ export function registerClientPages(register) {
     };
 
     const bindDeviceEvents = (root = el) => {
+      if (getMeshNodeState().isNode) return;
       bindApprove(root); // row-level Approve buttons
       root.querySelectorAll('[data-act]').forEach((b) => {
         b.onclick = async () => {
@@ -665,6 +708,7 @@ export function registerClientPages(register) {
 
       bindControlEvents(el);
       bindDeviceEvents(el);
+      if (getMeshNodeState().isNode) return;
 
       el.querySelector('#dhcp-add')?.addEventListener('click', async () => {
         const lan = lanInfo();

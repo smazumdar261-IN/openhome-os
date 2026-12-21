@@ -67,8 +67,14 @@ if [ -f "$INST_SH" ] && [ -d "$BUNDLE_DIR/files" ]; then
     fi
     [ -s "$MANIFEST" ] || write_manifest
     free_space_check "$BUNDLE_DIR/files"
-    log "Creating single-slot previous snapshot..."
-    previous_save
+    _ov_kb=$(df -k /overlay 2>/dev/null | awk 'NR==2{print $4}')
+    case "$_ov_kb" in ''|*[!0-9]*) _ov_kb=0 ;; esac
+    if [ "$_ov_kb" -ge 6144 ] || [ ! -d /overlay ]; then
+        log "Creating single-slot previous snapshot..."
+        previous_save
+    else
+        warn "Skipping previous.tar.gz snapshot (free /overlay=${_ov_kb} KB < 6144 KB)"
+    fi
     log "Running OpenHome OS bundle installer (--no-packages)..."
     JIOHOME_TARGET_SHA="$TARGET_SHA" sh "$INST_SH" --no-packages || die "bundle installer failed"
     write_manifest
@@ -111,8 +117,14 @@ if [ "$DRY" = "1" ]; then
 fi
 
 free_space_check "$ROOTFS_STAGE"
-log "Creating single-slot previous snapshot..."
-previous_save
+_ov_kb=$(df -k /overlay 2>/dev/null | awk 'NR==2{print $4}')
+case "$_ov_kb" in ''|*[!0-9]*) _ov_kb=0 ;; esac
+if [ "$_ov_kb" -ge 6144 ] || [ ! -d /overlay ]; then
+    log "Creating single-slot previous snapshot..."
+    previous_save
+else
+    warn "Skipping previous.tar.gz snapshot (free /overlay=${_ov_kb} KB < 6144 KB)"
+fi
 remove_stale "$MANIFEST" "$NEWLIST"
 log "Installing new version files..."
 install_from_stage "$ROOTFS_STAGE" "$NEWLIST"

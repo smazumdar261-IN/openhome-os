@@ -98,7 +98,7 @@ export function registerSecurityPages(register) {
 
       const actions = isNd
         ? `<a class="btn sm" href="https://my.nextdns.io/" target="_blank" rel="noopener" title="Open the NextDNS portal in a new tab">${ico('ext')} Open NextDNS</a><button type="button" class="btn sm primary" id="ddf-sync" title="Re-apply the per-device DNS bypass rules">${ic('refresh')} Sync nftables</button>`
-        : `<a class="btn sm" href="http://adguard.lan" target="_blank" rel="noopener" title="Open the AdGuard Home dashboard (adguard.lan) in a new tab">${ico('ext')} Open adguard.lan</a><button type="button" class="btn sm primary" id="ddf-sync" title="Re-apply the per-device nftables DNS redirect rules">${ic('refresh')} Sync nftables</button>`;
+        : `<a class="btn sm" href="${esc(/^https?:\/\//i.test(String(ov?.admin_url || '')) ? ov.admin_url : 'http://adguard.lan')}" target="_blank" rel="noopener" title="Open the AdGuard Home dashboard in a new tab">${ico('ext')} Open ${esc(/^https?:\/\//i.test(String(ov?.admin_url || '')) ? String(ov.admin_url).replace(/^https?:\/\//i, '') : 'adguard.lan')}</a><button type="button" class="btn sm primary" id="ddf-sync" title="Re-apply the per-device nftables DNS redirect rules">${ic('refresh')} Sync nftables</button>`;
 
       const adgTiles = tiles([
         isLocal
