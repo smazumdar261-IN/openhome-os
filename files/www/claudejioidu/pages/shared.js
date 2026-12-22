@@ -178,7 +178,7 @@ export function promptModal(title, label, initial, onSubmit) {
 
 // Single authoritative snapshot of router radios, hostapd associations, and clientmonitor records
 export async function fetchSnapshot({ period = 'current', includePeriod = false } = {}) {
-  const [board, sysinfo, ifdump, devStatus, uciWifi, cmRes, hintsRes, leasesRes, ubusObjs] = await Promise.all([
+  const [board, sysinfo, ifdump, devStatus, uciWifi, cmRes, hintsRes, leasesRes, ubusObjs, usteerCli, usteerRemote, uciMesh] = await Promise.all([
     safeCall('system', 'board'),
     safeCall('system', 'info'),
     safeCall('network.interface', 'dump'),
@@ -188,6 +188,9 @@ export async function fetchSnapshot({ period = 'current', includePeriod = false 
     safeCall('luci-rpc', 'getHostHints'),
     safeCall('luci-rpc', 'getDHCPLeases'),
     ubusList().catch(() => ({})),
+    safeCall('usteer', 'get_clients'),
+    safeCall('usteer', 'remote_info'),
+    safeUci('jiohome_mesh'),
   ]);
   const wireless = await getWirelessStatus(uciWifi);
 
@@ -377,6 +380,9 @@ export async function fetchSnapshot({ period = 'current', includePeriod = false 
         meshNode: false,
         meshRole: '',
         meshSource: '',
+        apIp: '',
+        apName: '',
+        apLocal: false,
       });
     }
     return byMac.get(mac);
@@ -438,6 +444,56 @@ export async function fetchSnapshot({ period = 'current', includePeriod = false 
     }
   }
 
+  // Map usteer remote AP keys ("<ip>#hostapd.phy1-ap0") to exact SSID, band, and node hostname
+  const meshNodeNames = new Map();
+  if (uciMesh && typeof uciMesh === 'object') {
+    for (const sec of Object.values(uciMesh)) {
+      if (sec?.['.type'] !== 'node' || !sec.ip) continue;
+      const hn = String(sec.hostname || '').trim();
+      const generic = !hn || /^openwrt$/i.test(hn);
+      meshNodeNames.set(String(sec.ip).trim(), generic ? '' : hn);
+    }
+  }
+  const remoteApByKey = new Map();
+  if (usteerRemote && typeof usteerRemote === 'object') {
+    for (const [k, info] of Object.entries(usteerRemote)) {
+      const hash = k.indexOf('#');
+      if (hash < 1 || !info || typeof info !== 'object') continue;
+      const ip = k.slice(0, hash);
+      const ifn = k.slice(hash + 1).replace(/^hostapd\./, '');
+      remoteApByKey.set(k, {
+        ip,
+        name: meshNodeNames.get(ip) || '',
+        ifname: ifn,
+        ssid: String(info.ssid || ''),
+        band: bandLabel(info.freq, ifn.includes('1') ? '5g' : '2g'),
+      });
+    }
+  }
+  const hasRemoteMesh = remoteApByKey.size > 0;
+  const lanIf = (ifdump?.interface || []).find((i) => i.interface === 'lan');
+  const localLanIp = lanIf?.['ipv4-address']?.[0]?.address || '';
+
+  const remoteStaByMac = new Map();
+  if (usteerCli && typeof usteerCli === 'object') {
+    for (const [macRaw, entries] of Object.entries(usteerCli)) {
+      if (!entries || typeof entries !== 'object') continue;
+      const mac = String(macRaw || '').toUpperCase();
+      let best = null;
+      for (const [apKey, st] of Object.entries(entries)) {
+        if (!apKey.includes('#') || !st || st.connected !== true) continue;
+        const ap = remoteApByKey.get(apKey);
+        if (!ap) continue;
+        const sig = Number(st.signal);
+        const validSig = Number.isFinite(sig) && sig < 0 ? sig : null;
+        if (!best || (validSig != null && (best.signal == null || validSig > best.signal))) {
+          best = { ...ap, signal: validSig };
+        }
+      }
+      if (best) remoteStaByMac.set(mac, best);
+    }
+  }
+
   for (const [mac, st] of wifiStaByMac.entries()) {
     const rec = backendOk ? byMac.get(mac) : ensure(mac);
     if (!rec) continue;
@@ -450,6 +506,28 @@ export async function fetchSnapshot({ period = 'current', includePeriod = false 
     if (!rec.ifname) rec.ifname = st.ifname;
     if (st.signal != null) rec.signal = st.signal;
     rec.bars = dbmToBars(rec.signal);
+    rec.apLocal = true;
+    rec.apIp = localLanIp;
+    rec.apName = hasRemoteMesh ? 'Main' : '';
+  }
+
+  // Enrich clients associated with remote True Mesh nodes via usteer (never label them Wired)
+  for (const [mac, st] of remoteStaByMac.entries()) {
+    if (wifiStaByMac.has(mac)) continue; // local hostapd association is authoritative if both appear briefly during roam
+    const rec = backendOk ? byMac.get(mac) : ensure(mac);
+    if (!rec) continue;
+    if (backendOk && !rec.online) continue;
+    rec.online = true;
+    rec.dhcpOnly = false;
+    rec.conn = 'wifi';
+    rec.ssid = st.ssid || rec.ssid;
+    rec.band = st.band || rec.band;
+    rec.ifname = st.ifname || rec.ifname;
+    if (st.signal != null) rec.signal = st.signal;
+    rec.bars = rec.signal != null ? dbmToBars(rec.signal) : 4;
+    rec.apLocal = false;
+    rec.apIp = st.ip;
+    rec.apName = st.name || '';
   }
 
   // Fill a missing SSID / band from the radio config of the interface the client sits on

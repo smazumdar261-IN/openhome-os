@@ -451,6 +451,8 @@ label.toggle input:disabled+.track{opacity:.45}
 .cm-conn{display:flex;align-items:center;gap:8px;min-width:0}
 .cm-conn .sig{margin-right:0}
 .cm-conn-t{min-width:0}.cm-conn-t b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cm-conn-t span{display:block;font-size:12.5px;color:var(--muted)}
+.cm-conn-t span.cm-via{display:inline-flex;align-items:center;gap:4px;max-width:100%;font-size:11.5px;color:var(--accent-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cm-conn-t span.cm-via svg{width:11px;height:11px;flex:none}
 .cm-spd{display:flex;align-items:baseline;gap:6px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .cm-spd i{font-style:normal;font-weight:800;width:10px;flex:none}
 .cm-spd.dl i{color:var(--accent-ink)}.cm-spd.ul i{color:var(--up)}

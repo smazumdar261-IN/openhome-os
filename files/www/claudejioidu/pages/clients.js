@@ -86,7 +86,13 @@ function usageBarsSvg(list) {
 function connCell(c) {
   if (!c.online) return `<div class="cm-conn">${statusDot('off', 'Not connected')}</div>`;
   if (c.conn === 'wifi') {
-    return `<div class="cm-conn">${sigHtml(c.bars)}<div class="cm-conn-t"><b>${esc(c.ssid || 'Wi-Fi')}</b><span>${esc(c.band && c.band !== 'Wi-Fi' ? c.band : 'Wireless')}</span></div></div>`;
+    const bandTxt = c.band && c.band !== 'Wi-Fi' ? c.band : 'Wireless';
+    const sigTxt = c.signal != null && Number(c.signal) < 0 ? ` · ${c.signal} dBm` : '';
+    const viaTxt = c.apIp
+      ? (c.apName ? `${c.apName} · ${c.apIp}` : c.apIp)
+      : (c.apName || '');
+    const title = `${c.ssid || 'Wi-Fi'} · ${bandTxt}${sigTxt}${viaTxt ? ` on ${viaTxt}` : ''}`;
+    return `<div class="cm-conn" title="${esc(title)}">${sigHtml(c.bars)}<div class="cm-conn-t"><b>${esc(c.ssid || 'Wi-Fi')}</b><span>${esc(bandTxt + sigTxt)}</span>${viaTxt ? `<span class="cm-via">${ic('mesh')}${esc(viaTxt)}</span>` : ''}</div></div>`;
   }
   return `<div class="cm-conn">${ico('list')}<div class="cm-conn-t"><b>Wired</b><span>Ethernet</span></div></div>`;
 }
@@ -293,7 +299,7 @@ export function registerClientPages(register) {
         const q = st.search.trim().toLowerCase();
         const list = clients
           .filter((c) => matchFilter(c, st.filter))
-          .filter((c) => !q || c.name.toLowerCase().includes(q) || c.ip.toLowerCase().includes(q) || c.mac.toLowerCase().includes(q) || (c.ouiVendor || '').toLowerCase().includes(q))
+          .filter((c) => !q || c.name.toLowerCase().includes(q) || c.ip.toLowerCase().includes(q) || c.mac.toLowerCase().includes(q) || (c.ouiVendor || '').toLowerCase().includes(q) || (c.apIp || '').toLowerCase().includes(q) || (c.apName || '').toLowerCase().includes(q) || (c.band || '').toLowerCase().includes(q))
           .sort((a, b) => {
             if (st.sortBy === 'name') return a.name.localeCompare(b.name);
             if (st.sortBy === 'traffic') return b.totalBytes - a.totalBytes;
