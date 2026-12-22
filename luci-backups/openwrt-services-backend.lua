@@ -1203,6 +1203,17 @@ local function mesh_wireless_apply()
             uci_set("usteer.@usteer[0].enabled", "1")
             uci_set("usteer.@usteer[0].network", "lan")
             uci_set("usteer.@usteer[0].local_mode", "0")
+            uci_set("usteer.@usteer[0].assoc_steering", "1")
+            uci_set("usteer.@usteer[0].roam_scan_snr", "-68")
+            uci_set("usteer.@usteer[0].roam_trigger_snr", "-74")
+            uci_set("usteer.@usteer[0].roam_trigger_interval", "30000")
+            uci_set("usteer.@usteer[0].roam_kick_delay", "5000")
+            uci_set("usteer.@usteer[0].signal_diff_threshold", "10")
+            uci_set("usteer.@usteer[0].min_snr", "-85")
+            uci_set("usteer.@usteer[0].min_snr_kick_delay", "5000")
+            uci_set("usteer.@usteer[0].band_steering_min_snr", "-68")
+            uci_set("usteer.@usteer[0].band_steering_interval", "30000")
+            uci_set("usteer.@usteer[0].sta_block_timeout", "10000")
             if main_ssid ~= "" and uci_get("usteer.@usteer[0].ssid_list") == "" then
                 uci_add_list("usteer.@usteer[0].ssid_list", main_ssid)
             end
@@ -1285,15 +1296,26 @@ local function mesh_lan_announce()
     local f = io.open("/www/openhome-node.json", "w")
     if f then f:write(json.stringify(payload)); f:close(); os.execute("chmod 644 /www/openhome-node.json >/dev/null 2>&1") end
 
+    if enabled and file_exists("/etc/config/usteer") then
+        uci_set("usteer.@usteer[0].enabled", "1")
+        uci_set("usteer.@usteer[0].network", "lan")
+        uci_set("usteer.@usteer[0].local_mode", "0")
+        uci_set("usteer.@usteer[0].assoc_steering", "1")
+        uci_set("usteer.@usteer[0].roam_scan_snr", "-68")
+        uci_set("usteer.@usteer[0].roam_trigger_snr", "-74")
+        uci_set("usteer.@usteer[0].roam_trigger_interval", "30000")
+        uci_set("usteer.@usteer[0].roam_kick_delay", "5000")
+        uci_set("usteer.@usteer[0].signal_diff_threshold", "10")
+        uci_set("usteer.@usteer[0].min_snr", "-85")
+        uci_set("usteer.@usteer[0].min_snr_kick_delay", "5000")
+        uci_set("usteer.@usteer[0].band_steering_min_snr", "-68")
+        uci_set("usteer.@usteer[0].band_steering_interval", "30000")
+        uci_set("usteer.@usteer[0].sta_block_timeout", "10000")
+        uci_commit("usteer")
+        os.execute("/etc/init.d/usteer restart >/dev/null 2>&1 &")
+    end
     if role == "node" and enabled then
         os.execute("[ -x /etc/init.d/rogue-dhcp-guard ] && { /etc/init.d/rogue-dhcp-guard stop >/dev/null 2>&1; /etc/init.d/rogue-dhcp-guard disable >/dev/null 2>&1; } || true")
-        if file_exists("/etc/config/usteer") then
-            uci_set("usteer.@usteer[0].enabled", "1")
-            uci_set("usteer.@usteer[0].network", "lan")
-            uci_set("usteer.@usteer[0].local_mode", "0")
-            uci_commit("usteer")
-            os.execute("/etc/init.d/usteer restart >/dev/null 2>&1 &")
-        end
         if target_ip ~= "" and ip ~= "" then
             os.execute("ping -c 1 -W 1 " .. shq(target_ip) .. " >/dev/null 2>&1 &")
             os.execute("command -v arping >/dev/null 2>&1 && arping -c 2 -U -I br-lan " .. shq(ip) .. " >/dev/null 2>&1 &")

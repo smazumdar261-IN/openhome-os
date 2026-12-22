@@ -1170,12 +1170,27 @@ feature_enabled traffic_monitor && BOOT_SVCS="$BOOT_SVCS nlbwmon"
 feature_enabled network_tools_lite && BOOT_SVCS="$BOOT_SVCS etherwake"
 feature_enabled network_tools && BOOT_SVCS="$BOOT_SVCS watchcat"
 
-# Ensure usteer allows LAN peer communication (local_mode=0) so mesh discovery works out of the box
+# Ensure usteer allows LAN peer communication (local_mode=0) and uses active true-mesh roaming thresholds out of the box
 if feature_enabled smart_connect && [ -z "$DESTDIR" ] && [ "$DRY_RUN" -eq 0 ] && command -v uci >/dev/null 2>&1 && [ -f /etc/config/usteer ]; then
     _us_dirty=0
     [ -z "$(uci -q get usteer.@usteer[0].network 2>/dev/null || echo '')" ] && { uci set usteer.@usteer[0].network='lan'; _us_dirty=1; }
     if [ "$(uci -q get usteer.@usteer[0].local_mode 2>/dev/null || echo '')" = "1" ]; then
         uci set usteer.@usteer[0].local_mode='0'
+        _us_dirty=1
+    fi
+    _rt=$(uci -q get usteer.@usteer[0].roam_trigger_snr 2>/dev/null || echo '')
+    if [ -z "$_rt" ] || [ "$_rt" = "0" ] || [ "$_rt" -le -80 ] 2>/dev/null; then
+        uci set usteer.@usteer[0].assoc_steering='1'
+        uci set usteer.@usteer[0].roam_scan_snr='-68'
+        uci set usteer.@usteer[0].roam_trigger_snr='-74'
+        uci set usteer.@usteer[0].roam_trigger_interval='30000'
+        uci set usteer.@usteer[0].roam_kick_delay='5000'
+        uci set usteer.@usteer[0].signal_diff_threshold='10'
+        uci set usteer.@usteer[0].min_snr='-85'
+        uci set usteer.@usteer[0].min_snr_kick_delay='5000'
+        uci set usteer.@usteer[0].band_steering_min_snr='-68'
+        uci set usteer.@usteer[0].band_steering_interval='30000'
+        uci set usteer.@usteer[0].sta_block_timeout='10000'
         _us_dirty=1
     fi
     if [ "$_us_dirty" -eq 1 ]; then

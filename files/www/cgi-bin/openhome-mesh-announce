@@ -151,8 +151,25 @@ if body.action == "sync_wifi" then
         uci_set("jiohome_mesh.sync.last_sync_at", tostring(os.time()))
         uci_set("jiohome_mesh.sync.last_from", remote)
         os.execute("uci -q commit wireless >/dev/null 2>&1; uci -q commit jiohome_mesh >/dev/null 2>&1")
-        if primary_ssid ~= "" and uci_get("usteer.@usteer[0]") ~= "" and uci_get("usteer.@usteer[0].ssid_list") == "" then
-            os.execute("uci -q add_list usteer.@usteer[0].ssid_list=" .. shq(primary_ssid) .. " && uci -q commit usteer >/dev/null 2>&1")
+        if uci_get("usteer.@usteer[0]") ~= "" then
+            uci_set("usteer.@usteer[0].enabled", "1")
+            uci_set("usteer.@usteer[0].network", "lan")
+            uci_set("usteer.@usteer[0].local_mode", "0")
+            uci_set("usteer.@usteer[0].assoc_steering", "1")
+            uci_set("usteer.@usteer[0].roam_scan_snr", "-68")
+            uci_set("usteer.@usteer[0].roam_trigger_snr", "-74")
+            uci_set("usteer.@usteer[0].roam_trigger_interval", "30000")
+            uci_set("usteer.@usteer[0].roam_kick_delay", "5000")
+            uci_set("usteer.@usteer[0].signal_diff_threshold", "10")
+            uci_set("usteer.@usteer[0].min_snr", "-85")
+            uci_set("usteer.@usteer[0].min_snr_kick_delay", "5000")
+            uci_set("usteer.@usteer[0].band_steering_min_snr", "-68")
+            uci_set("usteer.@usteer[0].band_steering_interval", "30000")
+            uci_set("usteer.@usteer[0].sta_block_timeout", "10000")
+            if primary_ssid ~= "" and uci_get("usteer.@usteer[0].ssid_list") == "" then
+                os.execute("uci -q add_list usteer.@usteer[0].ssid_list=" .. shq(primary_ssid) .. " >/dev/null 2>&1")
+            end
+            os.execute("uci -q commit usteer >/dev/null 2>&1")
         end
         os.execute("(sleep 1; wifi reload >/dev/null 2>&1; [ -x /etc/init.d/usteer ] && /etc/init.d/usteer restart >/dev/null 2>&1) >/dev/null 2>&1 &")
     end
