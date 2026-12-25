@@ -71,11 +71,7 @@ do_restore() {
     RESTORED=0
 
     # Status views
-    restore_file "$BACKUP_DIR/view/status/firewall.js" "/www/luci-static/resources/view/status/firewall.js" 644
-    restore_file "$BACKUP_DIR/view/status/nftables.js" "/www/luci-static/resources/view/status/nftables.js" 644
-    restore_file "$BACKUP_DIR/view/status/index.js" "/www/luci-static/resources/view/status/index.js" 644
-    restore_file "$BACKUP_DIR/view/status/include/20_memory.js" "/www/luci-static/resources/view/status/include/20_memory.js" 644
-    restore_file "$BACKUP_DIR/view/status/include/25_storage.js" "/www/luci-static/resources/view/status/include/25_storage.js" 644
+    # Stock OpenWrt LuCI Status Overview is intentionally left untouched for safe-mode /luci access.
     restore_file "$BACKUP_DIR/view/usteer/usteer.js" "/www/luci-static/resources/view/usteer/usteer.js" 644
 
     # Client Monitor & Services / Network views
@@ -84,7 +80,7 @@ do_restore() {
     restore_file "$BACKUP_DIR/view/network/easy-setup.js" "/www/luci-static/resources/view/network/easy-setup.js" 644
 
     # Menus
-    restore_file "$BACKUP_DIR/menu/luci-mod-status.json" "/usr/share/luci/menu.d/luci-mod-status.json" 644
+    # menu/luci-mod-status.json intentionally kept as stock OpenWrt.
     restore_file "$BACKUP_DIR/menu/luci-app-clientmonitor.json" "/usr/share/luci/menu.d/luci-app-clientmonitor.json" 644
     restore_file "$BACKUP_DIR/menu/luci-app-adguard-lan.json" "/usr/share/luci/menu.d/luci-app-adguard-lan.json" 644
     restore_file "$BACKUP_DIR/menu/luci-app-easy-network.json" "/usr/share/luci/menu.d/luci-app-easy-network.json" 644
@@ -182,16 +178,12 @@ check() {
 
 backup() {
     mkdir -p "$BACKUP_DIR/view/status/include" "$BACKUP_DIR/view/usteer" "$BACKUP_DIR/view/services" "$BACKUP_DIR/view/network" "$BACKUP_DIR/menu" "$BACKUP_DIR/acl" "$BACKUP_DIR/rpcd" "$BACKUP_DIR/config"
-    [ -f /www/luci-static/resources/view/status/firewall.js ] && cp -f /www/luci-static/resources/view/status/firewall.js "$BACKUP_DIR/view/status/firewall.js"
-    [ -f /www/luci-static/resources/view/status/nftables.js ] && cp -f /www/luci-static/resources/view/status/nftables.js "$BACKUP_DIR/view/status/nftables.js"
-    [ -f /www/luci-static/resources/view/status/index.js ] && cp -f /www/luci-static/resources/view/status/index.js "$BACKUP_DIR/view/status/index.js"
-    [ -f /www/luci-static/resources/view/status/include/20_memory.js ] && cp -f /www/luci-static/resources/view/status/include/20_memory.js "$BACKUP_DIR/view/status/include/20_memory.js"
-    [ -f /www/luci-static/resources/view/status/include/25_storage.js ] && cp -f /www/luci-static/resources/view/status/include/25_storage.js "$BACKUP_DIR/view/status/include/25_storage.js"
+    # Stock OpenWrt LuCI Status Overview files are no longer snapshotted/overridden.
     [ -f /www/luci-static/resources/view/usteer/usteer.js ] && cp -f /www/luci-static/resources/view/usteer/usteer.js "$BACKUP_DIR/view/usteer/usteer.js"
     [ -f /www/luci-static/resources/view/clientmonitor.js ] && cp -f /www/luci-static/resources/view/clientmonitor.js "$BACKUP_DIR/clientmonitor.js"
     [ -f /www/luci-static/resources/view/services/adguard-lan.js ] && cp -f /www/luci-static/resources/view/services/adguard-lan.js "$BACKUP_DIR/view/services/adguard-lan.js"
     [ -f /www/luci-static/resources/view/network/easy-setup.js ] && cp -f /www/luci-static/resources/view/network/easy-setup.js "$BACKUP_DIR/view/network/easy-setup.js"
-    [ -f /usr/share/luci/menu.d/luci-mod-status.json ] && cp -f /usr/share/luci/menu.d/luci-mod-status.json "$BACKUP_DIR/menu/luci-mod-status.json"
+    # menu/luci-mod-status.json intentionally kept as stock OpenWrt.
     [ -f /usr/share/luci/menu.d/luci-app-clientmonitor.json ] && cp -f /usr/share/luci/menu.d/luci-app-clientmonitor.json "$BACKUP_DIR/menu/luci-app-clientmonitor.json"
     [ -f /usr/share/luci/menu.d/luci-app-adguard-lan.json ] && cp -f /usr/share/luci/menu.d/luci-app-adguard-lan.json "$BACKUP_DIR/menu/luci-app-adguard-lan.json"
     [ -f /usr/share/luci/menu.d/luci-app-easy-network.json ] && cp -f /usr/share/luci/menu.d/luci-app-easy-network.json "$BACKUP_DIR/menu/luci-app-easy-network.json"

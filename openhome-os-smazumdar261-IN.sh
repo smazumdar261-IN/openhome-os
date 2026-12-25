@@ -115,7 +115,7 @@ while [ $# -gt 0 ]; do
             ;;
         --uninstall)
             say "Removing OpenHome OS custom UI/scripts (keeping /etc/config/* intact)"
-            rm -rf /www/openhomeos /www/jiohomeos /usr/libexec/rpcd/jiohome /usr/libexec/rpcd/openwrt.services \
+            rm -rf /www/openhomeos /www/jiohomeos /www/luci /usr/libexec/rpcd/jiohome /usr/libexec/rpcd/openwrt.services \
                    /usr/libexec/openhome-backend.lua /usr/libexec/openwrt-services-backend.lua \
                    /usr/libexec/openhome-oui-lookup.lua /usr/libexec/openhome-redact.lua /usr/libexec/openhome-board-profile.lua \
                    /usr/sbin/openhome-led-sync /etc/hotplug.d/iface/98-openhome-led /etc/hotplug.d/iface/97-openhome-mesh-failover \
@@ -584,6 +584,7 @@ else
 fi
 deploy_file "$FILES/www/index.html" "$(target /www/index.html)"
 [ "$HW_PROFILE" != "micro-node" ] && sync_lbu_only root-index.html
+deploy_file "$FILES/www/luci/index.html" "$(target /www/luci/index.html)"
 if [ "$DRY_RUN" -eq 1 ]; then
     printf '   [dry-run] install %s; symlink %s -> openhomeos; /claudejioidu disabled unless enabled\n' "$(target /www/openhomeos)" "$(target /www/jiohomeos)"
 else
@@ -665,12 +666,7 @@ deploy_lbu_pair openwrt-services-backend.lua /usr/libexec/openwrt-services-backe
 deploy_lbu_pair rpcd/openwrt.services /usr/libexec/rpcd/openwrt.services
 deploy_lbu_pair acl/openwrt-services.json /usr/share/rpcd/acl.d/openwrt-services.json
 
-deploy_lbu_pair menu/luci-mod-status.json /usr/share/luci/menu.d/luci-mod-status.json
-deploy_lbu_pair view/status/firewall.js /www/luci-static/resources/view/status/firewall.js
-deploy_lbu_pair view/status/nftables.js /www/luci-static/resources/view/status/nftables.js
-deploy_lbu_pair view/status/index.js /www/luci-static/resources/view/status/index.js
-deploy_lbu_pair view/status/include/20_memory.js /www/luci-static/resources/view/status/include/20_memory.js
-deploy_lbu_pair view/status/include/25_storage.js /www/luci-static/resources/view/status/include/25_storage.js
+# Leave stock OpenWrt LuCI Status Overview untouched so /luci opens pure stock LuCI for safe-mode diagnosis.
 
 if feature_enabled client_monitor; then
     say "Deploying Client Monitor & Quarantine"
@@ -1274,16 +1270,14 @@ else
             _uh_dirty=1
         fi
         _uh_idx=$(uci -q get uhttpd.main.index_page 2>/dev/null || echo "")
-        if [ -n "$_uh_idx" ]; then
-            case " $_uh_idx " in
-                *" index.html "*) ;;
-                *)
-                    uci delete uhttpd.main.index_page 2>/dev/null || true
-                    uci add_list uhttpd.main.index_page='index.html' 2>/dev/null || true
-                    _uh_dirty=1
-                    ;;
-            esac
-        fi
+        case " $_uh_idx " in
+            *" index.html "*) ;;
+            *)
+                uci delete uhttpd.main.index_page 2>/dev/null || true
+                uci add_list uhttpd.main.index_page='index.html' 2>/dev/null || true
+                _uh_dirty=1
+                ;;
+        esac
         [ "$_uh_dirty" -eq 1 ] && uci commit uhttpd 2>/dev/null || true
 
         # Ensure rpcd allows root session login (including blank password on fresh OpenWrt)

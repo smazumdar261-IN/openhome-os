@@ -311,7 +311,7 @@ function renderLogin(errMsg = '') {
           <div class="jio-help">
             <details>
               <summary><span>Need help?</span> <b>Learn more ›</b></summary>
-              <div>Sign in with your router admin account (default: <code>root</code>). Leave the password empty if none is set, or open <a href="/cgi-bin/luci/">Recovery Mode</a>.</div>
+              <div>Sign in with your router admin account (default: <code>root</code>). Leave the password empty if none is set, or open <a href="/luci/">LuCI (Safe Mode)</a>.</div>
             </details>
           </div>
         </form>
@@ -353,6 +353,16 @@ function renderLogin(errMsg = '') {
     }
   };
   pw?.focus();
+  // Trigger native browser/Google Password Manager saved-password popup on HTTPS origins.
+  if (window.isSecureContext && navigator.credentials?.get && window.PasswordCredential) {
+    navigator.credentials.get({ password: true, mediation: 'optional' }).then((cred) => {
+      if (!cred || !cred.password || document.body.dataset.view !== 'login') return;
+      const uEl = root().querySelector('#lu');
+      const pEl = root().querySelector('#lp');
+      if (uEl && cred.id) uEl.value = cred.id;
+      if (pEl && !pEl.value) pEl.value = cred.password;
+    }).catch(() => {});
+  }
 }
 
 function closeCmd() {
