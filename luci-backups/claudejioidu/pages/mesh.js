@@ -2,7 +2,7 @@
 // and LAN True Mesh (Wired backhaul, Multi-Router Manager, Node Announcement, WAN-as-LAN).
 import { ubusCall, uciSet, uciApply, uciConfirm, uciRevert, fileRead } from '../ubus.js?v=11';
 import { esc, ic, head, panel, row, inp, sel, tg, seg, bd, toast, openKeep, openModal } from '../ui.js?v=9';
-import { safeCall, safeUci, confirmModal } from './shared.js?v=17';
+import { safeCall, safeUci, confirmModal } from './shared.js?v=19';
 import { loadCaps, capsProblem, describeCaps, capsTable, chip, apIfaces, roamingStats, copyText } from './wifi-caps.js?v=1';
 
 const ipanel = (icon, title, body, right = '', cls = '') => panel(title, body, right, cls).replace('<h2>', `<h2>${ic(icon)}`);
@@ -221,7 +221,7 @@ export function registerMeshPage(register) {
       const optimal = rs.total > 0 && rs.live.every((a) => on(a.ieee80211k) && (on(a.bss_transition) || on(a.ieee80211v)) && String(a.mobility_domain || '').toLowerCase() === md);
       const ft = rs.total > 0 && rs.r === rs.total;
       const cmClients = Array.isArray(cmRes?.clients) ? cmRes.clients.filter((c) => c.ip) : [];
-      return { raw, meshSt, aps, rs, rows, rowOf, U, peers, lanV4, apIp, radios, chPlan, ports, main24, main5, r24, r5, md, optimal, ft, usteerTxt, cmClients };
+      return { raw, meshSt, aps, rs, rows, rowOf, U, peers, lanV4, dhcpLan, apIp, radios, chPlan, ports, main24, main5, r24, r5, md, optimal, ft, usteerTxt, cmClients };
     };
 
     const usteerConfig = (d) => (d.usteerTxt.trim() ? d.usteerTxt.trim()
@@ -348,28 +348,33 @@ export function registerMeshPage(register) {
         <div class="ms-node ${n.online ? 'here' : ''}">
           <div class="devicon">${ic(n.usteer_peer ? 'wifi' : 'chip')}</div>
           <div class="dn">
-            <b>${esc(n.hostname || 'Mesh Node')} ${n.kind === 'openhome' ? bd('OpenHome OS', 'good') : n.kind === 'stock_openwrt' ? bd('Stock OpenWrt', 'warn') : bd('Mesh Node', '')} ${n.paired ? bd('Paired', 'good') : ''}</b>
+            <b>${esc(n.hostname || 'Mesh Node')} ${n.kind === 'openhome' ? bd('OpenHome OS', 'good') : n.kind === 'stock_openwrt' ? bd('Stock OpenWrt', 'warn') : bd('Mesh Node', '')} ${n.paired ? bd('Paired', 'good') : ''} ${n.mac_conflict ? bd('Duplicate MAC', 'warn') : ''}</b>
             <small class="mono">${esc(metaParts.join(' · '))}</small>
+            ${n.mac_conflict ? `<small style="color:var(--warn,#d97706);display:block;margin-top:2px">Cloned MAC matches ${esc(n.conflict_with || 'another router')} — click <b>Sync Wi-Fi</b> to auto-assign a unique MAC.</small>` : ''}
           </div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-            ${n.kind === 'openhome' || n.paired ? `<button type="button" class="btn sm primary" data-syncnode="${esc(n.ip)}" data-paired="${n.paired ? '1' : '0'}">${ic('refresh')} Sync Wi-Fi</button>` : ''}
+            ${n.kind === 'openhome' || n.paired ? `<button type="button" class="btn sm primary" data-syncnode="${esc(n.ip)}" data-paired="${n.paired ? '1' : '0'}">${ic('refresh')} Sync Wi-Fi</button>` : `<button type="button" class="btn sm" data-reprobe="${esc(n.ip)}">${ic('search')} Re-probe</button>`}
             <a class="btn sm" href="http://${esc(n.ip)}/" target="_blank" rel="noopener">Open UI</a>
             ${n.source === 'saved' ? `<button type="button" class="btn sm" data-rmnode="${esc(n.ip)}">Remove</button>` : ''}
           </div>
         </div>`;
       }).join('')}</div>` : '<div class="empty" style="margin-top:10px">No wired mesh nodes added or discovered yet.</div>';
 
+      const mainLanIp = d.lanV4?.address || curIp || '192.168.1.1';
+      const sameSubnet = (a, b) => Boolean(a && b) && a.split('.').slice(0, 3).join('.') === b.split('.').slice(0, 3).join('.');
+      const fallbackApIp = (probeRes?.ip && sameSubnet(probeRes.ip, mainLanIp)) ? probeRes.ip : (d.apIp || suggestApIp(mainLanIp, 24, d.dhcpLan, []) || '192.168.1.3');
+      const probeWrongSubnet = Boolean(probeRes?.ip && !sameSubnet(probeRes.ip, mainLanIp));
       const probeFallbackHtml = probeRes ? `
-        <div class="ms-note ${probeRes.openhome ? '' : 'warn'}" style="margin-top:14px">
-          ${ic(probeRes.openhome ? 'check' : 'alert')}
+        <div class="ms-note ${probeRes.openhome && !probeRes.mac_conflict ? '' : 'warn'}" style="margin-top:14px">
+          ${ic(probeRes.openhome && !probeRes.mac_conflict ? 'check' : 'alert')}
           <div style="min-width:0;flex:1">
             <b>${esc(probeRes.hostname || 'Probed Node')} — ${esc(probeRes.ip)} ${probeRes.mac ? `(${esc(probeRes.mac)})` : ''}</b>
             <span>${probeRes.openhome
-              ? `OpenHome OS detected${probeRes.model ? ` (${esc(probeRes.model)})` : ''}${probeRes.usteer_peer ? ' · usteer peer active' : ''}.`
-              : 'Stock OpenWrt / no OpenHome OS helper detected. Node IP/MAC is saved for Client Monitor; run the script below over SSH on that router to link it.'}</span>
+              ? `OpenHome OS detected${probeRes.model ? ` (${esc(probeRes.model)})` : ''}${probeRes.usteer_peer ? ' · usteer peer active' : ''}.${probeRes.mac_conflict ? ` <b>Duplicate MAC</b> matches ${esc(probeRes.conflict_with || 'another router')} — click <b>Sync Wi-Fi</b> to auto-assign a unique MAC.` : ''}`
+              : `Stock OpenWrt / no OpenHome OS helper detected. Node IP/MAC is saved for Client Monitor; run the script below over SSH on that router to link it.${probeWrongSubnet ? ` <b>Note:</b> ${esc(probeRes.ip)} is on a different subnet than ${esc(mainLanIp)}, so the script sets <code>AP_IP='${esc(fallbackApIp)}'</code> automatically.` : ''}`}</span>
           </div>
         </div>
-        ${!probeRes.openhome ? `<div class="codeblock" style="margin-top:10px"><div class="cb-bar"><span class="mono">stock-openwrt-node.sh (${esc(probeRes.ip)})</span><button type="button" class="btn sm" id="probe-copy">${ic('file')} Copy fallback script</button></div><pre><code>${esc(scriptFor(d, probeRes.ip))}</code></pre></div>` : ''}
+        ${!probeRes.openhome ? `<div class="codeblock" style="margin-top:10px"><div class="cb-bar"><span class="mono">stock-openwrt-node.sh (${esc(fallbackApIp)})</span><button type="button" class="btn sm" id="probe-copy">${ic('file')} Copy fallback script</button></div><pre><code>${esc(scriptFor(d, fallbackApIp))}</code></pre></div>` : ''}
       ` : '';
 
       const syncInfo = meshSt?.sync || {};
@@ -497,7 +502,7 @@ export function registerMeshPage(register) {
 
       el.querySelector('#cb-copy')?.addEventListener('click', async () => { toast((await copyText(pkText)) ? 'Copied to clipboard' : 'Copy failed.'); });
       el.querySelector('#qs-copy')?.addEventListener('click', async () => { toast((await copyText(scriptFor(d))) ? 'Script copied. Edit WIFI_PASS, then run on second router.' : 'Copy failed.'); });
-      el.querySelector('#probe-copy')?.addEventListener('click', async () => { toast((await copyText(scriptFor(d, probeRes?.ip || ''))) ? 'Fallback script copied.' : 'Copy failed.'); });
+      el.querySelector('#probe-copy')?.addEventListener('click', async () => { toast((await copyText(scriptFor(d, fallbackApIp))) ? 'Fallback script copied.' : 'Copy failed.'); });
 
       el.querySelector('#wm-eye')?.addEventListener('click', (e) => {
         const b = e.currentTarget, i = el.querySelector('#wm-key');
@@ -625,9 +630,27 @@ export function registerMeshPage(register) {
           const r = await ubusCall('openwrt.services', 'mesh_probe_node', { ip: probeIp, save: true });
           if (!r?.ok) { toast(r?.error || 'Probe failed'); btn.disabled = false; return; }
           probeRes = r;
-          toast(r.openhome ? `Identified OpenHome node ${r.ip}` : `Added ${r.ip} (${r.mac || 'no MAC'}) — stock OpenWrt fallback ready`);
+          if (r.mac_conflict) {
+            toast(`Duplicate MAC (${r.mac}) matches ${r.conflict_with || 'another node'} — click Sync Wi-Fi to auto-fix it.`);
+          } else {
+            toast(r.openhome ? `Identified OpenHome node ${r.ip}` : `Added ${r.ip} (${r.mac || 'no MAC'}) — stock OpenWrt fallback ready`);
+          }
           await refresh();
         } catch (err) { toast(`Error: ${err.message}`); btn.disabled = false; }
+      });
+
+      el.querySelectorAll('[data-reprobe]').forEach((b) => {
+        b.onclick = async () => {
+          const ip = b.dataset.reprobe;
+          b.disabled = true;
+          try {
+            const r = await ubusCall('openwrt.services', 'mesh_probe_node', { ip, save: true });
+            if (!r?.ok) { toast(r?.error || 'Probe failed'); b.disabled = false; return; }
+            probeRes = r;
+            toast(r.openhome ? `Detected OpenHome OS on ${ip}${r.mac_conflict ? ' (duplicate MAC — click Sync Wi-Fi to fix)' : ''}` : `Still detected as ${r.kind || 'unknown'} on ${ip}`);
+            await refresh();
+          } catch (err) { toast(`Error: ${err.message}`); b.disabled = false; }
+        };
       });
 
       el.querySelectorAll('[data-rmnode]').forEach((b) => {
@@ -644,7 +667,12 @@ export function registerMeshPage(register) {
           toast(res?.error || 'Wi-Fi sync failed');
           return false;
         }
-        toast(`Synced Wi-Fi & roaming to ${ip || 'all paired nodes'}`);
+        const fixed = (res.synced || []).filter((s) => s.mac_fixed);
+        if (fixed.length) {
+          toast(`Fixed duplicate MAC on ${fixed.map((s) => `${s.ip} → ${s.new_mac}`).join(', ')} and synced Wi-Fi!`);
+        } else {
+          toast(`Synced Wi-Fi & roaming to ${ip || 'all paired nodes'}`);
+        }
         await refresh();
         return true;
       };

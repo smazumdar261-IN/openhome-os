@@ -1,7 +1,7 @@
 // Wi-Fi & Mesh pages: wireless, guest, mesh, extend, wifi-schedule, channel-analysis
 import { ubusCall, uciGet, uciSet, uciAdd, uciDelete, uciCommit, uciApply, uciConfirm, uciRevert, fileExec } from '../ubus.js?v=11';
 import { esc, ic, head, panel as basePanel, row, inp, sel, tg, acts, tiles, kv, adv, seg, tbl, btn, bd, sigHtml, toast, openModal, openKeep } from '../ui.js?v=9';
-import { safeCall, safeUci, bandLabel, dbmToBars, fetchSnapshot, getWirelessStatus, confirmModal } from './shared.js?v=17';
+import { safeCall, safeUci, bandLabel, dbmToBars, fetchSnapshot, getWirelessStatus, confirmModal } from './shared.js?v=19';
 import { ico } from './icons.js?v=1';
 import { loadCaps, describeCaps, chip } from './wifi-caps.js?v=1';
 

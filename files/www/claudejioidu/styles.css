@@ -862,13 +862,15 @@ label.toggle input:disabled+.track{opacity:.45}
 .ov2 .grid12.eq>div>.ov-balance>.panel-b>.ov-ports{flex:none}
 
 /* ===== Overview v29: dynamic VPN / AdGuard states, content-driven grids ===== */
-.ov2 .ov-off{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:14px 16px}
+.ov2 .ov-off{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:12px 14px}
 .ov2 .ov-off-ic{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;background:var(--panel-2);color:var(--muted);border:1px solid var(--line-soft)}
 .ov2 .ov-off-ic svg{width:22px;height:22px}
+.ov2 .ov-off-t{min-width:0}
 .ov2 .ov-off-t b{display:block;font-size:15px}
 .ov2 .ov-off-t p{margin:4px 0 0;color:var(--muted);line-height:1.5;font-size:13.5px}
 .ov2 .ov-off .btn{white-space:nowrap}
-.ov2 .ov-off .sx-btns{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+.ov2 .ov-off .sx-btns{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-start}
+.ov2 .ov-off>.oh-node-note{grid-column:1/-1;margin-top:0}
 .ov2 .ov-svc-off{display:grid;gap:16px}
 .ov2 .ov-pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:16px;align-items:start}
 .ov2 .ov-pair>.panel,.ov2 .ov-svc-off>.panel{min-width:0}
@@ -2187,3 +2189,41 @@ html.redact-on .mono:hover,html.redact-on .cname b:hover,html.redact-on .cn-t b:
 .btn.is-node-locked,.btn[disabled]{opacity:.52;cursor:not-allowed;pointer-events:none}
 .switch input:disabled+.track{opacity:.5;cursor:not-allowed}
 /* MESH NODE READ-ONLY LOCK END */
+
+/* COMPATIBILITY CENTER, SPEED TEST & LATENCY HEATMAP */
+.oh-tool-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
+.oh-tool-item{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;padding:10px 12px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--panel-2)}
+.oh-tool-item .hint{flex-basis:100%;margin:0;font-size:12px}
+.oh-tool-item.is-miss{opacity:.82}
+.oh-st-controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px 20px}
+.oh-st-chart{width:100%;height:auto;max-height:170px;display:block}
+.oh-heatmap{display:grid;grid-template-columns:repeat(auto-fill,minmax(12px,1fr));gap:3px;padding:4px 0}
+.oh-hm-cell{display:inline-block;height:14px;min-width:10px;border-radius:3px;background:var(--line)}
+.oh-hm-cell.hm-good{background:#10b981}
+.oh-hm-cell.hm-mid{background:#06b6d4}
+.oh-hm-cell.hm-warn{background:#f59e0b}
+.oh-hm-cell.hm-high{background:#f97316}
+.oh-hm-cell.hm-dns{background:#a855f7}
+.oh-hm-cell.hm-down{background:#ef4444}
+.oh-hm-legend{display:flex;flex-wrap:wrap;gap:10px 14px;margin-top:8px;align-items:center}
+.oh-hm-legend span{display:inline-flex;align-items:center;gap:5px}
+.oh-hm-legend .oh-hm-cell{width:10px;height:10px}
+.oh-ov-hm{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px;padding:10px 14px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--panel);color:inherit;text-decoration:none}
+.oh-ov-hm:hover{border-color:var(--accent)}
+.oh-ov-hm-bars{display:flex;gap:2px;flex:1;min-width:120px}
+.oh-ov-hm-bars .oh-hm-cell{flex:1;min-width:3px;height:12px;border-radius:2px}
+.oh-qos-st-btns{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.oh-qos-st-box{margin:10px 0 6px;padding:11px 13px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--panel-2)}
+.oh-qos-st-box.is-running{border-color:var(--accent)}
+.oh-qos-st-top{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.oh-qos-st-title{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted)}
+.oh-qos-st-link{font-size:12.5px;font-weight:600;color:var(--accent-ink);text-decoration:none;white-space:nowrap}
+.oh-qos-st-link:hover{text-decoration:underline}
+.oh-qos-st-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px 12px}
+.oh-qos-st-grid span{display:block;font-size:11px;color:var(--muted)}
+.oh-qos-st-grid b{font-size:13.5px;color:var(--ink)}
+.oh-qos-st-last{margin:6px 0 4px}
+.oh-st-bar{height:6px;border-radius:999px;background:var(--line);overflow:hidden;margin:4px 0 6px}
+.oh-st-bar>i{display:block;height:100%;background:var(--accent);border-radius:999px;transition:width .35s ease}
+@media (max-width:640px){.oh-qos-st-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* COMPATIBILITY CENTER, SPEED TEST & LATENCY HEATMAP END */

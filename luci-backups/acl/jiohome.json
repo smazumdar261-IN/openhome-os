@@ -5,6 +5,9 @@
       "ubus": {
         "jiohome": [
           "net_status",
+          "net_history",
+          "speedtest_status",
+          "speedtest_history",
           "sqm_status",
           "offload_status",
           "dns_status",
@@ -102,6 +105,9 @@
         "jiohome": [
           "sqm_apply",
           "speedtest",
+          "speedtest_start",
+          "speedtest_cancel",
+          "speedtest_clear_history",
           "dns_apply",
           "adguard_home_save",
           "dns_disable",

@@ -1,7 +1,7 @@
 // Firewall page: plain-language firewall control (networks, guests, blocked devices, open ports)
 import { uciSet, uciAdd, uciDelete, uciCommit, fileExec } from '../ubus.js?v=11';
 import { esc, ic, head, panel, row, tg, tiles, tbl, bd, toast, deviceIcon } from '../ui.js?v=9';
-import { safeCall, safeUci, confirmModal } from './shared.js?v=17';
+import { safeCall, safeUci, confirmModal } from './shared.js?v=19';
 import { ico } from './icons.js?v=5';
 
 const NET_LABEL = { lan: 'Home network', guest: 'Guest network', wan: 'Internet', vpn: 'VPN', tailscale: 'Tailscale', wg: 'VPN' };

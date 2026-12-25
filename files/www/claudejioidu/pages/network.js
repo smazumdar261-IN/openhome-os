@@ -3,7 +3,11 @@
 //        DDNS Sync/Delete with feedback, QoS icon remove + custom priority select, offload warnings.
 import { ubusCall, uciGet, uciSet, uciAdd, uciDelete, uciCommit, uciApply, uciConfirm, uciRevert, fileExec, fileRead } from '../ubus.js?v=11';
 import { esc, ic, head, panel, row, inp, sel, tg, acts, tiles, kv, adv, seg, tbl, btn, bd, fmtDur, fmtSpeed, toast, openModal, openKeep } from '../ui.js?v=9';
-import { safeCall, safeUci, findWanInterface, confirmModal } from './shared.js?v=17';
+import { safeCall, safeUci, findWanInterface, confirmModal } from './shared.js?v=19';
+import {
+  speedtestStart, speedtestStatus, speedtestCancel, speedtestHistory, speedtestClearHistory,
+  pollSpeedtestJob, safeRecommendedMbps, renderInlineSpeedBox, finitePos, fmtMbps, fmtMs, fmtAt,
+} from './speedtest-client.js?v=1';
 
 const TRASH = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2m2 0-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6m5 5v6m4-6v6"/></svg>';
 const WARN = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0zM12 9v4m0 4h.01"/></svg>';
@@ -294,9 +298,12 @@ apk add mwan3</pre></div>
         if (prefix == null || prefix > 30) { toast('Enter a valid subnet mask (for example 255.255.255.0)'); return; }
         const dhcpVals = {};
         let dnsVal = [];
-        if (el.querySelector('#l-dhcp').checked) {
+        const dhcpChecked = el.querySelector('#l-dhcp').checked;
+        let stNum = 100, limNum = 150;
+        if (dhcpChecked) {
           const st = Number(el.querySelector('#l-st').value) || 100;
           const lim = Number(el.querySelector('#l-lim').value) || 150;
+          stNum = st; limNum = lim;
           if (st < 2 || lim < 1 || st + lim > 255 && prefix >= 24) { toast('DHCP pool does not fit inside the subnet'); return; }
           const lt = el.querySelector('#l-lt').value.trim() || '12h';
           if (!/^\d+[smhdw]?$|^infinite$/.test(lt)) { toast('Lease time must look like 30m, 12h or 2d'); return; }
@@ -307,6 +314,30 @@ apk add mwan3</pre></div>
         const other = opts.filter((x) => x && !String(x).startsWith('6,'));
         const nextOpts = dnsVal.length ? [...other, `6,${dnsVal.join(',')}`] : other;
         const changedIp = ipaddr !== ip;
+
+        // Build plain-English safety warnings before committing an IP change.
+        const warnings = [];
+        if (changedIp) {
+          const ipOct = ipaddr.split('.').map(Number);
+          if (dhcpChecked && prefix >= 24 && ipOct[3] >= stNum && ipOct[3] < stNum + limNum) {
+            warnings.push(`${ipaddr} is inside the DHCP pool (.${stNum}–.${Math.min(254, stNum + limNum - 1)}). Consider a static IP outside the pool (like .2–.99) or disable DHCP if this is a Mesh Node.`);
+          }
+          try {
+            const dump = await safeCall('network.interface', 'dump');
+            const wanIf = (dump?.interface || []).find((x) => x?.interface === 'wan');
+            const wanIp = wanIf?.['ipv4-address']?.[0]?.address;
+            const wanMask = Number(wanIf?.['ipv4-address']?.[0]?.mask);
+            if (wanIp && isIPv4(wanIp) && Number.isFinite(wanMask)) {
+              const toInt = (s) => s.split('.').reduce((acc, o) => ((acc << 8) | Number(o)) >>> 0, 0);
+              const common = Math.min(prefix, wanMask);
+              const bitmask = common === 0 ? 0 : (0xffffffff << (32 - common)) >>> 0;
+              if ((toInt(ipaddr) & bitmask) === (toInt(wanIp) & bitmask)) {
+                warnings.push(`This subnet overlaps your WAN port (${wanIp}/${wanMask}). Normal routing/internet will break unless you enable "Use WAN port as LAN port" under True Mesh & Roaming (Mesh Node mode).`);
+              }
+            }
+          } catch {}
+        }
+
         const go = async (btnEl) => run(btnEl, 'Applying…', async () => {
           try {
             // Store as CIDR list so the format already used on this router is preserved.
@@ -315,17 +346,33 @@ apk add mwan3</pre></div>
             await uciSet('dhcp', 'lan', dhcpVals);
             if (nextOpts.length) await uciSet('dhcp', 'lan', { dhcp_option: nextOpts });
             else if (dl.dhcp_option !== undefined) await uciDelete('dhcp', 'lan', 'dhcp_option').catch(() => null);
-            await uciApply(true, 90);
+            // Changing the router's own LAN IP cannot be confirmed from the old origin before
+            // OpenWrt's 90s rollback fires — commit directly after explicit user confirmation.
+            await uciApply(!changedIp, 90);
           } catch (err) { toast(`Could not apply LAN: ${err.message}`); return; }
+          if (changedIp) {
+            const proto = location.protocol === 'https:' ? 'https' : 'http';
+            const nextUrl = `${proto}://${ipaddr}/openhomeos/`;
+            toast(`LAN IP updated to ${ipaddr} (committed)`);
+            openModal('LAN IP Updated', `
+              <p style="margin:0 0 10px">Your router's LAN address has been permanently changed to <b>${esc(ipaddr)}</b>.</p>
+              <p class="hint" style="margin:0 0 12px">Your device may take a few seconds to renew its IP address (or unplug/replug Ethernet / toggle Wi-Fi), then open the new address below:</p>
+              <p style="margin:0"><a class="btn primary" href="${esc(nextUrl)}">Open ${esc(nextUrl)}</a></p>
+            `, `<button type="button" class="btn" id="lan-ip-close">Close</button>`,
+            (host, close) => { host.querySelector('#lan-ip-close')?.addEventListener('click', close); });
+            return;
+          }
           openKeep({
             seconds: 90,
-            onKeep: async () => { await uciConfirm(); toast('LAN & DHCP saved'); if (changedIp) toast(`Reconnect at http://${ipaddr}/`); load(); },
+            onKeep: async () => { await uciConfirm(); toast('LAN & DHCP saved'); load(); },
             onRevert: async () => { await uciRevert().catch(() => null); toast('Reverted LAN changes'); load(); },
           });
         });
         const b = e.currentTarget;
-        if (changedIp) confirmModal('Change router LAN address?', `After applying, this page is only reachable at ${ipaddr}. Devices renew their address automatically; if you lose access, the router reverts in 90 seconds unless you confirm.`, 'Apply', false, () => go(b));
-        else go(b);
+        if (changedIp) {
+          const warnHtml = warnings.length ? `\n\nWarning:\n• ${warnings.join('\n• ')}` : '';
+          confirmModal('Change router LAN address?', `This change is saved permanently right after you click Apply (no unreachable rollback timer). Reconnect at ${ipaddr} once devices renew their address.${warnHtml}`, 'Apply', warnings.length > 0, () => go(b));
+        } else go(b);
       };
     };
     await load();
@@ -525,13 +572,19 @@ apk add ddns-scripts</pre></div>`)
   // 6. QOS (SQM) — algorithm, script, link layer and overhead are chosen by the backend.
   register('qos', async (el, ctx) => {
     const PRIOS = [['low', 'Low priority'], ['medium', 'Medium priority'], ['high', 'High priority']];
+    let poller = null;
+    ctx.onCleanup(() => { poller?.stop(); poller = null; });
+    const stopPoll = () => { poller?.stop(); poller = null; };
+
     const load = async (keepScroll = false) => {
+      stopPoll();
       const y = keepScroll ? window.scrollY : null;
-      const [st, dump, qosDevs, netCfg] = await Promise.all([
+      const [st, dump, qosDevs, netCfg, stStat] = await Promise.all([
         safeCall('jiohome', 'sqm_status'),
         safeCall('network.interface', 'dump'),
         safeCall('jiohome', 'qos_devices'),
         safeUci('network'),
+        speedtestStatus(),
       ]);
       if (!ctx.alive()) return;
 
@@ -555,7 +608,10 @@ apk add ddns-scripts</pre></div>`)
       const en = Boolean(st?.enabled);
       const dl = Math.round((Number(st?.download) || 0) / 1000);
       const ul = Math.round((Number(st?.upload) || 0) / 1000);
-      const last = st?.speedtest;
+      const last = stStat?.last || st?.speedtest || null;
+      let stRunning = Boolean(stStat?.running);
+      let stJob = stStat?.job || null;
+      let stLast = last;
       const sqmActive = Boolean(st?.active);
       const ftActive = st?.flowtable_offload_active === true;
       const swOff = String(st?.flow_offloading) === '1';
@@ -606,9 +662,13 @@ apk add sqm-scripts</pre></div><p class="hint">Reload this page afterwards.</p>`
               <div class="speedrow">
                 <label class="sp"><span>Download speed (Mbps)</span><input class="ctl" type="number" min="0" step="1" inputmode="numeric" id="q-dl" value="${dl || ''}" placeholder="200"></label>
                 <label class="sp"><span>Upload speed (Mbps)</span><input class="ctl" type="number" min="0" step="1" inputmode="numeric" id="q-ul" value="${ul || ''}" placeholder="200"></label>
-                <button type="button" class="btn primary sp-btn" id="q-test">Run Speedtest &amp; Auto-Fill</button>
+                <div class="oh-qos-st-btns">
+                  <button type="button" class="btn primary sp-btn" id="q-test"${stRunning ? ' disabled' : ''}>${stRunning ? 'Testing…' : 'Run Speedtest &amp; Auto-Fill'}</button>
+                  <button type="button" class="btn danger sp-btn" id="q-test-cancel"${stRunning ? '' : ' hidden'}>Cancel</button>
+                </div>
               </div>
-              <div class="hint nw-pad" id="q-test-note">${last?.down_mbps ? `Last test: ${esc(last.down_mbps)} Mbps down, ${esc(last.up_mbps || '—')} Mbps up. Tap the button again to refill 89% values.` : 'The test pauses shaping and uses 4 parallel streams, then fills in about 89% of the measured speed. You can edit both numbers at any time.'}</div>
+              <div class="hint nw-pad" id="q-test-note">${stRunning ? 'A speed test is running on the router. SQM shaping is paused temporarily and will restore automatically.' : 'Tests QoS\'s selected WAN interface with shaping paused temporarily, then suggests ~89% values without auto-saving.'}</div>
+              <div id="q-st-inline">${renderInlineSpeedBox(stJob, stLast, stRunning)}</div>
               ${offloadNote}
             `)}
             ${panel('Advanced & Page Actions', `
@@ -667,39 +727,116 @@ apk add sqm-scripts</pre></div><p class="hint">Reload this page afterwards.</p>`
       // Live hint when the toggle changes
       el.querySelector('#q-en').onchange = () => toast(el.querySelector('#q-en').checked && offloadOn ? 'Applying will turn flow offloading off' : 'Press Save & Apply QoS to apply');
       el.querySelector('.js-discard').onclick = () => load();
-      el.querySelector('#q-test').onclick = async (e) => {
-        const b = e.currentTarget;
-        const noteEl = el.querySelector('#q-test-note');
-        b.disabled = true;
-        b.textContent = 'Testing line…';
-        noteEl.textContent = 'SQM is paused for the test. Measuring download and upload with 4 streams. This can take up to 30 seconds.';
+      const testBtn = el.querySelector('#q-test');
+      const cancelBtn = el.querySelector('#q-test-cancel');
+      const noteEl = el.querySelector('#q-test-note');
+      const inlineEl = el.querySelector('#q-st-inline');
+
+      const syncInline = (running, job, lastRes) => {
+        stRunning = running;
+        if (job !== undefined) stJob = job;
+        if (lastRes !== undefined) stLast = lastRes;
+        if (testBtn) {
+          testBtn.disabled = running;
+          testBtn.textContent = running ? 'Testing…' : 'Run Speedtest & Auto-Fill';
+        }
+        if (cancelBtn) cancelBtn.hidden = !running;
+        if (inlineEl) inlineEl.innerHTML = renderInlineSpeedBox(stJob, stLast, running);
+      };
+
+      const handleCompletedJob = (job, stPayload, autoFill = true) => {
+        const latestLast = stPayload?.last || stLast;
+        syncInline(false, job, latestLast);
+        if (!job) return;
+        if (job.phase === 'cancelled' || job.cancelled) {
+          if (noteEl) noteEl.textContent = job.message || 'Speed test cancelled. Existing QoS values were not changed.';
+          toast('Speed test cancelled');
+          return;
+        }
+        if (!job.ok || job.phase === 'error') {
+          const errMsg = job.error || job.message || 'Speed test failed. Check WAN and DNS.';
+          if (noteEl) noteEl.textContent = `${errMsg} Existing QoS values were not changed.`;
+          toast(errMsg);
+          return;
+        }
+        const rec = safeRecommendedMbps(job);
+        if (rec.down === null) {
+          if (noteEl) noteEl.textContent = 'Speed test returned invalid/zero download reading. Existing QoS values were not changed.';
+          toast('Invalid speed test reading — kept existing values');
+          return;
+        }
+        const measured = `Measured ${fmtMbps(job.down_mbps)} down, ${fmtMbps(job.up_mbps)} up${job.sqm_paused ? ' (SQM paused & restored)' : ''}.`;
+        if (!autoFill) {
+          if (noteEl) noteEl.textContent = `${measured} Press Run Speedtest & Auto-Fill again or edit the inputs, then Save & Apply QoS.`;
+          return;
+        }
+        const applyValues = () => {
+          const dlInput = el.querySelector('#q-dl');
+          const ulInput = el.querySelector('#q-ul');
+          if (dlInput && rec.down !== null) dlInput.value = rec.down;
+          if (ulInput && rec.up !== null) ulInput.value = rec.up;
+        };
+        if (job.lower_down || job.lower_up) {
+          const why = job.warning || 'The reading is much lower than the saved limit. Active traffic or test routing can cause this.';
+          if (noteEl) noteEl.textContent = `${measured} ${why} Existing QoS values were not changed.`;
+          toast('Speed test done. Check the warning before applying.');
+          confirmModal('Apply a lower speed value?', `${measured} ${why}`, 'Use the lower values', true, () => {
+            applyValues();
+            if (noteEl) noteEl.textContent = `${measured} Suggested ~89% values filled in. Press Save & Apply QoS to save.`;
+          });
+        } else {
+          applyValues();
+          const upNote = rec.up !== null ? rec.up : 'unchanged';
+          if (noteEl) noteEl.textContent = `${measured} Filled ~89% values: ${rec.down} / ${upNote} Mbps. Review and press Save & Apply QoS to save.`;
+          toast('Speed test done. Values filled in (not auto-saved).');
+        }
+      };
+
+      const attachPoller = (autoFill = true) => {
+        stopPoll();
+        poller = pollSpeedtestJob({
+          isAlive: () => ctx.alive() && el.contains(inlineEl),
+          onUpdate: (job, payload) => {
+            syncInline(true, job, payload?.last || stLast);
+            if (noteEl) noteEl.textContent = job?.message || 'Measuring line speed… (SQM paused temporarily)';
+          },
+          onDone: (job, payload) => handleCompletedJob(job, payload, autoFill),
+        });
+      };
+
+      // If another tab or the standalone Speed Test page started a run, attach immediately.
+      if (stRunning) {
+        attachPoller(false);
+      }
+
+      cancelBtn.onclick = async () => {
+        cancelBtn.disabled = true;
+        if (noteEl) noteEl.textContent = 'Cancelling speed test and restoring SQM shaping…';
+        const r = await speedtestCancel();
+        stopPoll();
+        cancelBtn.disabled = false;
+        syncInline(false, r?.job || { phase: 'cancelled', message: 'Speed test cancelled.' }, stLast);
+        if (noteEl) noteEl.textContent = r?.job?.message || 'Speed test cancelled. Existing QoS values were not changed.';
+        toast('Speed test cancelled');
+      };
+
+      testBtn.onclick = async () => {
+        const wanIface = el.querySelector('#q-if')?.value || 'auto';
+        syncInline(true, { phase: 'starting', progress_pct: 5, iface: wanIface, message: `Starting speed test on ${wanIface}…` }, stLast);
+        if (noteEl) noteEl.textContent = `Testing ${wanIface} with shaping temporarily paused…`;
         try {
-          const r = await ubusCall('jiohome', 'speedtest');
-          if (!r?.ok) throw new Error(r?.error || 'Speed test failed');
-          const fill = () => {
-            if (r.recommended_down) el.querySelector('#q-dl').value = r.recommended_down;
-            if (r.recommended_up) el.querySelector('#q-ul').value = r.recommended_up;
-          };
-          const measured = `Measured ${r.down_mbps} Mbps down, ${r.up_mbps || '—'} Mbps up${r.sqm_paused ? ' (SQM was paused for the test)' : ''}.`;
-          if (r.lower_down || r.lower_up) {
-            const why = r.warning || 'The reading is much lower than the saved limit. Active traffic or test routing can cause this.';
-            noteEl.textContent = `${measured} ${why} The saved values are not changed.`;
-            toast('Speed test done. Check the warning before you apply.');
-            confirmModal('Apply a lower speed value?', `${measured} ${why}`, 'Use the lower values', true, () => {
-              fill();
-              noteEl.textContent = `${measured} Lower values filled in. Press Save & Apply QoS to keep them.`;
-            });
-          } else {
-            fill();
-            noteEl.textContent = `${measured} Filled 89% values: ${r.recommended_down} / ${r.recommended_up || '—'} Mbps. You can edit them.`;
-            toast('Speed test done. Values filled in.');
+          const r = await speedtestStart({ iface: wanIface, streams: 4 });
+          if (!r?.ok) throw new Error(r?.error || 'Could not start speed test');
+          if (r.attached) {
+            toast('Attached to active speed test');
+            if (noteEl) noteEl.textContent = `Attached to active speed test on ${r.job?.iface || 'router'}…`;
           }
+          syncInline(true, r.job || stJob, stLast);
+          attachPoller(true);
         } catch (err) {
-          noteEl.textContent = `Speed test failed: ${err.message}`;
+          syncInline(false, { phase: 'error', error: err.message }, stLast);
+          if (noteEl) noteEl.textContent = `Speed test failed: ${err.message}. Existing QoS values were not changed.`;
           toast(`Speed test failed: ${err.message}`);
-        } finally {
-          b.disabled = false;
-          b.textContent = 'Run Speedtest & Auto-Fill';
         }
       };
       el.querySelector('.js-save').onclick = async (e) => {
@@ -732,5 +869,209 @@ apk add sqm-scripts</pre></div><p class="hint">Reload this page afterwards.</p>`
       };
     };
     await load();
+  });
+
+  // 7. STANDALONE SPEED TEST (multi-interface, streams, live job attach, history)
+  register('speedtest', async (el, ctx) => {
+    let poller = null;
+    ctx.onCleanup(() => { poller?.stop(); poller = null; });
+    const stopPoll = () => { poller?.stop(); poller = null; };
+
+    let busy = false;
+    let activeJob = null;
+    let lastRes = null;
+    let selIface = 'auto';
+    let selStreams = '4';
+    let devs = [['auto', 'Auto (Default WAN)']];
+    let history = [];
+    let statusMsg = '';
+
+    const speedChartSvg = (list) => {
+      const items = [...(list || [])].slice(0, 12).reverse();
+      if (items.length < 2) return '<div class="hint">Run at least 2 speed tests to display the trend chart.</div>';
+      const w = 680, h = 150, pad = 28;
+      const maxV = Math.max(10, ...items.map((x) => Math.max(finitePos(x.down_mbps) || 0, finitePos(x.up_mbps) || 0)));
+      const slot = (w - pad * 2) / items.length;
+      const bars = items.map((x, i) => {
+        const dl = finitePos(x.down_mbps) || 0, ul = finitePos(x.up_mbps) || 0;
+        const bx = pad + i * slot + slot * 0.14;
+        const bw = Math.max(6, slot * 0.34);
+        const dh = Math.max(2, Math.round((dl / maxV) * (h - 46)));
+        const uh = Math.max(2, Math.round((ul / maxV) * (h - 46)));
+        const base = h - 24;
+        const d = x.at ? new Date(Number(x.at) * 1000) : null;
+        const lbl = d ? `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` : `#${i + 1}`;
+        return `<rect x="${bx.toFixed(1)}" y="${base - dh}" width="${bw.toFixed(1)}" height="${dh}" rx="3" fill="var(--accent)"><title>Down: ${dl} Mbps</title></rect>
+          <rect x="${(bx + bw + 2).toFixed(1)}" y="${base - uh}" width="${bw.toFixed(1)}" height="${uh}" rx="3" fill="var(--good, #10b981)"><title>Up: ${ul} Mbps</title></rect>
+          <text x="${(bx + bw).toFixed(1)}" y="${h - 7}" text-anchor="middle" font-size="10" fill="var(--muted)">${esc(lbl)}</text>`;
+      }).join('');
+      return `<svg class="chart oh-st-chart" viewBox="0 0 ${w} ${h}" role="img" aria-label="Speed test history">${bars}</svg>
+        <div class="hint" style="display:flex;gap:14px;justify-content:center;margin-top:4px">
+          <span><i style="display:inline-block;width:9px;height:9px;border-radius:2px;background:var(--accent);vertical-align:middle;margin-right:4px"></i>Download</span>
+          <span><i style="display:inline-block;width:9px;height:9px;border-radius:2px;background:var(--good,#10b981);vertical-align:middle;margin-right:4px"></i>Upload</span>
+          <span>Scale max: ${Math.round(maxV)} Mbps</span>
+        </div>`;
+    };
+
+    const attachPoller = () => {
+      stopPoll();
+      poller = pollSpeedtestJob({
+        isAlive: () => ctx.alive(),
+        onUpdate: (job, payload) => {
+          busy = true;
+          activeJob = job;
+          if (payload?.last) lastRes = payload.last;
+          statusMsg = job?.message || 'Running speed test…';
+          paint();
+        },
+        onDone: async (job, payload) => {
+          busy = false;
+          activeJob = job;
+          if (payload?.last) lastRes = payload.last;
+          if (job?.phase === 'cancelled' || job?.cancelled) {
+            statusMsg = job?.message || 'Speed test cancelled.';
+            toast('Speed test cancelled');
+          } else if (!job?.ok || job?.phase === 'error') {
+            statusMsg = job?.error || job?.message || 'Speed test failed.';
+            toast(statusMsg);
+          } else {
+            statusMsg = job?.message || `Completed at ${fmtAt(job.at)}.`;
+            toast(`Done: ${fmtMbps(job.down_mbps)} / ${fmtMbps(job.up_mbps)} · ${fmtMs(job.ping_ms)}`);
+          }
+          const hRes = await speedtestHistory();
+          if (Array.isArray(hRes?.history)) history = hRes.history;
+          paint();
+        },
+      });
+    };
+
+    const loadMeta = async () => {
+      const [dump, netCfg, hRes] = await Promise.all([
+        safeCall('network.interface', 'dump'),
+        safeUci('network'),
+        speedtestHistory(),
+      ]);
+      if (!ctx.alive()) return;
+      const list = [['auto', 'Auto (Default WAN)']];
+      for (const it of (dump?.interface || [])) {
+        if (!it?.up || it.interface === 'loopback' || it.interface === 'lan') continue;
+        const d = it.l3_device || it.device;
+        if (d && d !== 'lo' && !list.some((x) => x[0] === d)) list.push([d, `${d} (${it.interface})`]);
+      }
+      for (const [id, v] of Object.entries(netCfg || {})) {
+        if (v?.['.type'] === 'interface' && v.proto === 'wireguard' && !list.some((x) => x[0] === id)) {
+          list.push([id, `${id} (WireGuard)`]);
+        }
+      }
+      devs = list;
+      history = Array.isArray(hRes?.history) ? hRes.history : [];
+      busy = Boolean(hRes?.running);
+      activeJob = hRes?.job || null;
+      lastRes = hRes?.last || null;
+      if (busy) {
+        statusMsg = activeJob?.message || 'Attached to running speed test…';
+        attachPoller();
+      }
+      paint();
+    };
+
+    const paint = () => {
+      if (!ctx.alive()) return;
+      const r = busy ? (activeJob || lastRes) : (lastRes || activeJob);
+      const pct = busy ? Math.max(5, Math.min(99, Number(activeJob?.progress_pct) || 10)) : 100;
+      const xCheck = r && (finitePos(r.byte_check_down_mbps) || finitePos(r.byte_check_up_mbps))
+        ? `WAN counter cross-check: ↓ ${esc(r.byte_check_down_mbps || '—')} Mbps · ↑ ${esc(r.byte_check_up_mbps || '—')} Mbps`
+        : '';
+      const rec = r ? safeRecommendedMbps(r) : { down: null, up: null };
+      el.innerHTML = wrap(`${head('Speed Test', 'Multi-interface diagnostics, jitter, packet loss, and /tmp RAM history — shares the same engine as QoS.', 'Network',
+        `<a class="btn sm" href="#qos">${ic('sliders')} QoS Settings</a>`)}
+        ${panel('Run Test', `
+          <div class="oh-st-controls">
+            ${row('Interface', sel(devs, selIface, `id="st-if" ${busy ? 'disabled' : ''}`), 'Choose WAN, backup uplink, or WireGuard tunnel.')}
+            ${row('Parallel streams', sel([['1', '1 stream (Light)'], ['2', '2 streams'], ['4', '4 streams (Recommended)']], selStreams, `id="st-str" ${busy ? 'disabled' : ''}`), 'Multi-stream saturates fast fiber links more accurately.')}
+          </div>
+          <div class="form-actions" style="justify-content:flex-start">
+            <button type="button" class="btn primary" id="st-run" ${busy ? 'disabled' : ''}>${busy ? 'Testing…' : `${ic('play')} Run Speed Test`}</button>
+            ${busy ? `<button type="button" class="btn danger" id="st-cancel">${ic('x')} Cancel</button>` : ''}
+          </div>
+          ${busy ? `<div class="oh-st-bar" style="margin-top:10px"><i style="width:${pct}%"></i></div>` : ''}
+          ${statusMsg ? `<div class="hint" style="margin-top:8px">${esc(statusMsg)}</div>` : ''}
+          ${activeJob?.phase === 'cancelled' && !busy ? note('warn', esc(activeJob.message || 'Last run was cancelled. Existing saved speed results were kept.')) : ''}
+          ${activeJob?.phase === 'error' && !busy ? note('crit', esc(activeJob.error || activeJob.message || 'Last run failed. Check WAN and DNS.')) : ''}
+          ${r?.status === 'partial' ? note('warn', '<b>Partial result:</b> Download completed, but the upload test returned 0 Mbps.') : ''}
+          ${r?.warning ? note('warn', esc(r.warning)) : ''}
+        `)}
+        ${tiles([
+          ['Download', fmtMbps(r?.down_mbps), r?.server ? `${esc(r.server)} · ${esc(r.streams || 4)} streams` : 'No test yet'],
+          ['Upload', fmtMbps(r?.up_mbps), rec.down ? `QoS ~89%: ${rec.down} / ${rec.up ?? '—'} Mbps` : 'Run a test'],
+          ['Ping / Jitter', fmtMs(r?.ping_ms), r?.jitter_ms != null ? `Jitter ${esc(fmtMs(r.jitter_ms))} · ${esc(r.ping_target || '1.1.1.1')}` : 'ICMP latency'],
+          ['Packet Loss', r?.loss_pct != null ? `${esc(r.loss_pct)}<small>%</small>` : '—', r?.iface ? `Interface: ${esc(r.iface)}` : 'Measured via ping'],
+        ])}
+        ${xCheck ? `<div class="hint nw-pad">${xCheck}${r?.sqm_paused ? ' · SQM was temporarily paused &amp; restored.' : ''}</div>` : ''}
+        ${panel('Speed History', `
+          ${speedChartSvg(history)}
+          <div style="margin-top:12px">
+            ${tbl(
+              [['Time', '1.4fr'], ['Iface', '0.8fr'], ['Down', '0.8fr'], ['Up', '0.8fr'], ['Ping', '0.7fr'], ['Jitter', '0.7fr'], ['Loss', '0.6fr'], ['Server', '0.8fr']],
+              history.map((h) => [
+                esc(fmtAt(h.at)),
+                `<span class="mono">${esc(h.iface || 'auto')}</span>`,
+                `<b>${esc(h.down_mbps || '—')}</b> Mbps`,
+                `${esc(h.up_mbps || '—')} Mbps`,
+                `${esc(h.ping_ms ?? '—')} ms`,
+                `${esc(h.jitter_ms ?? '—')} ms`,
+                `${esc(h.loss_pct ?? 0)}%`,
+                esc(h.server || '—'),
+              ]),
+              'No tests recorded yet. History is kept in RAM (/tmp) for up to 20 runs to avoid flash wear.'
+            )}
+          </div>
+        `, history.length ? `<button type="button" class="btn sm" id="st-clr">Clear History</button>` : '')}`);
+
+      el.querySelector('#st-if')?.addEventListener('change', (e) => { selIface = e.target.value; });
+      el.querySelector('#st-str')?.addEventListener('change', (e) => { selStreams = e.target.value; });
+      el.querySelector('#st-run')?.addEventListener('click', async () => {
+        busy = true;
+        statusMsg = `Starting speed test on ${selIface}…`;
+        paint();
+        try {
+          const res = await speedtestStart({ iface: selIface, streams: Number(selStreams) || 4 });
+          if (!res?.ok) throw new Error(res?.error || 'Could not start speed test');
+          activeJob = res.job || null;
+          if (res.attached) {
+            statusMsg = `Attached to active speed test on ${activeJob?.iface || 'router'}…`;
+            toast('Attached to active speed test');
+          } else {
+            statusMsg = activeJob?.message || 'Measuring ping, jitter, packet loss, download, and upload…';
+          }
+          paint();
+          attachPoller();
+        } catch (err) {
+          busy = false;
+          statusMsg = `Speed test failed: ${err.message}`;
+          toast(statusMsg);
+          paint();
+        }
+      });
+      el.querySelector('#st-cancel')?.addEventListener('click', async () => {
+        const r = await speedtestCancel();
+        stopPoll();
+        busy = false;
+        activeJob = r?.job || { phase: 'cancelled', message: 'Speed test cancelled.' };
+        statusMsg = activeJob.message || 'Speed test cancelled. SQM restored.';
+        toast('Speed test cancelled');
+        paint();
+      });
+      el.querySelector('#st-clr')?.addEventListener('click', () => {
+        confirmModal('Clear speed test history?', 'Removes saved results from /tmp memory.', 'Clear', true, async () => {
+          await speedtestClearHistory();
+          history = [];
+          toast('History cleared');
+          paint();
+        });
+      });
+    };
+
+    await loadMeta();
   });
 }

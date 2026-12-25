@@ -1,7 +1,7 @@
 // System pages: admin, leds, firmware, software, log, processes, doctor, ping, terminal
 import { ubusCall, uciGet, uciSet, uciAdd, uciCommit, fileRead, fileExec } from '../ubus.js?v=11';
 import { esc, ic, head, panel, row, inp, sel, tg, tiles, kv, adv, seg, tbl, bd, fmtBytes, toast, openModal } from '../ui.js?v=9';
-import { safeCall, safeUci, findWanInterface, getWirelessStatus, confirmModal } from './shared.js?v=17';
+import { safeCall, safeUci, findWanInterface, getWirelessStatus, confirmModal, POLL_MODES, getPollingMode, setPollingMode, getPollingProfile } from './shared.js?v=19';
 
 const EXTRA_PKG_META = {
   'https-dns-proxy': { desc: 'Encrypted DNS (DoH) helper used by DNS presets and NextDNS.', cfg: 'DNS & Ad Blocking', href: '#dns' },
@@ -85,7 +85,20 @@ export function registerSystemPages(register) {
             ${row('SSH TCP port', inp(d.Port || '22', '22', 'number', 'id="ad-port" min="1" max="65535" style="max-width:130px"'))}
           `)}
           <div class="form-actions">${ib('save', 'Save SSH settings', { cls: 'sx-save', attrs: 'id="ad-ssh-save"', text: 'Save SSH settings' })}</div>
-        `)}`;
+        `)}
+        ${(() => {
+          const pp = getPollingProfile();
+          return panel('Dashboard Polling Profile', `
+            ${row('Refresh cadence', sel(POLL_MODES, pp.mode, 'id="ad-poll" style="max-width:240px"'), `Active preset: <b>${esc(pp.label)}</b> (hardware tier: <code>${esc(pp.tier)}</code>). Overview every ${pp.overviewMs / 1000}s · Client live every ${pp.clientLiveMs / 1000}s · Slow checks every ${pp.slowMs / 1000}s.`)}
+          `);
+        })()}`;
+
+      el.querySelector('#ad-poll')?.addEventListener('change', (e) => {
+        setPollingMode(e.target.value);
+        const pp = getPollingProfile();
+        toast(`Polling profile set to ${pp.label} (${pp.overviewMs / 1000}s refresh)`);
+        load();
+      });
 
       el.querySelector('#adm-reb').onclick = () => confirmModal('Reboot router?', 'Wi-Fi and internet connectivity will pause for ~60 seconds while the router restarts.', 'Reboot now', true, async () => {
         await ubusCall('system', 'reboot', {});
@@ -815,7 +828,7 @@ export function registerSystemPages(register) {
       el.innerHTML = `${head('Network Doctor', 'Automated health checks across WAN, DNS, routing, Wi-Fi, and router storage.', 'System')}
         ${panel('Running diagnostics…', `<div class="empty">Testing gateway connectivity, DNS resolution, radios, and flash space…</div>`)}`;
 
-      const [dump, wireless, sysinfo, ov, pingWan, nslRes, docRep] = await Promise.all([
+      const [dump, wireless, sysinfo, ov, pingWan, nslRes, docRep, netHist] = await Promise.all([
         safeCall('network.interface', 'dump'),
         getWirelessStatus(),
         safeCall('system', 'info'),
@@ -823,6 +836,7 @@ export function registerSystemPages(register) {
         safeCall('openwrt.services', 'term_exec', { cmd: 'ping -c 2 -W 2 1.1.1.1' }).then((r) => r || fileExec('ping', ['-c', '2', '-W', '2', '1.1.1.1']).catch(() => null)),
         safeCall('openwrt.services', 'term_exec', { cmd: 'nslookup one.one.one.one' }).then((r) => r || fileExec('nslookup', ['one.one.one.one']).catch(() => null)),
         safeCall('openwrt.services', 'doctor_report'),
+        safeCall('jiohome', 'net_history'),
       ]);
       if (!ctx.alive()) return;
 
@@ -848,6 +862,48 @@ export function registerSystemPages(register) {
       ];
       const passCount = checks.filter((c) => c[3] === 'good').length;
 
+      const samples = Array.isArray(netHist?.samples) ? netHist.samples : [];
+      const outages = Array.isArray(netHist?.outages) ? netHist.outages : [];
+      const fmtTs = (ts) => {
+        const n = Number(ts) || 0;
+        if (!n) return '—';
+        const d = new Date(n * 1000);
+        return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
+      };
+      const hmCls = (s) => {
+        if (!s.reachable || !s.ok) return 'hm-down';
+        if (!s.dns_ok) return 'hm-dns';
+        const ms = Number(s.latency_ms) || 0;
+        if (ms <= 40) return 'hm-good';
+        if (ms <= 100) return 'hm-mid';
+        if (ms <= 200) return 'hm-warn';
+        return 'hm-high';
+      };
+      const heatmapHtml = samples.length ? `
+        <div class="oh-heatmap" role="img" aria-label="Recent WAN latency heatmap">
+          ${samples.slice(-96).map((s) => {
+            const label = `${fmtTs(s.ts)} · ${s.reachable ? `${s.latency_ms} ms` : 'OFFLINE'} · DNS ${s.dns_ok ? `${s.dns_ms} ms` : 'FAIL'}${s.probe ? ` (${s.probe})` : ''}`;
+            return `<span class="oh-hm-cell ${hmCls(s)}" title="${esc(label)}"></span>`;
+          }).join('')}
+        </div>
+        <div class="oh-hm-legend hint">
+          <span><i class="oh-hm-cell hm-good"></i>&lt;40 ms</span>
+          <span><i class="oh-hm-cell hm-mid"></i>40–100 ms</span>
+          <span><i class="oh-hm-cell hm-warn"></i>100–200 ms</span>
+          <span><i class="oh-hm-cell hm-high"></i>&gt;200 ms</span>
+          <span><i class="oh-hm-cell hm-dns"></i>DNS issue</span>
+          <span><i class="oh-hm-cell hm-down"></i>Offline</span>
+        </div>` : '<div class="hint">No latency samples recorded yet. Samples populate in /tmp memory as Network checks run (zero flash wear).</div>';
+      const outageHtml = outages.length ? tbl(
+        [['Time', '130px'], ['Event', '130px'], ['Details', '2fr']],
+        outages.slice(0, 20).map((o) => {
+          const isBad = o.kind === 'wan_down' || o.kind === 'dns_down';
+          const lbl = { wan_down: 'WAN Offline', wan_up: 'WAN Recovered', dns_down: 'DNS Issue', dns_up: 'DNS Recovered' }[o.kind] || o.kind;
+          return [esc(fmtTs(o.ts)), bd(lbl, isBad ? 'crit' : 'good'), esc(o.message || '')];
+        }),
+        'No outage events.'
+      ) : '<div class="hint">No WAN or DNS outage transitions recorded since last reboot.</div>';
+
       const extraDoc = docRep?.ok ? adv('Hardware Profile, Offload & Redacted Diagnostics', `
         ${kv([
           ['Board Profile', `${esc(docRep.profile?.label || 'Generic')} (${esc(docRep.profile?.target || '—')})`],
@@ -856,10 +912,13 @@ export function registerSystemPages(register) {
           ['WAN VLAN / IPv6-PD / 464XLAT', `VLAN=${docRep.wan?.vlan ?? '—'} · PD=${esc(docRep.wan?.ipv6_pd || '—')} · 464XLAT=${docRep.wan?.clat?.present ? (docRep.wan.clat.up ? 'Up' : 'Down') : 'No'}`],
           ['Kernel Crash Logs (pstore)', Array.isArray(docRep.pstore_files) && docRep.pstore_files.length ? esc(docRep.pstore_files.join(', ')) : 'None'],
         ])}
+        <div class="form-actions" style="justify-content:flex-start;margin-top:10px">
+          <a class="btn sm primary" href="#compat">${ic('shield')} Open Compatibility Center &amp; Export Support Report</a>
+        </div>
         ${docRep.redacted_network_preview ? `<pre class="codeblock-raw" style="margin-top:10px;max-height:200px;overflow:auto">${esc(docRep.redacted_network_preview)}</pre>` : ''}
       `) : '';
       el.innerHTML = `${head('Network Doctor', 'Automated health checks across WAN, DNS, routing, Wi-Fi, and storage.', 'System',
-        `${ib('refresh', 'Run checks again', { cls: 'primary', attrs: 'id="doc-run"' })}`)}
+        `<a class="btn sm" href="#compat">${ic('shield')} Compatibility &amp; Report</a>${ib('refresh', 'Run checks again', { cls: 'primary', attrs: 'id="doc-run"' })}`)}
         ${tiles([
           ['Health score', `${passCount} / ${checks.length}`, passCount === checks.length ? 'All systems healthy' : 'Attention recommended'],
           ['WAN IPv4', wan?.['ipv4-address']?.[0]?.address || '—', gw ? `Gateway ${gw}` : 'No gateway'],
@@ -869,47 +928,349 @@ export function registerSystemPages(register) {
           [['Diagnostic Check', '1.4fr'], ['Status', '100px'], ['Details', '2fr']],
           checks.map((c) => [`<b>${esc(c[0])}</b>`, bd(c[1], c[3]), esc(c[2])]),
           ''
-        )}${extraDoc}`;
+        )}
+        ${panel('TCP Connect Latency Heatmap (Last 96 Probes)', heatmapHtml, `<span class="hint">${samples.length} sample(s) in RAM · 1-RTT TCP connect</span>`)}
+        ${panel('Outage & DNS Event Log', outageHtml)}
+        ${extraDoc}`;
       el.querySelector('#doc-run').onclick = runChecks;
     };
     await runChecks();
   });
 
-  // 8. PING & TRACEROUTE
-  register('ping', async (el, ctx) => {
-    let out = 'Enter a host or IP address and tap Run test.';
-    const render = (host = '1.1.1.1', count = '4', busy = false) => {
+  // 7b. COMPATIBILITY CENTER & REDACTED SUPPORT REPORT
+  register('compat', async (el, ctx) => {
+    const load = async () => {
+      el.innerHTML = `${head('Compatibility Center', 'Check router hardware, feature readiness, and export a privacy-redacted support report.', 'System')}
+        ${panel('Inspecting router…', '<div class="empty">Checking board profile, kernel modules, storage, firewall backend, and installed tools…</div>')}`;
+      const rep = await safeCall('openwrt.services', 'compat_report');
       if (!ctx.alive()) return;
-      el.innerHTML = `${head('Ping & Traceroute', 'Measure latency, packet loss, and routing hops directly from the router.', 'System')}
-        ${panel('Network Probe', `
+      if (!rep?.ok) {
+        el.innerHTML = `${head('Compatibility Center', 'Check router hardware, feature readiness, and export a privacy-redacted support report.', 'System')}
+          ${panel('Unavailable', '<div class="empty">The <code>openwrt.services compat_report</code> RPC is not responding. Re-run the installer or restart <code>rpcd</code>.</div>')}`;
+        return;
+      }
+      const p = rep.profile || {};
+      const osInfo = rep.os || {};
+      const res = rep.resources || {};
+      const cap = rep.capabilities || {};
+      const memTotalMb = Math.round((Number(res.mem_total_kb) || 0) / 1024);
+      const memAvailMb = Math.round((Number(res.mem_avail_kb) || 0) / 1024);
+      const flashFreeMb = ((Number(res.overlay_free_kb) || 0) / 1024).toFixed(1);
+      const flashTotalMb = ((Number(res.overlay_total_kb) || 0) / 1024).toFixed(1);
+      const feats = Array.isArray(rep.features) ? rep.features : [];
+      const tools = Array.isArray(rep.tools) ? rep.tools : [];
+      const statusBadge = (s) => s === 'suitable' ? bd('Suitable', 'good') : s === 'partial' ? bd('Partial / Optional', 'warn') : bd('Unsupported', 'crit');
+      const reportText = String(rep.support_report || '');
+
+      const dlBlob = (content, filename, mime) => {
+        const blob = new Blob([content], { type: mime });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+      };
+
+      el.innerHTML = `${head('Compatibility Center', 'Hardware suitability checks and a privacy-redacted support report you can safely share on GitHub or forums.', 'System',
+        `${ib('refresh', 'Re-run compatibility check', { cls: 'primary', attrs: 'id="cp-ref"' })}`)}
+        ${tiles([
+          ['Hardware Tier', esc(p.tier || 'core-node'), esc(p.label || p.board_name || 'Generic')],
+          ['Memory (RAM)', `${memAvailMb} / ${memTotalMb} MB`, 'Available / Total'],
+          ['Flash Free', `${flashFreeMb} MB`, `of ${flashTotalMb} MB (${esc(res.overlay_pct || '?')} used)`],
+          ['Stack', `${esc(cap.pkg_mgr || '?')} · ${esc(String(cap.fw_backend || '?').split(' ')[0])}`, `Kernel ${esc(osInfo.kernel || '—')}`],
+        ])}
+        ${panel('System Profile', kv([
+          ['Model', esc(p.model || '—')],
+          ['Board / Target', `<span class="mono">${esc(p.board_name || '—')} · ${esc(p.target || '—')}</span>`],
+          ['OpenWrt', esc(osInfo.description || `${osInfo.release || ''} ${osInfo.revision || ''}`.trim() || '—')],
+          ['Architecture / Cores', `${esc(osInfo.arch || '—')} · ${esc(p.cpu_cores || 1)} core(s)`],
+          ['Offloading / WED', `SW=${cap.flow_offloading ? 'On' : 'Off'} · HW=${cap.flow_offloading_hw ? 'On' : 'Off'}${p.wed_supported ? ` · WED=${p.wed_active ? 'On' : 'Off'}` : ''}`],
+          ['Kernel Flags', `TUN=${cap.tun ? 'Yes' : 'No'} · WireGuard=${cap.wireguard ? 'Yes' : 'No'} · CAKE=${cap.cake ? 'Yes' : 'No'} · Conntrack acct=${cap.conntrack_acct ? 'On' : 'Off'}`],
+        ]))}
+        ${panel('Feature Suitability', tbl(
+          [['Feature', '1.4fr'], ['Status', '145px'], ['Check Details', '2fr']],
+          feats.map((f) => [
+            `<b>${esc(f.name)}</b>`,
+            statusBadge(f.status),
+            `${esc(f.reason)}${f.hint ? `<div class="hint">${esc(f.hint)}</div>` : ''}`,
+          ]),
+          'No feature checks available.'
+        ))}
+        ${panel('Installed Tools & Packages', `<div class="oh-tool-grid">
+          ${tools.map((t) => `<div class="oh-tool-item ${t.ok ? 'is-ok' : 'is-miss'}">
+            <b>${esc(t.name)}</b>${bd(t.ok ? 'OK' : 'Missing', t.ok ? 'good' : 'warn')}
+            <span class="hint">${esc(t.note)}</span>
+          </div>`).join('')}
+        </div>`)}
+        ${panel('Redacted Support Report', `
+          <p class="hint" style="margin:0 0 10px">Automatically masks passwords, Wi-Fi keys, WireGuard keys, SSIDs (<code>SSID-1</code>), hostnames (<code>Host-1</code>), public/CGNAT IPs (<code>198.18.0.x</code>), and MAC tails before preview or download. Always skim the preview before posting publicly.</p>
+          ${!rep.redactor_active ? `<div class="nw-note warn" role="alert"><div><b>Redactor unavailable:</b> Report content was withheld for safety.</div></div>` : ''}
+          <div class="form-actions" style="justify-content:flex-start;margin-bottom:10px;flex-wrap:wrap">
+            <button type="button" class="btn primary" id="cp-copy" ${rep.redactor_active ? '' : 'disabled'}>Copy Report</button>
+            <button type="button" class="btn" id="cp-dl-txt" ${rep.redactor_active ? '' : 'disabled'}>${SX.download} Download .txt</button>
+            <button type="button" class="btn" id="cp-dl-json" ${rep.redactor_active ? '' : 'disabled'}>${SX.download} Download .json</button>
+          </div>
+          <pre class="term" style="max-height:320px;overflow:auto">${esc(reportText)}</pre>
+        `, rep.redactor_active ? bd('Privacy-Redacted', 'good') : bd('Withheld', 'warn'))}`;
+
+      el.querySelector('#cp-ref')?.addEventListener('click', load);
+      el.querySelector('#cp-copy')?.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(reportText);
+          toast('Redacted support report copied');
+        } catch {
+          toast('Clipboard blocked — use Download .txt instead');
+        }
+      });
+      el.querySelector('#cp-dl-txt')?.addEventListener('click', () => {
+        dlBlob(reportText, `openhome-support-report-${new Date().toISOString().slice(0, 10)}.txt`, 'text/plain;charset=utf-8');
+        toast('Downloaded support report (.txt)');
+      });
+      el.querySelector('#cp-dl-json')?.addEventListener('click', () => {
+        dlBlob(JSON.stringify(rep, null, 2), `openhome-compat-${new Date().toISOString().slice(0, 10)}.json`, 'application/json;charset=utf-8');
+        toast('Downloaded compatibility JSON');
+      });
+    };
+    await load();
+  });
+
+  // 8. NETWORK TOOLKIT (Ping/Traceroute, DNS Lookup, MTU Path Test, Active Connections, Subnet Calc)
+  register('ping', async (el, ctx) => {
+    let tab = 'probe';
+    let probeOut = 'Enter a host or IP address and tap Run ping or Run traceroute.';
+    let dnsOut = 'Pick a resolver and run a lookup to compare router DNS (AdGuard/NextDNS) vs public DNS.';
+    let mtuOut = 'Run an MTU path test to find the largest unfragmented packet size (useful for PPPoE/WireGuard).';
+    let connList = [];
+    let connFilter = '';
+    let connLoaded = false;
+
+    const validHost = (h) => Boolean(h) && !/[^a-zA-Z0-9.:-]/.test(h);
+
+    const calcV4 = (input) => {
+      const m = String(input || '').trim().match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/(\d{1,2})$/);
+      if (!m) return null;
+      const o = [1, 2, 3, 4].map((i) => Number(m[i]));
+      const pfx = Number(m[5]);
+      if (o.some((x) => x > 255) || pfx < 0 || pfx > 32) return null;
+      const ip = (((o[0] << 24) | (o[1] << 16) | (o[2] << 8) | o[3]) >>> 0);
+      const mask = pfx === 0 ? 0 : ((0xFFFFFFFF << (32 - pfx)) >>> 0);
+      const wild = (~mask) >>> 0;
+      const net = (ip & mask) >>> 0;
+      const bcast = (net | wild) >>> 0;
+      const fmt = (n) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join('.');
+      const total = Math.pow(2, 32 - pfx);
+      const usable = pfx >= 31 ? total : Math.max(0, total - 2);
+      const first = pfx >= 31 ? net : (net + 1) >>> 0;
+      const last = pfx >= 31 ? bcast : (bcast - 1) >>> 0;
+      const isPriv = (o[0] === 10) || (o[0] === 192 && o[1] === 168) || (o[0] === 172 && o[1] >= 16 && o[1] <= 31);
+      const isCgnat = o[0] === 100 && o[1] >= 64 && o[1] <= 127;
+      return {
+        network: `${fmt(net)}/${pfx}`,
+        mask: fmt(mask),
+        wildcard: fmt(wild),
+        broadcast: fmt(bcast),
+        first: fmt(first),
+        last: fmt(last),
+        total: total.toLocaleString(),
+        usable: usable.toLocaleString(),
+        kind: isPriv ? 'Private (RFC 1918)' : isCgnat ? 'CGNAT (RFC 6598)' : (o[0] === 127 ? 'Loopback' : 'Public'),
+      };
+    };
+
+    const runShell = async (cmd, args) => {
+      const r = await safeCall('openwrt.services', 'term_exec', { cmd: `${cmd} ${args.join(' ')}` })
+        || await fileExec(cmd, args).catch((e) => ({ stdout: '', stderr: e.message }));
+      return (r?.output || r?.stdout || r?.stderr || '').trim();
+    };
+
+    const loadConns = async () => {
+      const ct = await safeCall('luci', 'getConntrackList');
+      if (Array.isArray(ct?.result) && ct.result.length) {
+        connList = ct.result.slice(0, 200).map((c) => ({
+          proto: c.layer4 || c.proto || '?',
+          src: `${c.src || ''}:${c.sport || ''}`,
+          dst: `${c.dst || ''}:${c.dport || ''}`,
+          bytes: Number(c.bytes || 0),
+          state: c.state || '',
+        }));
+      } else {
+        const raw = await runShell('netstat', ['-tuln']);
+        connList = raw.split('\n').filter((ln) => /^(tcp|udp)/.test(ln)).map((ln) => {
+          const p = ln.trim().split(/\s+/);
+          return { proto: p[0], src: p[3] || '', dst: p[4] || '', bytes: 0, state: p[5] || '' };
+        });
+      }
+      connLoaded = true;
+    };
+
+    const render = (state = {}) => {
+      if (!ctx.alive()) return;
+      const busy = Boolean(state.busy);
+      const host = state.host || '1.1.1.1';
+      const count = state.count || '4';
+      const dnsHost = state.dnsHost || 'openwrt.org';
+      const dnsSrv = state.dnsSrv || '127.0.0.1';
+      const mtuHost = state.mtuHost || '1.1.1.1';
+      const cidrIn = state.cidrIn || '192.168.1.0/24';
+
+      const tabsHtml = seg('data-tk-tab', [
+        ['probe', 'Ping & Traceroute'],
+        ['dns', 'DNS Lookup'],
+        ['mtu', 'MTU Test'],
+        ['conns', 'Connections'],
+        ['calc', 'Subnet Calc'],
+      ], tab);
+
+      let bodyHtml = '';
+      if (tab === 'probe') {
+        bodyHtml = panel('Network Probe', `
           ${row('Target host or IP', inp(host, '1.1.1.1', 'text', 'id="pg-h"'))}
           ${row('Packet count', sel([['2', '2'], ['4', '4'], ['8', '8']], count, 'id="pg-c" style="max-width:120px"'))}
           <div class="form-actions">
             ${ib('route', 'Run traceroute', { attrs: `id="pg-tr" ${busy ? 'disabled' : ''}` })}
             ${ib('play', busy ? 'Probing…' : 'Run ping', { cls: busy ? 'primary sx-busy' : 'primary', attrs: `id="pg-go" ${busy ? 'disabled' : ''}` })}
           </div>
-          <div class="term" style="margin-top:14px">${esc(out)}</div>
-        `)}`;
+          <div class="term" style="margin-top:14px">${esc(probeOut)}</div>
+        `);
+      } else if (tab === 'dns') {
+        bodyHtml = panel('DNS Lookup', `
+          ${row('Domain', inp(dnsHost, 'openwrt.org', 'text', 'id="dn-h"'))}
+          ${row('DNS server', sel([['127.0.0.1', 'Router (127.0.0.1)'], ['1.1.1.1', 'Cloudflare (1.1.1.1)'], ['9.9.9.9', 'Quad9 (9.9.9.9)'], ['8.8.8.8', 'Google (8.8.8.8)'], ['94.140.14.14', 'AdGuard DNS (94.140.14.14)']], dnsSrv, 'id="dn-s" style="max-width:260px"'), 'Compare router answers (AdGuard/NextDNS) with public resolvers.')}
+          <div class="form-actions">
+            ${ib('play', busy ? 'Looking up…' : 'Run nslookup', { cls: busy ? 'primary sx-busy' : 'primary', attrs: `id="dn-go" ${busy ? 'disabled' : ''}` })}
+          </div>
+          <div class="term" style="margin-top:14px">${esc(dnsOut)}</div>
+        `);
+      } else if (tab === 'mtu') {
+        bodyHtml = panel('MTU Path Test', `
+          ${row('Target host or IP', inp(mtuHost, '1.1.1.1', 'text', 'id="mt-h"'), 'Probes DF payloads from 1472 down to 1280 bytes (adds 28 bytes IP+ICMP header).')}
+          <div class="form-actions">
+            ${ib('play', busy ? 'Probing MTU…' : 'Find Max MTU', { cls: busy ? 'primary sx-busy' : 'primary', attrs: `id="mt-go" ${busy ? 'disabled' : ''}` })}
+          </div>
+          <div class="term" style="margin-top:14px">${esc(mtuOut)}</div>
+        `);
+      } else if (tab === 'conns') {
+        const q = connFilter.trim().toLowerCase();
+        const shown = q ? connList.filter((c) => `${c.proto} ${c.src} ${c.dst} ${c.state}`.toLowerCase().includes(q)) : connList;
+        bodyHtml = panel('Active Connections & Sockets', `
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:center">
+            <input class="ctl" id="cn-q" value="${esc(connFilter)}" placeholder="Filter by IP, port, or protocol…" style="max-width:300px">
+            <button type="button" class="btn sm primary" id="cn-ref">${ic('refresh')} Refresh</button>
+            <span class="hint" style="margin:0">${shown.length} shown (up to 200)</span>
+          </div>
+          ${tbl(
+            [['Proto', '70px'], ['Source', '1.4fr'], ['Destination', '1.4fr'], ['State', '110px'], ['Bytes', '95px']],
+            shown.slice(0, 120).map((c) => [
+              bd(String(c.proto).toUpperCase(), ''),
+              `<span class="mono">${esc(c.src)}</span>`,
+              `<span class="mono">${esc(c.dst)}</span>`,
+              esc(c.state || '—'),
+              c.bytes ? fmtBytes(c.bytes) : '—',
+            ]),
+            connLoaded ? 'No matching connections.' : 'Loading connections…'
+          )}
+        `);
+      } else {
+        const v4 = calcV4(cidrIn);
+        bodyHtml = panel('IPv4 Subnet Calculator (Local, Zero Router Load)', `
+          ${row('CIDR address', inp(cidrIn, '192.168.1.0/24', 'text', 'id="sc-in" style="max-width:240px"'), 'Example: 192.168.1.0/24, 10.66.66.0/24, 172.16.0.10/16')}
+          ${v4 ? kv([
+            ['Network Address', `<span class="mono">${esc(v4.network)}</span>`],
+            ['Subnet Mask', `<span class="mono">${esc(v4.mask)}</span>`],
+            ['Wildcard Mask', `<span class="mono">${esc(v4.wildcard)}</span>`],
+            ['Broadcast', `<span class="mono">${esc(v4.broadcast)}</span>`],
+            ['Usable Host Range', `<span class="mono">${esc(v4.first)} – ${esc(v4.last)}</span>`],
+            ['Usable / Total Hosts', `${esc(v4.usable)} / ${esc(v4.total)}`],
+            ['Address Type', bd(v4.kind, 'good')],
+          ]) : '<div class="hint">Enter a valid IPv4 CIDR (e.g. 192.168.1.0/24).</div>'}
+        `);
+      }
 
-      const execProbe = async (cmd, args) => {
-        const h = el.querySelector('#pg-h').value.trim();
-        const c = el.querySelector('#pg-c').value;
-        if (!h || /[^a-zA-Z0-9.:-]/.test(h)) { toast('Enter a valid hostname or IP'); return; }
-        out = `Running ${cmd} ${args.join(' ')}…`;
-        render(h, c, true);
-        const r = await safeCall('openwrt.services', 'term_exec', { cmd: `${cmd} ${args.join(' ')}` })
-          || await fileExec(cmd, args).catch((e) => ({ stdout: '', stderr: e.message }));
-        out = (r?.output || r?.stdout || r?.stderr || 'No output received.').trim();
-        render(h, c, false);
-      };
-      el.querySelector('#pg-go').onclick = () => {
-        const h = el.querySelector('#pg-h').value.trim(), c = el.querySelector('#pg-c').value;
-        execProbe('ping', ['-c', c, '-W', '2', h]);
-      };
-      el.querySelector('#pg-tr').onclick = () => {
-        const h = el.querySelector('#pg-h').value.trim();
-        execProbe('traceroute', ['-w', '2', '-m', '15', h]);
-      };
+      el.innerHTML = `${head('Network Toolkit', 'Ping, traceroute, DNS comparison, MTU discovery, live connections, and subnet calculator.', 'System')}
+        <div style="margin-bottom:4px">${tabsHtml}</div>
+        ${bodyHtml}`;
+
+      el.querySelectorAll('[data-tk-tab]').forEach((b) => {
+        b.onclick = async () => {
+          tab = b.dataset.tkTab;
+          render(state);
+          if (tab === 'conns' && !connLoaded) {
+            await loadConns();
+            if (ctx.alive() && tab === 'conns') render(state);
+          }
+        };
+      });
+
+      if (tab === 'probe') {
+        const execProbe = async (cmd, args) => {
+          const h = el.querySelector('#pg-h').value.trim();
+          const c = el.querySelector('#pg-c').value;
+          if (!validHost(h)) { toast('Enter a valid hostname or IP'); return; }
+          probeOut = `Running ${cmd} ${args.join(' ')}…`;
+          render({ ...state, host: h, count: c, busy: true });
+          probeOut = (await runShell(cmd, args)) || 'No output received.';
+          render({ ...state, host: h, count: c, busy: false });
+        };
+        el.querySelector('#pg-go').onclick = () => execProbe('ping', ['-c', el.querySelector('#pg-c').value, '-W', '2', el.querySelector('#pg-h').value.trim()]);
+        el.querySelector('#pg-tr').onclick = () => execProbe('traceroute', ['-w', '2', '-m', '15', el.querySelector('#pg-h').value.trim()]);
+      } else if (tab === 'dns') {
+        el.querySelector('#dn-go').onclick = async () => {
+          const h = el.querySelector('#dn-h').value.trim();
+          const s = el.querySelector('#dn-s').value;
+          if (!validHost(h) || !validHost(s)) { toast('Enter a valid domain and DNS server'); return; }
+          dnsOut = `Running nslookup ${h} ${s}…`;
+          render({ ...state, dnsHost: h, dnsSrv: s, busy: true });
+          dnsOut = (await runShell('nslookup', [h, s])) || 'No output received.';
+          render({ ...state, dnsHost: h, dnsSrv: s, busy: false });
+        };
+      } else if (tab === 'mtu') {
+        el.querySelector('#mt-go').onclick = async () => {
+          const h = el.querySelector('#mt-h').value.trim();
+          if (!validHost(h)) { toast('Enter a valid hostname or IP'); return; }
+          mtuOut = `Probing unfragmented DF payloads to ${h}…`;
+          render({ ...state, mtuHost: h, busy: true });
+          const sizes = [1472, 1464, 1452, 1420, 1392, 1360, 1280];
+          const lines = [];
+          let best = 0;
+          let unsupported = false;
+          for (const sz of sizes) {
+            const out = await runShell('ping', ['-M', 'do', '-c', '1', '-W', '2', '-s', String(sz), h]);
+            if (/invalid option|unrecognized|not supported/i.test(out)) {
+              unsupported = true;
+              lines.push('BusyBox ping on this build does not support "-M do". Install iputils-ping for DF MTU probing.');
+              break;
+            }
+            const ok = /1 (packets )?received|bytes from/i.test(out) && !/100% packet loss|frag needed|message too long/i.test(out);
+            lines.push(`Payload ${sz} (MTU ${sz + 28}): ${ok ? 'PASS' : 'FAIL / Fragmented'}`);
+            if (ok && !best) best = sz + 28;
+          }
+          if (!unsupported) lines.push('', best ? `Largest working MTU: ${best}` : 'No DF payload succeeded (host may block ICMP).');
+          mtuOut = lines.join('\n');
+          render({ ...state, mtuHost: h, busy: false });
+        };
+      } else if (tab === 'conns') {
+        el.querySelector('#cn-q')?.addEventListener('input', (e) => {
+          connFilter = e.target.value;
+          const pos = e.target.selectionStart;
+          render(state);
+          const inpEl = el.querySelector('#cn-q');
+          if (inpEl) { inpEl.focus(); inpEl.setSelectionRange(pos, pos); }
+        });
+        el.querySelector('#cn-ref')?.addEventListener('click', async () => {
+          await loadConns();
+          render(state);
+          toast('Connections refreshed');
+        });
+      } else if (tab === 'calc') {
+        el.querySelector('#sc-in')?.addEventListener('input', (e) => {
+          const val = e.target.value;
+          const pos = e.target.selectionStart;
+          render({ ...state, cidrIn: val });
+          const inpEl = el.querySelector('#sc-in');
+          if (inpEl) { inpEl.focus(); inpEl.setSelectionRange(pos, pos); }
+        });
+      }
     };
     render();
   });

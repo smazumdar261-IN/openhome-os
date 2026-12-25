@@ -1,20 +1,20 @@
 // OpenHome OS — Pure ES Design Application Entry & Router
 import { login, logout, restoreSession, setAuthExpiredHandler, ubusCall, sanitizeName } from './ubus.js?v=11';
 import { esc, ic, bd, toast } from './ui.js?v=9';
-import { registerGeneralPages } from './pages/general.js?v=39';
-import { registerProtectionPage } from './pages/protection.js?v=13';
+import { registerGeneralPages } from './pages/general.js?v=41';
+import { registerProtectionPage } from './pages/protection.js?v=14';
 import { registerMapPage } from './pages/map.js?v=12';
-import { registerClientPages } from './pages/clients.js?v=23';
+import { registerClientPages } from './pages/clients.js?v=24';
 import { registerWifiPages } from './pages/wifi.js?v=27';
 import { registerMeshPage } from './pages/mesh.js?v=10';
 import { registerSchedulePage } from './pages/wifi-schedule.js?v=3';
-import { registerNetworkPages } from './pages/network.js?v=18';
-import { registerSecurityPages } from './pages/security.js?v=17';
+import { registerNetworkPages } from './pages/network.js?v=20';
+import { registerSecurityPages } from './pages/security.js?v=18';
 import { registerFirewallPage } from './pages/firewall.js?v=5';
-import { registerDnsPages } from './pages/dns.js?v=19';
+import { registerDnsPages } from './pages/dns.js?v=20';
 import { registerServicePages } from './pages/services.js?v=15';
-import { registerSystemPages } from './pages/system.js?v=25';
-import { confirmModal, detectModel } from './pages/shared.js?v=17';
+import { registerSystemPages } from './pages/system.js?v=27';
+import { confirmModal, detectModel } from './pages/shared.js?v=19';
 
 const GROUPS = [
   {
@@ -45,6 +45,7 @@ const GROUPS = [
       ['ipv6', 'IPv6', 'globe'],
       ['ddns', 'Dynamic DNS', 'globe'],
       ['qos', 'QoS (Smart Queue)', 'sliders'],
+      ['speedtest', 'Speed Test', 'pulse'],
     ]
   },
   {
@@ -74,7 +75,8 @@ const GROUPS = [
       ['log', 'System Log', 'file'],
       ['processes', 'Processes', 'chip'],
       ['doctor', 'Network Doctor', 'heart'],
-      ['ping', 'Ping & Traceroute', 'pulse'],
+      ['compat', 'Compatibility & Report', 'shield'],
+      ['ping', 'Network Toolkit', 'pulse'],
       ['terminal', 'Terminal', 'term'],
     ]
   }
@@ -93,9 +95,15 @@ const NAV_ALIASES = {
   dmz: 'security',
   'adguard-lan': 'device-dns', // old "AdGuard LAN Filter" bookmarks keep working
   logs: 'log', // old #logs links open the System Log page
+  toolkit: 'ping',
+  compatibility: 'compat',
+  'support-report': 'compat',
 };
 
 const COMMAND_EXTRAS = [
+  { id: 'speedtest', label: 'Speed Test (Jitter, Loss & History)', cat: 'Network', icon: 'pulse', hash: '#speedtest' },
+  { id: 'compat', label: 'Compatibility Center & Support Report', cat: 'System', icon: 'shield', hash: '#compat' },
+  { id: 'toolkit', label: 'Network Toolkit (DNS, MTU, Conns, Subnet)', cat: 'System', icon: 'pulse', hash: '#ping' },
   { id: 'devices', label: 'Static DHCP & Wake Reservations', cat: 'General', icon: 'users', hash: '#devices' },
   { id: 'usage', label: 'Bandwidth Usage History', cat: 'General', icon: 'pulse', hash: '#usage' },
   { id: 'parental', label: 'Parental Controls & Schedules', cat: 'General', icon: 'clock', hash: '#parental' },

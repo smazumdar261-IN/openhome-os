@@ -8,7 +8,7 @@
 //      AdGuard footer buttons now stack instead of overflowing. No ids, data-* hooks or RPC calls changed.
 import { ubusCall } from '../ubus.js?v=11';
 import { esc, ic, head, panel, bd, adv, toast, seg } from '../ui.js?v=9';
-import { safeCall, confirmModal } from './shared.js?v=17';
+import { safeCall, confirmModal } from './shared.js?v=19';
 
 const PRESETS = [
   { id: 'isp', name: 'ISP Default', desc: 'Use the DNS servers your internet provider sends. No filtering.', icon: 'globe' },
@@ -56,8 +56,9 @@ export function registerDnsPages(register) {
       if (!ctx.alive()) return;
       const st = rawSt && typeof rawSt === 'object' ? rawSt : {};
       const hasHelper = Boolean(rawSt && typeof rawSt === 'object');
-      const guard = Boolean(st.adguard_active);
-      const lockTip = 'Locked while AdGuard is active';
+      const guard = false; // Allow direct one-click switching between any configured DNS providers
+      const adgActiveNow = Boolean(st.adguard_active);
+      const lockTip = '';
       const ndRaw = st.nextdns && typeof st.nextdns === 'object' ? st.nextdns : {};
       const blankSlots = Array.from({ length: 5 }, (_, i) => ({ slot: i + 1, label: '', profile: '', configured: false, has_key: false, key_hint: '' }));
       const nd = {
@@ -155,13 +156,17 @@ export function registerDnsPages(register) {
       // ---- AdGuard Home: Local on router vs VPS / WireGuard ----
       const adgRaw = st.adguard && typeof st.adguard === 'object' ? st.adguard : {};
       const adgMode = adgRaw.mode === 'vps' ? 'vps' : 'local';
+      const adgLocalHost = adgRaw.local_host || (adgMode === 'local' ? adgRaw.host : '') || '127.0.0.1';
       const adgHost = adgRaw.vps_host || (adgMode === 'vps' ? adgRaw.host : '') || '';
-      const adgPort = Number(adgRaw.port) || (adgMode === 'vps' ? 53 : 5335);
+      const adgPort = Number(adgRaw.port) || ((adgMode === 'vps' || (adgLocalHost && adgLocalHost !== '127.0.0.1')) ? 53 : 5335);
       const adgAdmin = adgRaw.admin_url || '';
       const adgActive = Boolean(adgRaw.active || st.adguard_active);
-      const adgLocalBadge = adgRaw.local_running ? bd('Running', 'good')
-        : adgRaw.local_installed ? bd('Installed, stopped', 'warn')
-          : adgMode === 'vps' ? bd('Optional (VPS active)') : bd('Not installed', 'warn');
+      const adgLocalIsLan = Boolean(adgRaw.local_lan || (adgLocalHost && adgLocalHost !== '127.0.0.1'));
+      const adgLocalBadge = adgLocalIsLan
+        ? (adgRaw.reachable ? bd('Reachable', 'good') : bd('Unreachable', 'warn'))
+        : (adgRaw.local_running ? bd('Running', 'good')
+          : adgRaw.local_installed ? bd('Installed, stopped', 'warn')
+            : adgMode === 'vps' ? bd('Optional (VPS active)') : bd('Not installed', 'warn'));
       const vpsCfg = Boolean(adgHost || adgRaw.vps_configured);
       const adgVpsBadge = !vpsCfg
         ? bd('Not configured', 'warn')
@@ -173,13 +178,14 @@ export function registerDnsPages(register) {
         : '<span class="hint">Set the admin address to get a link.</span>';
 
       const adgBody = `
-          <p class="dx-lead">Run AdGuard Home on this router, or point the router at an AdGuard Home on your VPS over WireGuard. Pick one mode, fill in the fields, then save.</p>
-          ${adgActive ? `<div class="dx-note">${I.lock}<div>AdGuard Home is active. Saving updates the setup; <b>Use this AdGuard</b> switches the router DNS to the selected mode immediately.</div></div>` : ''}
-          ${seg('data-adg-mode', [['local', 'Local on router'], ['vps', 'VPS / WireGuard']], adgMode)}
+          <p class="dx-lead">Use AdGuard Home on this router, on a local LAN node (e.g. <code>192.168.1.2</code>), or on your VPS over WireGuard. Pick one mode, fill in the fields, then save.</p>
+          ${adgActive ? `<div class="dx-note">${I.lock}<div>AdGuard Home is active. You can still switch directly to any other DNS provider above at any time.</div></div>` : ''}
+          ${seg('data-adg-mode', [['local', 'Local / LAN node'], ['vps', 'VPS / WireGuard']], adgMode)}
           <div data-adg-pane="local"${adgMode === 'local' ? '' : ' hidden'}>
-            <p class="dx-mode"><b>Local on router.</b> AdGuard Home runs on this router and dnsmasq forwards DNS queries to it. AdGuard Home must already be installed here.</p>
+            <p class="dx-mode"><b>Local / LAN node.</b> Enter <code>127.0.0.1</code> if AdGuard Home runs on this router, or your LAN node IP (like <code>192.168.1.2</code>) if it runs on another router/device. Per-device LAN access is controlled from <a href="#adguard-lan">Device DNS Filter</a>.</p>
             <div class="dx-form">
-              <label class="dx-field"><span>AdGuard DNS port <span class="hint">dnsmasq forwards here</span></span><input class="ctl mono" data-adg="port" type="number" min="1" max="65535" value="${esc(String(adgPort))}"></label>
+              <label class="dx-field wide"><span>Local AdGuard IP <span class="hint">127.0.0.1 or LAN node (e.g. 192.168.1.2)</span></span><input class="ctl mono" data-adg="local_host" type="text" value="${esc(adgLocalHost)}" placeholder="192.168.1.2" autocomplete="off" spellcheck="false"></label>
+              <label class="dx-field"><span>AdGuard DNS port <span class="hint">53 for LAN node, 5335 on-router</span></span><input class="ctl mono" data-adg="port" type="number" min="1" max="65535" value="${esc(String(adgPort))}"></label>
               <div class="dx-field dx-stat"><span>Local status</span><div class="dx-v">${adgLocalBadge}</div></div>
             </div>
           </div>
@@ -203,17 +209,16 @@ export function registerDnsPages(register) {
             <p class="dx-foot-hint">Local mode expects AdGuard Home installed on this router. VPS mode installs nothing; it points dnsmasq at the address you enter and keeps the WireGuard failover. Apply switches the router DNS to it.</p>
           </div>`;
 
-      el.innerHTML = `<div class="secwrap wf2 dnsx">${head('DNS & Ad Blocking', 'Pick a preset. AdGuard Home works on this router or over WireGuard, whichever you choose below.', 'Security')}
+      el.innerHTML = `<div class="secwrap wf2 dnsx">${head('DNS & Ad Blocking', 'Switch directly between any DNS provider anytime. AdGuard Home works locally, on a LAN node (192.168.1.2), or over WireGuard.', 'Security')}
         ${!hasHelper ? panel('DNS status fallback', '<p class="hint sx-inline">Live jiohome.dns_status helper was unavailable; showing current configuration state and controls.</p>') : ''}
-        ${guard ? panel('Your VPS AdGuard is in control', `
-          <p class="dx-lead">This page will not change anything while your AdGuard path is active. That protects every device you enabled on the AdGuard LAN page.</p>
-          ${kv('Reason', '<b>AdGuard DNS or per-device routing is active</b>')}
-          ${kv('What to do', `<div class="dx-pause-row"><a class="dx-btn" href="#adguard-lan">${I.open}<span>Open Device DNS Filter</span></a>${ibtn(I.pause, 'Pause AdGuard DNS watchdog', { attrs: 'id="dns-pause"', tip: 'Pause AdGuard DNS watchdog (changes no AdGuard setting)' })}</div>`)}
-          <p class="hint sx-inline">Pause only stops the DNS watchdog. It changes no AdGuard setting, file or device list. You can start it again below.</p>
+        ${adgActiveNow ? panel(adgMode === 'local' ? 'AdGuard Home (Local / LAN node) is active' : 'AdGuard Home (VPS) is active', `
+          <p class="dx-lead">Click any preset below (or <b>Apply NextDNS</b>) to switch DNS right away. Your per-device LAN list stays saved in Device DNS Filter.</p>
+          ${kv('Active server', `<code class="dx-code">${esc((adgMode === 'local' ? adgLocalHost : adgHost) || '127.0.0.1')}:${esc(String(adgPort))}</code>`)}
+          ${kv('Controls', `<div class="dx-pause-row"><a class="dx-btn" href="#adguard-lan">${I.open}<span>Open Device DNS Filter</span></a>${ibtn(I.pause, 'Pause AdGuard DNS watchdog', { attrs: 'id="dns-pause"', tip: 'Pause AdGuard DNS watchdog' })}</div>`)}
         `) : ''}
-        ${panel('Choose a DNS preset', `<div class="dx-list">${presetRows}</div>`, guard ? bd('Locked') : bd('Ready', 'good'))}
-        ${panel('AdGuard Home', adgBody, adgActive ? bd('Active', 'good') : adgMode === 'vps' ? bd('VPS / WireGuard') : bd('Local on router'), 'dx-half dx-adg')}
-        ${panel('NextDNS (No VPS Needed)', ndBody, guard ? bd('Locked') : nd.configured ? bd('Configured', 'good') : bd('Not configured'), 'dx-half dx-nd')}
+        ${panel('Choose a DNS preset', `<div class="dx-list">${presetRows}</div>`, bd('Ready', 'good'))}
+        ${panel('AdGuard Home', adgBody, adgActive ? bd('Active', 'good') : adgMode === 'vps' ? bd('VPS / WireGuard') : bd('Local / LAN node'), 'dx-half dx-adg')}
+        ${panel('NextDNS (No VPS Needed)', ndBody, nd.configured ? bd('Configured', 'good') : bd('Not configured'), 'dx-half dx-nd')}
         ${panel('Current DNS', currentBody, '', 'dx-half dx-cur')}
         ${adv('Advanced', advBody, 'dx-half')}</div>`;
 
@@ -330,8 +335,10 @@ export function registerDnsPages(register) {
         const pane = el.querySelector(`[data-adg-pane="${mode}"]`);
         const admin = (el.querySelector('[data-adg="admin"]')?.value || '').trim();
         const host = (el.querySelector('[data-adg-pane="vps"] [data-adg="host"]')?.value || '').trim();
-        const port = Number(pane?.querySelector('[data-adg="port"]')?.value || 0) || (mode === 'vps' ? 53 : 5335);
-        return { mode, host, port, admin_url: admin };
+        const local_host = (el.querySelector('[data-adg-pane="local"] [data-adg="local_host"]')?.value || '').trim() || '127.0.0.1';
+        const defPort = (mode === 'vps' || local_host !== '127.0.0.1') ? 53 : 5335;
+        const port = Number(pane?.querySelector('[data-adg="port"]')?.value || 0) || defPort;
+        return { mode, host, local_host, port, admin_url: admin };
       };
       const adgSave = async () => {
         const r = await ubusCall('jiohome', 'adguard_home_save', adgRead());

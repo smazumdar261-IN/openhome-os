@@ -934,6 +934,37 @@ local function mesh_status()
         end
         p.clients = (#p.radios > 0) and u_clients or (ai and tonumber(ai.clients) or 0)
     end
+    local mac_owner = {}
+    if lan_mac ~= "" and lan_ip ~= "" then mac_owner[lan_mac:upper()] = lan_ip end
+    for ip, p in pairs(peers_by_ip) do
+        local pm = trim(p.mac or ""):upper()
+        if pm ~= "" then
+            if mac_owner[pm] and mac_owner[pm] ~= ip then
+                p.mac_conflict = true
+                p.conflict_with = mac_owner[pm]
+            else
+                mac_owner[pm] = ip
+            end
+        end
+    end
+    -- Second pass so the first-seen peer also gets flagged when two peers share a MAC.
+    local mac_count = {}
+    for _, p in pairs(peers_by_ip) do
+        local pm = trim(p.mac or ""):upper()
+        if pm ~= "" then mac_count[pm] = (mac_count[pm] or 0) + 1 end
+    end
+    for ip, p in pairs(peers_by_ip) do
+        local pm = trim(p.mac or ""):upper()
+        if pm ~= "" and not p.mac_conflict and (mac_count[pm] or 0) > 1 then
+            for oip, op in pairs(peers_by_ip) do
+                if oip ~= ip and trim(op.mac or ""):upper() == pm then
+                    p.mac_conflict = true
+                    p.conflict_with = oip
+                    break
+                end
+            end
+        end
+    end
     local nodes = {}
     for _, p in pairs(peers_by_ip) do nodes[#nodes + 1] = p end
     table.sort(nodes, function(a, b) return (a.ip or "") < (b.ip or "") end)
@@ -1317,9 +1348,13 @@ local function mesh_lan_announce()
     if role == "node" and enabled then
         os.execute("[ -x /etc/init.d/rogue-dhcp-guard ] && { /etc/init.d/rogue-dhcp-guard stop >/dev/null 2>&1; /etc/init.d/rogue-dhcp-guard disable >/dev/null 2>&1; } || true")
         if target_ip ~= "" and ip ~= "" then
-            os.execute("ping -c 1 -W 1 " .. shq(target_ip) .. " >/dev/null 2>&1 &")
-            os.execute("command -v arping >/dev/null 2>&1 && arping -c 2 -U -I br-lan " .. shq(ip) .. " >/dev/null 2>&1 &")
-            os.execute("curl -skL --max-time 2 -X POST -H 'Content-Type: application/json' -d " .. shq(json.stringify(payload)) .. " " .. shq("http://" .. target_ip .. "/cgi-bin/openhome-mesh-announce") .. " >/dev/null 2>&1 &")
+            local body_str = json.stringify(payload)
+            local ann_cmd = "(ping -c 1 -W 1 " .. shq(target_ip) .. " >/dev/null 2>&1; "
+                .. "command -v arping >/dev/null 2>&1 && arping -c 2 -U -I br-lan " .. shq(ip) .. " >/dev/null 2>&1; "
+                .. "resp=$(curl -skL --connect-timeout 3 --max-time 5 --post301 --post302 --post303 -H 'Content-Type: application/json' --data " .. shq(body_str) .. " " .. shq("http://" .. target_ip .. "/cgi-bin/openhome-mesh-announce") .. " 2>/dev/null); "
+                .. "case \"$resp\" in '{'*) ;; *) "
+                .. "curl -skL --connect-timeout 3 --max-time 5 --post301 --post302 --post303 -H 'Content-Type: application/json' --data " .. shq(body_str) .. " " .. shq("https://" .. target_ip .. "/cgi-bin/openhome-mesh-announce") .. " >/dev/null 2>&1 ;; esac) >/dev/null 2>&1 &"
+            os.execute(ann_cmd)
         end
         ensure_sync_pin(false)
         if uci_get("wireless.mesh0") ~= "" then
@@ -1335,6 +1370,52 @@ local function mesh_lan_announce()
         os.execute("[ -x /etc/init.d/rogue-dhcp-guard ] && { /etc/init.d/rogue-dhcp-guard enable >/dev/null 2>&1; /etc/init.d/rogue-dhcp-guard restart >/dev/null 2>&1; } || true")
     end
     reply({ ok = true, node = payload, main_ip = target_ip })
+end
+
+local function detect_mac_conflict(ip, mac)
+    local m = trim(mac or ""):upper()
+    if m == "" then return false, "" end
+    local self_mac = trim(read_file("/sys/class/net/br-lan/address") or ""):upper()
+    local self_st = parse_ubus_json("ubus call network.interface.lan status 2>/dev/null") or {}
+    local self_ip = (self_st["ipv4-address"] and self_st["ipv4-address"][1] and self_st["ipv4-address"][1].address) or uci_get("network.lan.ipaddr"):match("^([^/]+)") or ""
+    if self_mac ~= "" and self_mac == m and ip ~= self_ip then
+        return true, (self_ip ~= "" and self_ip or "main router")
+    end
+    for _, sn in ipairs(saved_mesh_nodes()) do
+        if sn.ip ~= ip and trim(sn.mac or ""):upper() == m then
+            return true, sn.ip
+        end
+    end
+    local n_map = neigh_map()
+    for nip, ni in pairs(n_map) do
+        if nip ~= ip and trim((ni and ni.mac) or ""):upper() == m then
+            return true, nip
+        end
+    end
+    return false, ""
+end
+
+local function post_node_json(ip, payload_str)
+    local last_code = ""
+    for attempt = 1, 2 do
+        if attempt == 2 then
+            os.execute("ping -c 1 -W 1 " .. shq(ip) .. " >/dev/null 2>&1")
+        end
+        for _, scheme in ipairs({ "http", "https" }) do
+            local url = scheme .. "://" .. ip .. "/cgi-bin/openhome-mesh-announce"
+            local out = cmd_out("curl -skL --connect-timeout 3 --max-time 10 --post301 --post302 --post303 -w '\n%{http_code}' -H 'Content-Type: application/json' --data " .. shq(payload_str) .. " " .. shq(url) .. " 2>/dev/null")
+            local code = trim(out:match("\n(%d%d%d)%s*$") or "")
+            local body = trim(out:gsub("\n%d%d%d%s*$", ""))
+            if code ~= "" and code ~= "000" then last_code = code end
+            if body ~= "" and body:sub(1, 1) == "{" then
+                local okp, parsed = pcall(json.parse, body)
+                if okp and type(parsed) == "table" then
+                    return true, parsed, code
+                end
+            end
+        end
+    end
+    return false, nil, last_code
 end
 
 local function mesh_probe_node()
@@ -1359,28 +1440,38 @@ local function mesh_probe_node()
     local openhome = false
     local model = ""
     local kind = "unknown"
-    local node_json = trim(cmd_out("curl -skL --max-time 2 http://" .. shq(ip) .. "/openhome-node.json 2>/dev/null"))
-    if node_json ~= "" and node_json:sub(1, 1) == "{" then
-        local ok, parsed = pcall(json.parse, node_json)
-        if ok and type(parsed) == "table" and parsed.openhome then
-            openhome = true
-            kind = "openhome"
-            if type(parsed.hostname) == "string" and parsed.hostname ~= "" and hostname == "" then hostname = parsed.hostname end
-            if type(parsed.mac) == "string" and parsed.mac ~= "" and mac == "" then mac = parsed.mac:upper() end
-            if type(parsed.model) == "string" then model = parsed.model end
+    local node_json = ""
+    for _, scheme in ipairs({ "http", "https" }) do
+        node_json = trim(cmd_out("curl -skL --connect-timeout 2 --max-time 4 " .. shq(scheme .. "://" .. ip .. "/openhome-node.json") .. " 2>/dev/null"))
+        if node_json ~= "" and node_json:sub(1, 1) == "{" then
+            local ok, parsed = pcall(json.parse, node_json)
+            if ok and type(parsed) == "table" and parsed.openhome then
+                openhome = true
+                kind = "openhome"
+                if type(parsed.hostname) == "string" and parsed.hostname ~= "" and hostname == "" then hostname = parsed.hostname end
+                -- Trust the node's self-reported MAC over ARP if ARP is flapping due to a cloned MAC.
+                if type(parsed.mac) == "string" and parsed.mac ~= "" then mac = parsed.mac:upper() end
+                if type(parsed.model) == "string" then model = parsed.model end
+                break
+            end
         end
     end
     if not openhome then
-        local hdr = cmd_out("curl -skIL --max-time 2 http://" .. shq(ip) .. "/ 2>/dev/null")
-        local body = cmd_out("curl -skL --max-time 2 http://" .. shq(ip) .. "/ 2>/dev/null | head -c 1024")
-        if body:match("OpenHome OS") or hdr:match("/openhomeos/") then
-            openhome = true
-            kind = "openhome"
-        elseif hdr:match("/cgi%-bin/luci") or body:match("LuCI") or hdr:match("uhttpd") then
-            kind = "stock_openwrt"
+        for _, scheme in ipairs({ "http", "https" }) do
+            local hdr = cmd_out("curl -skIL --connect-timeout 2 --max-time 4 " .. shq(scheme .. "://" .. ip .. "/") .. " 2>/dev/null")
+            local body = cmd_out("curl -skL --connect-timeout 2 --max-time 4 " .. shq(scheme .. "://" .. ip .. "/") .. " 2>/dev/null | head -c 1024")
+            if body:match("OpenHome OS") or hdr:match("/openhomeos/") then
+                openhome = true
+                kind = "openhome"
+                break
+            elseif hdr:match("/cgi%-bin/luci") or body:match("LuCI") or hdr:match("uhttpd") then
+                kind = "stock_openwrt"
+            end
         end
     end
     if usteer_peer and kind == "unknown" then kind = "openwrt" end
+
+    local mac_conflict, conflict_with = detect_mac_conflict(ip, mac)
 
     if params.save == true then
         ensure_mesh_cfg()
@@ -1404,6 +1495,8 @@ local function mesh_probe_node()
         usteer_peer = usteer_peer,
         kind = kind,
         model = model,
+        mac_conflict = mac_conflict,
+        conflict_with = conflict_with,
         needs_script = (not openhome),
     })
 end
@@ -1625,25 +1718,59 @@ local function mesh_sync_node()
     local synced = {}
     local failed = {}
     for _, t in ipairs(targets) do
-        payload_str = json.stringify({ action = "sync_wifi", pin = t.pin, bands = bands })
-        local resp_raw = trim(cmd_out("curl -skL --max-time 6 -X POST -H 'Content-Type: application/json' -d " .. shq(payload_str) .. " " .. shq("http://" .. t.ip .. "/cgi-bin/openhome-mesh-announce") .. " 2>/dev/null"))
-        if resp_raw == "" or resp_raw:sub(1, 1) ~= "{" then
-            resp_raw = trim(cmd_out("curl -skL --max-time 6 -X POST -H 'Content-Type: application/json' -d " .. shq(payload_str) .. " " .. shq("https://" .. t.ip .. "/cgi-bin/openhome-mesh-announce") .. " 2>/dev/null"))
+        local sec = "n_" .. t.ip:gsub("%.", "_")
+        local cur_mac = uci_get("jiohome_mesh." .. sec .. ".mac")
+        local mac_conflict, conflict_with = detect_mac_conflict(t.ip, cur_mac)
+        local mac_fixed = false
+        local new_mac = ""
+
+        -- Auto-fix cloned/duplicate MAC addresses before pushing Wi-Fi so L2 switching and Client Monitor stay clean.
+        if mac_conflict then
+            local fix_payload = json.stringify({ action = "fix_mac", pin = t.pin, avoid_mac = cur_mac })
+            local ok_fix, fix_res = post_node_json(t.ip, fix_payload)
+            if ok_fix and fix_res and fix_res.ok and type(fix_res.mac) == "string" and fix_res.mac ~= "" then
+                mac_fixed = true
+                new_mac = fix_res.mac:upper()
+                ensure_mesh_cfg()
+                uci_set("jiohome_mesh." .. sec, "node")
+                uci_set("jiohome_mesh." .. sec .. ".ip", t.ip)
+                uci_set("jiohome_mesh." .. sec .. ".mac", new_mac)
+                uci_commit("jiohome_mesh")
+                os.execute("sleep 5; ip neigh del " .. shq(t.ip) .. " dev br-lan >/dev/null 2>&1; ping -c 1 -W 1 " .. shq(t.ip) .. " >/dev/null 2>&1")
+            end
         end
-        local okp, res = pcall(json.parse, resp_raw)
+
+        payload_str = json.stringify({ action = "sync_wifi", pin = t.pin, bands = bands })
+        local okp, res, http_code = post_node_json(t.ip, payload_str)
         if okp and type(res) == "table" and res.ok then
             if t.save_pin then
                 ensure_mesh_cfg()
-                local sec = "n_" .. t.ip:gsub("%.", "_")
                 uci_set("jiohome_mesh." .. sec, "node")
                 uci_set("jiohome_mesh." .. sec .. ".ip", t.ip)
                 uci_set("jiohome_mesh." .. sec .. ".kind", "openhome")
                 uci_set("jiohome_mesh." .. sec .. ".pin", t.pin)
+                if new_mac ~= "" then uci_set("jiohome_mesh." .. sec .. ".mac", new_mac) end
                 uci_commit("jiohome_mesh")
             end
-            synced[#synced + 1] = { ip = t.ip, updated = res.updated or 0, bands = res.bands or {} }
+            synced[#synced + 1] = {
+                ip = t.ip,
+                updated = res.updated or 0,
+                bands = res.bands or {},
+                mac_fixed = mac_fixed,
+                new_mac = (new_mac ~= "" and new_mac or nil),
+                conflict_with = (mac_fixed and conflict_with or nil),
+            }
         else
-            local err_msg = (okp and type(res) == "table" and res.error) or "Node unreachable or sync endpoint missing"
+            local err_msg
+            if okp and type(res) == "table" and res.error then
+                err_msg = res.error
+            elseif http_code == "404" then
+                err_msg = "Sync endpoint missing on " .. t.ip .. " (reinstall/update OpenHome OS on that node)"
+            elseif http_code ~= "" then
+                err_msg = "Unexpected HTTP " .. http_code .. " response from " .. t.ip
+            else
+                err_msg = "Node " .. t.ip .. " unreachable (check cable/IP and try again)"
+            end
             failed[#failed + 1] = { ip = t.ip, error = err_msg }
         end
     end
@@ -1730,9 +1857,252 @@ local function doctor_report()
     })
 end
 
+local function compat_cmd_ok(bin)
+    return trim(cmd_out("command -v " .. bin .. " 2>/dev/null")) ~= ""
+end
+
+local function compat_report()
+    local profile = { id = "generic", label = "Generic OpenWrt", soc_family = "unknown", target = "", board_name = "", model = "", offload_kind = "sw", wed_supported = false, wed_active = false, mem_total_kb = 0, overlay_free_kb = 0, cpu_cores = 1, tier = "core-node" }
+    if file_exists("/usr/libexec/openhome-board-profile.lua") then
+        local okp, pmod = pcall(dofile, "/usr/libexec/openhome-board-profile.lua")
+        if okp and type(pmod) == "table" and pmod.detect then profile = pmod.detect() end
+    end
+
+    local rel = read_file("/etc/openwrt_release") or ""
+    local ow_release = rel:match("DISTRIB_RELEASE='([^']+)'") or ""
+    local ow_rev = rel:match("DISTRIB_REVISION='([^']+)'") or ""
+    local ow_arch = rel:match("DISTRIB_ARCH='([^']+)'") or ""
+    local ow_desc = rel:match("DISTRIB_DESCRIPTION='([^']+)'") or ""
+    local kernel = trim(cmd_out("uname -r 2>/dev/null"))
+
+    local meminfo = read_file("/proc/meminfo") or ""
+    local mem_total_kb = tonumber(meminfo:match("MemTotal:%s*(%d+)")) or tonumber(profile.mem_total_kb) or 0
+    local mem_avail_kb = tonumber(meminfo:match("MemAvailable:%s*(%d+)")) or tonumber(meminfo:match("MemFree:%s*(%d+)")) or 0
+
+    local df_line = cmd_out("df -k /overlay 2>/dev/null || df -k / 2>/dev/null"):match("[^\r\n]+\r?\n([^\r\n]+)") or ""
+    local _, df_total, df_used, df_avail, df_pct = df_line:match("(%S+)%s+(%S+)%s+(%S+)%s+(%S+)%s+(%S+)")
+    local overlay_total_kb = tonumber(df_total) or 0
+    local overlay_used_kb = tonumber(df_used) or 0
+    local overlay_free_kb = tonumber(df_avail) or tonumber(profile.overlay_free_kb) or 0
+
+    local pkg_mgr = compat_cmd_ok("apk") and "apk" or (compat_cmd_ok("opkg") and "opkg" or "none")
+    local fw_backend = compat_cmd_ok("fw4") and "fw4 (nftables)" or (compat_cmd_ok("fw3") and "fw3 (iptables)" or "unknown")
+    local tun_ok = file_exists("/dev/net/tun")
+    local wg_ok = compat_cmd_ok("wg")
+    local cake_ok = trim(cmd_out("lsmod 2>/dev/null | grep -c '^sch_cake'")) ~= "0" or file_exists("/usr/lib/sqm/layer_cake.qos")
+    local flow_sw = uci_get("firewall.@defaults[0].flow_offloading") == "1"
+    local flow_hw = uci_get("firewall.@defaults[0].flow_offloading_hw") == "1"
+    local conntrack_acct = trim(read_file("/proc/sys/net/netfilter/nf_conntrack_acct") or "") == "1"
+
+    local radio_count = tonumber(trim(cmd_out("uci -q show wireless 2>/dev/null | grep -c '=wifi-device'"))) or 0
+    local tools_check = {
+        { name = "curl", ok = compat_cmd_ok("curl"), note = "Speed test, OTA & HTTPS probes" },
+        { name = "iw", ok = compat_cmd_ok("iw"), note = "Wi-Fi scan, mesh & channel info" },
+        { name = "nft", ok = compat_cmd_ok("nft"), note = "Firewall, per-device DNS & Rogue DHCP guard" },
+        { name = "ip", ok = compat_cmd_ok("ip"), note = "Routing & interface checks" },
+        { name = "nslookup", ok = compat_cmd_ok("nslookup"), note = "DNS lookup & health checks" },
+        { name = "traceroute", ok = compat_cmd_ok("traceroute"), note = "Route path diagnostics" },
+        { name = "mtr", ok = compat_cmd_ok("mtr"), note = "Optional continuous hop loss tool" },
+        { name = "tcpdump", ok = compat_cmd_ok("tcpdump"), note = "Optional packet capture" },
+        { name = "conntrack", ok = compat_cmd_ok("conntrack"), note = "Live connection tracking CLI" },
+        { name = "usteer", ok = compat_cmd_ok("usteer"), note = "Smart Connect & mesh roaming" },
+        { name = "https-dns-proxy", ok = compat_cmd_ok("https-dns-proxy"), note = "Encrypted DoH / NextDNS" },
+        { name = "AdGuardHome", ok = compat_cmd_ok("AdGuardHome") or compat_cmd_ok("adguardhome"), note = "Local AdGuard Home binary" },
+        { name = "mwan3", ok = compat_cmd_ok("mwan3"), note = "Dual-WAN failover & load balancing" },
+        { name = "nlbwmon", ok = compat_cmd_ok("nlbwmon"), note = "Bandwidth usage history" },
+        { name = "tailscale", ok = compat_cmd_ok("tailscale"), note = "Tailscale mesh VPN" },
+        { name = "sqm", ok = file_exists("/etc/init.d/sqm"), note = "CAKE / fq_codel SQM QoS" },
+    }
+    local tool_map = {}
+    for _, t in ipairs(tools_check) do tool_map[t.name] = t.ok end
+
+    local mem_mb = math.floor(mem_total_kb / 1024 + 0.5)
+    local flash_mb = math.floor(overlay_free_kb / 1024 * 10 + 0.5) / 10
+    local function feat(id, name, status, reason, hint)
+        return { id = id, name = name, status = status, reason = reason, hint = hint or "" }
+    end
+
+    local features = {
+        feat("core-ui", "OpenHome Dashboard & Client Monitor", "suitable",
+            string.format("RAM %d MB · Flash free %.1f MB", mem_mb, flash_mb)),
+        feat("wifi-mesh", "True Mesh & Roaming (802.11s / usteer)",
+            (radio_count >= 1 and tool_map.iw and tool_map.usteer) and "suitable" or (radio_count >= 1 and "partial" or "unsupported"),
+            radio_count >= 1 and (tool_map.usteer and (radio_count .. " radio(s) · usteer ready") or (radio_count .. " radio(s) · usteer not installed")) or "No Wi-Fi radios detected",
+            tool_map.usteer and "" or "Install usteer for roaming assist"),
+        feat("dns-doh", "Encrypted DNS (DoH / NextDNS)",
+            tool_map["https-dns-proxy"] and "suitable" or "partial",
+            tool_map["https-dns-proxy"] and "https-dns-proxy installed" or "https-dns-proxy not installed",
+            tool_map["https-dns-proxy"] and "" or "Enable from System → Software Packages"),
+        feat("adguard-local", "Local AdGuard Home on Router",
+            tool_map.AdGuardHome and ((mem_mb >= 220 and flash_mb >= 25) and "suitable" or "partial") or ((mem_mb >= 256 and flash_mb >= 32) and "partial" or "unsupported"),
+            tool_map.AdGuardHome and string.format("Binary installed · %d MB RAM / %.1f MB free", mem_mb, flash_mb) or string.format("Needs ~32 MB flash & >=256 MB RAM (have %d MB / %.1f MB)", mem_mb, flash_mb),
+            "Or point to a LAN / VPS AdGuard Home host"),
+        feat("sqm-qos", "SQM QoS (CAKE / fq_codel)",
+            tool_map.sqm and (cake_ok and "suitable" or "partial") or "partial",
+            tool_map.sqm and (cake_ok and "sqm-scripts + CAKE ready" or "sqm-scripts installed (fq_codel)") or "sqm-scripts not installed",
+            "Note: SQM disables flow offloading while active"),
+        feat("wireguard", "WireGuard VPN",
+            (wg_ok and tun_ok) and "suitable" or (wg_ok and "suitable" or "partial"),
+            wg_ok and "wireguard-tools ready" or "wireguard-tools not installed",
+            wg_ok and "" or "Install wireguard-tools + kmod-wireguard"),
+        feat("dualwan", "Dual WAN Failover (mwan3)",
+            tool_map.mwan3 and "suitable" or "partial",
+            tool_map.mwan3 and "mwan3 installed" or "mwan3 not installed",
+            tool_map.mwan3 and "" or "Install from System → Software Packages"),
+        feat("speedtest", "Router Speed Test (jitter & history)",
+            tool_map.curl and "suitable" or "unsupported",
+            tool_map.curl and "curl available for multi-stream tests" or "curl is missing",
+            tool_map.curl and "" or "Install curl"),
+        feat("nlbwmon", "Usage History (nlbwmon)",
+            tool_map.nlbwmon and "suitable" or "partial",
+            tool_map.nlbwmon and "nlbwmon installed" or "nlbwmon not installed",
+            "Recommended for Full / Core-Node tiers"),
+        feat("tailscale", "Tailscale Mesh VPN",
+            tool_map.tailscale and "suitable" or ((mem_mb >= 256 and flash_mb >= 32) and "partial" or "unsupported"),
+            tool_map.tailscale and "Tailscale binary found" or string.format("Not installed (needs >=256 MB RAM / ~30 MB flash; have %d MB / %.1f MB)", mem_mb, flash_mb),
+            "Optional package"),
+        feat("rogue-dhcp", "Rogue DHCP Boot Guard (nftables)",
+            (fw_backend:find("fw4", 1, true) and tool_map.nft) and "suitable" or "unsupported",
+            (fw_backend:find("fw4", 1, true) and tool_map.nft) and "fw4 / nftables available" or "Requires fw4 (nftables)"),
+    }
+
+    local crashes = {}
+    local ps_out = cmd_out("ls -1 /sys/fs/pstore/ 2>/dev/null | head -n 5")
+    for fname in ps_out:gmatch("[^\r\n]+") do
+        if valid_token(fname) then crashes[#crashes + 1] = fname end
+    end
+
+    local net_state = read_file("/tmp/jiohome-net.state") or ""
+    local outages_tail = cmd_out("tail -n 20 /tmp/jiohome-outages.log 2>/dev/null")
+    local log_tail = cmd_out("logread -l 35 2>/dev/null")
+    local net_uci = cmd_out("uci -q show network 2>/dev/null")
+    local wifi_uci = cmd_out("uci -q show wireless 2>/dev/null")
+    local dhcp_uci = cmd_out("uci -q show dhcp 2>/dev/null | head -n 60")
+    local fw_uci = cmd_out("uci -q show firewall 2>/dev/null | head -n 60")
+
+    local lines = {
+        "=== OpenHome OS Support Report (Privacy-Redacted) ===",
+        "Generated: " .. os.date("!%Y-%m-%dT%H:%M:%SZ"),
+        "Model: " .. tostring(profile.model or "unknown"),
+        "Board: " .. tostring(profile.board_name or "unknown"),
+        "Profile: " .. tostring(profile.label or "Generic") .. " (" .. tostring(profile.id or "generic") .. ")",
+        "Tier: " .. tostring(profile.tier or "core-node"),
+        "Target: " .. tostring(profile.target or "unknown"),
+        "OpenWrt: " .. (ow_desc ~= "" and ow_desc or (ow_release .. " " .. ow_rev)),
+        "Arch: " .. (ow_arch ~= "" and ow_arch or "unknown"),
+        "Kernel: " .. (kernel ~= "" and kernel or "unknown"),
+        "CPU Cores: " .. tostring(profile.cpu_cores or 1),
+        string.format("RAM: %d MB total / %d MB available", mem_mb, math.floor(mem_avail_kb / 1024 + 0.5)),
+        string.format("Overlay Flash: %.1f MB free / %.1f MB total (%s used)", flash_mb, math.floor(overlay_total_kb / 1024 * 10 + 0.5) / 10, tostring(df_pct or "?")),
+        "Package Manager: " .. pkg_mgr,
+        "Firewall: " .. fw_backend,
+        string.format("Offload: SW=%s HW=%s WED=%s (supported=%s) conntrack_acct=%s", tostring(flow_sw), tostring(flow_hw), tostring(profile.wed_active), tostring(profile.wed_supported), tostring(conntrack_acct)),
+        "TUN Device: " .. tostring(tun_ok) .. " | WireGuard CLI: " .. tostring(wg_ok) .. " | Radios: " .. tostring(radio_count),
+        "pstore Crashes: " .. (#crashes > 0 and table.concat(crashes, ", ") or "none"),
+        "",
+        "--- Feature Compatibility ---",
+    }
+    for _, f in ipairs(features) do
+        lines[#lines + 1] = string.format("[%s] %s — %s", f.status:upper(), f.name, f.reason)
+    end
+    lines[#lines + 1] = ""
+    lines[#lines + 1] = "--- Tools ---"
+    for _, t in ipairs(tools_check) do
+        lines[#lines + 1] = string.format("[%s] %s (%s)", t.ok and "OK" or "MISSING", t.name, t.note)
+    end
+    if trim(net_state) ~= "" then
+        lines[#lines + 1] = ""
+        lines[#lines + 1] = "--- Last Net Probe ---"
+        lines[#lines + 1] = trim(net_state)
+    end
+    if trim(outages_tail) ~= "" then
+        lines[#lines + 1] = ""
+        lines[#lines + 1] = "--- Recent Outage / DNS Events ---"
+        lines[#lines + 1] = trim(outages_tail)
+    end
+    if trim(net_uci) ~= "" then
+        lines[#lines + 1] = ""
+        lines[#lines + 1] = "--- UCI network (redacted) ---"
+        lines[#lines + 1] = trim(net_uci)
+    end
+    if trim(wifi_uci) ~= "" then
+        lines[#lines + 1] = ""
+        lines[#lines + 1] = "--- UCI wireless (redacted) ---"
+        lines[#lines + 1] = trim(wifi_uci)
+    end
+    if trim(dhcp_uci) ~= "" then
+        lines[#lines + 1] = ""
+        lines[#lines + 1] = "--- UCI dhcp (head, redacted) ---"
+        lines[#lines + 1] = trim(dhcp_uci)
+    end
+    if trim(fw_uci) ~= "" then
+        lines[#lines + 1] = ""
+        lines[#lines + 1] = "--- UCI firewall (head, redacted) ---"
+        lines[#lines + 1] = trim(fw_uci)
+    end
+    if trim(log_tail) ~= "" then
+        lines[#lines + 1] = ""
+        lines[#lines + 1] = "--- System Log (last 35 lines, redacted) ---"
+        lines[#lines + 1] = trim(log_tail)
+    end
+
+    local raw_report = table.concat(lines, "\n")
+    local redacted_report = raw_report
+    local redactor_ok = false
+    if file_exists("/usr/libexec/openhome-redact.lua") then
+        local okr, rmod = pcall(dofile, "/usr/libexec/openhome-redact.lua")
+        if okr and type(rmod) == "table" and rmod.new then
+            local R = rmod.new()
+            local hname = uci_get("system.@system[0].hostname")
+            if hname ~= "" then R.learn(hname, "Host") end
+            for s in wifi_uci:gmatch("%.ssid='([^']+)'") do R.learn(s, "SSID") end
+            redacted_report = R.text(raw_report)
+            redactor_ok = true
+        end
+    end
+
+    reply({
+        ok = true,
+        generated_at = os.time(),
+        profile = profile,
+        os = {
+            release = ow_release,
+            revision = ow_rev,
+            description = ow_desc,
+            arch = ow_arch,
+            kernel = kernel,
+        },
+        resources = {
+            mem_total_kb = mem_total_kb,
+            mem_avail_kb = mem_avail_kb,
+            overlay_total_kb = overlay_total_kb,
+            overlay_used_kb = overlay_used_kb,
+            overlay_free_kb = overlay_free_kb,
+            overlay_pct = tostring(df_pct or ""),
+        },
+        capabilities = {
+            pkg_mgr = pkg_mgr,
+            fw_backend = fw_backend,
+            tun = tun_ok,
+            wireguard = wg_ok,
+            cake = cake_ok,
+            flow_offloading = flow_sw,
+            flow_offloading_hw = flow_hw,
+            conntrack_acct = conntrack_acct,
+            radios = radio_count,
+        },
+        tools = tools_check,
+        features = features,
+        pstore_files = crashes,
+        redactor_active = redactor_ok,
+        support_report = redactor_ok and redacted_report or "Privacy redactor (openhome-redact.lua) not found on router; report withheld for safety.",
+    })
+end
+
 local dispatch = {
     sys_overview = sys_overview,
     doctor_report = doctor_report,
+    compat_report = compat_report,
     init_list = init_list,
     init_action = init_action,
     proc_list = proc_list,

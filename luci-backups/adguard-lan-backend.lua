@@ -47,7 +47,7 @@ local function get_adguard_config()
     if type(ucimode) == "table" then ucimode = ucimode[1] end
     ucimode = trim(tostring(ucimode or ""))
     if mode == "" then mode = ucimode end
-    -- Local mode keeps any saved VPS host for later; the VPS chain stays unset.
+    -- Local mode keeps any saved LAN node IP (e.g. 192.168.1.2) or 127.0.0.1.
     local use_vps = (mode ~= "local")
     if use_vps and json_enabled == false and mode == "" then use_vps = false end
     if use_vps then
@@ -77,6 +77,14 @@ local function get_adguard_config()
                 end
             end
         end
+    else
+        host = json_host
+        if host == "" then
+            local v = uci:get("jiohome_dns", "settings", "adguard_host")
+            if type(v) == "table" then v = v[1] end
+            host = valid_host(v)
+        end
+        if host == "" then host = "127.0.0.1" end
     end
     if port <= 0 then
         local v = uci:get("jiohome_dns", "settings", "adguard_port")
@@ -291,6 +299,22 @@ local function sync_nftables(clients_map, changed_ips)
             flush_dns_conntrack(cip)
         end
     end
+
+    -- Mirror router-approved LAN device allowlist to the external LAN AdGuard node (e.g. 192.168.1.2)
+    -- via the dedicated forced-command dropbear key so unauthorized LAN devices cannot bypass 192.168.1.1.
+    local adg = get_adguard_config()
+    if adg.mode == "local" and valid_ipv4(adg.host) and adg.host ~= "127.0.0.1" and adg.host ~= lan_ip then
+        local sync_key = "/etc/dropbear/id_adgsync"
+        local kf = io.open(sync_key, "r")
+        if kf then
+            kf:close()
+            local payload = table.concat(ip_list, " ")
+            os.execute(string.format(
+                "printf '%%s\\n' '%s' | (command -v timeout >/dev/null 2>&1 && timeout 3 dbclient -y -i %s root@%s || dbclient -y -i %s root@%s) >/dev/null 2>&1",
+                payload, sync_key, adg.host, sync_key, adg.host
+            ))
+        end
+    end
 end
 
 local function collect_devices()
@@ -497,11 +521,17 @@ local function get_tunnel_status()
     end
     local route_ok = false
     local dns_ok = false
-    if adg.configured and adg.mode ~= "local" then
+    if adg.configured then
         local host = adg.host
-        route_ok = (os.execute("ip route get " .. host .. " 2>/dev/null | grep -q 'dev " .. iface .. "'") == 0)
+        local is_lan_host = (host:match("^192%.168%.") or host:match("^172%.1[6-9]%.") or host:match("^172%.2[0-9]%.") or host:match("^172%.3[0-1]%.") or (host:match("^10%.") and not host:match("^10%.66%.66%."))) ~= nil
         local nslookup_cmd = "(command -v timeout >/dev/null 2>&1 && timeout 2 nslookup google.com " .. host .. " || nslookup google.com " .. host .. ") >/dev/null 2>&1"
-        dns_ok = route_ok and (os.execute(nslookup_cmd) == 0)
+        if adg.mode == "local" or is_lan_host then
+            route_ok = false
+            dns_ok = (os.execute(nslookup_cmd) == 0)
+        else
+            route_ok = (os.execute("ip route get " .. host .. " 2>/dev/null | grep -q 'dev " .. iface .. "'") == 0)
+            dns_ok = route_ok and (os.execute(nslookup_cmd) == 0)
+        end
     end
 
     local nft_active = (os.execute("nft list chain inet fw4 adguard_lan_dstnat >/dev/null 2>&1") == 0)

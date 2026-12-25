@@ -3,6 +3,36 @@ import { ubusCall, ubusList, uciGet, fileRead, sanitizeName } from '../ubus.js?v
 import { esc, ic, bd, openModal, closeModal, inp } from '../ui.js?v=9';
 
 
+// ---- Adaptive polling profile (auto-tunes by hardware tier, overridable per browser) ----
+export const POLL_MODES = [
+  ['auto', 'Auto (Hardware-Tier)'],
+  ['eco', 'Eco (Low RAM / CPU)'],
+  ['balanced', 'Balanced'],
+  ['live', 'Live (Fastest)'],
+];
+const POLL_PRESETS = {
+  eco: { label: 'Eco', overviewMs: 12000, slowMs: 40000, rateMs: 5000, clientLiveMs: 4000, clientFullMs: 15000 },
+  balanced: { label: 'Balanced', overviewMs: 8000, slowMs: 30000, rateMs: 3500, clientLiveMs: 2500, clientFullMs: 10000 },
+  live: { label: 'Live', overviewMs: 5000, slowMs: 20000, rateMs: 2500, clientLiveMs: 1500, clientFullMs: 8000 },
+};
+export function getPollingMode() {
+  try {
+    const v = localStorage.getItem('oh-poll-mode') || 'auto';
+    return POLL_MODES.some((m) => m[0] === v) ? v : 'auto';
+  } catch { return 'auto'; }
+}
+export function setPollingMode(mode) {
+  const m = POLL_MODES.some((x) => x[0] === mode) ? mode : 'auto';
+  try { localStorage.setItem('oh-poll-mode', m); } catch { /* ignore */ }
+  return m;
+}
+export function getPollingProfile() {
+  const mode = getPollingMode();
+  const tier = (typeof window !== 'undefined' && window.__openhomeHwState?.tier) || 'full';
+  const effective = mode !== 'auto' ? mode : (tier === 'micro-node' ? 'eco' : tier === 'core-node' ? 'balanced' : 'live');
+  return { mode, effective, tier, ...POLL_PRESETS[effective] };
+}
+
 // ---- Mesh Node read-only state (single source of truth from window.__openhomeMeshState) --
 export function getMeshNodeState() {
   const ms = (typeof window !== 'undefined' && window.__openhomeMeshState) || null;

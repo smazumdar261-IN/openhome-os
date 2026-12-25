@@ -38,8 +38,12 @@ fi
 echo $$ > "$LOCK"
 
 prev_fails=0
+prev_reachable=""
+prev_dns_ok=""
 if [ -r "$STATE" ]; then
     prev_fails=$(sed -n 's/^fails=//p' "$STATE" | head -n1)
+    prev_reachable=$(sed -n 's/^reachable=//p' "$STATE" | head -n1)
+    prev_dns_ok=$(sed -n 's/^dns_ok=//p' "$STATE" | head -n1)
 fi
 case "$prev_fails" in
     ''|*[!0-9]*) prev_fails=0 ;;
@@ -50,10 +54,14 @@ latency_ms=0
 
 # 1. HTTPS request to a public IP. This proves the full path: routing, TCP
 #    and a valid certificate, so a captive portal does not pass.
-t=$(curl -m 3 -s -o /dev/null -w '%{time_total}' https://1.1.1.1/ 2>/dev/null)
-if [ $? -eq 0 ] && [ -n "$t" ]; then
+#    Measure time_connect (1 TCP RTT, matches ICMP ping without requiring ICMP)
+#    instead of time_total (which includes TLS handshake + cert verify + HTTP).
+t_pair=$(curl -m 3 -s -o /dev/null -w '%{time_connect} %{time_total}' https://1.1.1.1/ 2>/dev/null)
+if [ $? -eq 0 ] && [ -n "$t_pair" ]; then
     probe="https 1.1.1.1"
-    latency_ms=$(awk "BEGIN{printf \"%d\", $t*1000}")
+    t_conn=${t_pair%% *}
+    t_tot=${t_pair#* }
+    latency_ms=$(awk -v c="$t_conn" -v tot="$t_tot" 'BEGIN{v=(c+0>0)?c:tot; printf "%d", v*1000}')
 fi
 
 # 2. Plain TCP connect to public resolvers on 443.
@@ -231,6 +239,8 @@ fi
 probe_target=""
 if pidof dnsmasq >/dev/null 2>&1; then
     probe_target=127.0.0.1
+elif pidof AdGuardHome >/dev/null 2>&1 || pidof adguardhome >/dev/null 2>&1; then
+    probe_target=127.0.0.1
 elif [ -n "$dns_server" ]; then
     case "$dns_server" in 127.*) : ;; *) probe_target=$dns_server ;; esac
 fi
@@ -278,6 +288,7 @@ else
     fi
 fi
 
+checked_at=$(date +%s)
 tmp="$STATE.new.$$"
 {
     echo "ok=$ok"
@@ -292,7 +303,42 @@ tmp="$STATE.new.$$"
     echo "dns_server=$dns_server"
     echo "dns_ms=$dns_ms"
     echo "dns_degraded=$dns_degraded"
-    echo "checked_at=$(date +%s)"
+    echo "checked_at=$checked_at"
 } > "$tmp" && mv -f "$tmp" "$STATE" 2>/dev/null
 rm -f "$tmp"
+
+# Rolling /tmp history for latency heatmap & outage timeline (zero flash wear)
+HIST=/tmp/jiohome-net-history.log
+OUTAGES=/tmp/jiohome-outages.log
+printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$checked_at" "$ok" "$reachable" "$latency_ms" "$dns_ok" "$dns_ms" "$probe" >> "$HIST" 2>/dev/null
+if [ -r "$HIST" ]; then
+    _hl=$(wc -l < "$HIST" 2>/dev/null || echo 0)
+    if [ "$_hl" -gt 288 ]; then
+        tail -n 288 "$HIST" > "$HIST.tmp.$$" 2>/dev/null && mv -f "$HIST.tmp.$$" "$HIST" 2>/dev/null
+        rm -f "$HIST.tmp.$$"
+    fi
+fi
+_evt=""
+if [ -n "$prev_reachable" ] && [ "$prev_reachable" != "$reachable" ]; then
+    if [ "$reachable" = "0" ]; then _evt="wan_down|Internet unreachable after ${fails} failed probes"
+    else _evt="wan_up|Internet recovered (${latency_ms} ms via ${probe})"; fi
+fi
+if [ -n "$_evt" ]; then
+    printf '%s\t%s\n' "$checked_at" "$_evt" >> "$OUTAGES" 2>/dev/null
+fi
+if [ -n "$prev_dns_ok" ] && [ "$prev_dns_ok" != "$dns_ok" ] && [ "$reachable" = "1" ]; then
+    if [ "$dns_ok" = "0" ]; then
+        printf '%s\tdns_down|DNS resolution failed (%s)\n' "$checked_at" "${dns_provider:-resolver}" >> "$OUTAGES" 2>/dev/null
+    else
+        printf '%s\tdns_up|DNS resolution recovered (%s ms, %s)\n' "$checked_at" "$dns_ms" "${dns_provider:-resolver}" >> "$OUTAGES" 2>/dev/null
+    fi
+fi
+if [ -r "$OUTAGES" ]; then
+    _ol=$(wc -l < "$OUTAGES" 2>/dev/null || echo 0)
+    if [ "$_ol" -gt 100 ]; then
+        tail -n 100 "$OUTAGES" > "$OUTAGES.tmp.$$" 2>/dev/null && mv -f "$OUTAGES.tmp.$$" "$OUTAGES" 2>/dev/null
+        rm -f "$OUTAGES.tmp.$$"
+    fi
+fi
+
 [ -x /usr/sbin/openhome-led-sync ] && /usr/sbin/openhome-led-sync >/dev/null 2>&1 || true

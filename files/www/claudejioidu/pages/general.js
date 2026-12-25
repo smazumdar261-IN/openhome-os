@@ -12,7 +12,7 @@ const flagOn = (v) => v === true || v === 1 || ['1', 'on', 'true', 'enabled', 'y
 const flagOff = (v) => v === false || v === 0 || ['0', 'off', 'false', 'disabled', 'no'].includes(String(v).toLowerCase());
 // panel() with a leading icon in the title (same markup otherwise)
 const ipanel = (icon, title, body, right = '', cls = '') => panel(title, body, right, cls).replace('<h2>', `<h2>${ic(icon)}`);
-import { safeCall, safeUci, fetchSnapshot, getMeshNodeState, nodeLockBadge } from './shared.js?v=17';
+import { safeCall, safeUci, fetchSnapshot, getMeshNodeState, nodeLockBadge, getPollingProfile } from './shared.js?v=19';
 import { createLiveChart } from './livechart.js?v=1';
 
 // Last known WAN rate, per browser tab. Kills the 0 Mbps flash on reload and on
@@ -169,11 +169,10 @@ export function registerGeneralPages(register) {
     ctx.onCleanup(() => chart.destroy());
     let prevCpu = null;
     let wanDevName = null;
-    // Cache slow/external RPCs (AdGuard VPS, DDNS, net_status) on a 20 s cadence
-    // so 5 s Overview refreshes do not saturate uhttpd (max_requests=3).
-    const SLOW_POLL_MS = 20000;
+    // Cache slow/external RPCs (AdGuard VPS, DDNS, net_status) on an adaptive cadence
+    // (auto-tuned by hardware tier / Administration → Polling Profile).
     let lastSlowTs = 0;
-    let slowCache = { adgOv: null, adgLan: null, ddnsSt: null, ddnsCfg: null, netRes: null, ndOv: null };
+    let slowCache = { adgOv: null, adgLan: null, ddnsSt: null, ddnsCfg: null, netRes: null, ndOv: null, netHist: null };
     let mounted = false;
     // one shared WAN-rate state updated strictly by rateTick()
     const rate = {
@@ -210,8 +209,9 @@ export function registerGeneralPages(register) {
 
     const renderView = async () => {
       const nowMs = Date.now();
-      const refreshSlow = lastSlowTs === 0 || (nowMs - lastSlowTs >= SLOW_POLL_MS);
-      const [snap, ov, statRes, leasesRes, adgOv, adgLan, ddnsSt, ddnsCfg, netRes, ndOv] = await Promise.all([
+      const pollCfg = getPollingProfile();
+      const refreshSlow = lastSlowTs === 0 || (nowMs - lastSlowTs >= pollCfg.slowMs);
+      const [snap, ov, statRes, leasesRes, adgOv, adgLan, ddnsSt, ddnsCfg, netRes, ndOv, netHist] = await Promise.all([
         fetchSnapshot({ period: 'current' }),
         safeCall('openwrt.services', 'sys_overview'),
         fileRead('/proc/stat').catch(() => null),
@@ -222,10 +222,11 @@ export function registerGeneralPages(register) {
         refreshSlow ? safeUci('ddns') : Promise.resolve(slowCache.ddnsCfg),
         refreshSlow ? safeCall('jiohome', 'net_status') : Promise.resolve(slowCache.netRes),
         refreshSlow ? safeCall('jiohome', 'nextdns_analytics') : Promise.resolve(slowCache.ndOv),
+        refreshSlow ? safeCall('jiohome', 'net_history') : Promise.resolve(slowCache.netHist),
       ]);
       if (refreshSlow) {
         lastSlowTs = Date.now();
-        slowCache = { adgOv, adgLan, ddnsSt, ddnsCfg, netRes, ndOv };
+        slowCache = { adgOv, adgLan, ddnsSt, ddnsCfg, netRes, ndOv, netHist };
       }
       const devStatus = snap.devStatus;
       if (!ctx.alive()) return;
@@ -727,7 +728,6 @@ export function registerGeneralPages(register) {
             <p>${(nd.dns_preset === 'adguard' || nd.dns_preset === 'nextdns')
               ? 'Router DNS uses AdGuard public DoH with local block lists. Set up AdGuard Home or NextDNS for query telemetry.'
               : 'Neither AdGuard Home nor NextDNS is configured yet, so network-wide DNS filtering telemetry is unavailable.'}</p></div>
-          ${nodeDnsNotice}
           <div class="sx-btns">
             ${isNodeRole
               ? `<button type="button" class="btn sm pill primary is-node-locked" disabled aria-disabled="true" title="${esc(lockTip)}">${ic('shield')} Set up AdGuard</button>
@@ -737,7 +737,8 @@ export function registerGeneralPages(register) {
                  <a class="btn sm pill" href="#dns">${ic('sliders')} Set up NextDNS</a>
                  ${nd.dns_preset && nd.dns_preset !== 'isp' ? `<button type="button" class="btn sm pill" data-ov-disable="1">${ic('pause')} Disable / Stop</button>` : ''}`}
           </div>
-        </div>`, bd((nd.dns_preset === 'adguard' || nd.dns_preset === 'nextdns') ? 'Active' : 'Off', (nd.dns_preset === 'adguard' || nd.dns_preset === 'nextdns') ? 'good' : ''), 'ov-adg-off');
+        </div>
+        ${nodeDnsNotice}`, bd((nd.dns_preset === 'adguard' || nd.dns_preset === 'nextdns') ? 'Active' : 'Off', (nd.dns_preset === 'adguard' || nd.dns_preset === 'nextdns') ? 'good' : ''), 'ov-adg-off');
 
       // AdGuard runs on the router only: show the router-side facts, no VPS telemetry.
       const adgRouterPanel = ipanel('shield', 'AdGuard Home (on this router)', `
@@ -794,7 +795,7 @@ export function registerGeneralPages(register) {
       const soState = !soRunning ? 'stopped' : (['cool', 'warm', 'hot'].includes(soRaw) ? soRaw : 'cool');
       const soLabel = { cool: 'Cool', warm: 'Warm', hot: 'Hot', stopped: 'Stopped' }[soState];
       const soTone = { cool: 'good', warm: 'warn', hot: 'crit', stopped: '' }[soState];
-      const soTemp = so.max_temp_c != null && Number.isFinite(Number(so.max_temp_c)) ? Number(so.max_temp_c) : null;
+      const soTemp = so.max_temp_c != null && Number.isFinite(Number(so.max_temp_c)) && Number(so.max_temp_c) > 0 ? Number(so.max_temp_c) : null;
       const soGovRaw = so.cpu_governor != null ? String(so.cpu_governor).trim() : '';
       const soGov = soGovRaw && soGovRaw.toUpperCase() !== 'N/A' ? soGovRaw : 'fixed';
       const soAvailKb = Number(so.mem_avail_kb);
@@ -1004,12 +1005,30 @@ export function registerGeneralPages(register) {
           if (ctx.alive()) applyNet(fresh);
         }, 2500);
       }
+      // Subtle mini latency heatmap strip inside the overview page (links to Network Doctor)
+      const histSamples = Array.isArray(netHist?.samples) ? netHist.samples : [];
+      const histOutages = Array.isArray(netHist?.outages) ? netHist.outages : [];
+      if (histSamples.length) {
+        let strip = el.querySelector('#ov-hm-strip');
+        if (!strip) {
+          strip = document.createElement('a');
+          strip.id = 'ov-hm-strip';
+          strip.href = '#doctor';
+          strip.className = 'oh-ov-hm';
+          el.appendChild(strip);
+        }
+        const cells = histSamples.slice(-28).map((s) => {
+          const cls = (!s.reachable || !s.ok) ? 'hm-down' : (!s.dns_ok ? 'hm-dns' : (s.latency_ms <= 40 ? 'hm-good' : (s.latency_ms <= 100 ? 'hm-mid' : (s.latency_ms <= 200 ? 'hm-warn' : 'hm-high'))));
+          return `<span class="oh-hm-cell ${cls}"></span>`;
+        }).join('');
+        strip.innerHTML = `<span class="hint" style="margin:0;white-space:nowrap">Latency (${histSamples.length})</span><span class="oh-ov-hm-bars">${cells}</span>${histOutages.length ? bd(`${histOutages.length} event${histOutages.length === 1 ? '' : 's'}`, 'warn') : bd('Stable', 'good')}`;
+      }
     };
 
     await renderView();
     let timer = null;
     let rateTimer = null;
-    // Light 2.5 s WAN-rate patcher: text, bar labels and sparkline only. No full re-render.
+    // Light WAN-rate patcher: text, bar labels and sparkline only. No full re-render.
     const paintRate = () => {
       const set = (id, txt) => { const n = el.querySelector(`#${id}`); if (n) n.textContent = txt; };
       set('ov-speed-total', rate.ready ? fmtSpeed(rate.rx + rate.tx) : MEASURING);
@@ -1022,7 +1041,8 @@ export function registerGeneralPages(register) {
     const rateTick = async () => {
       if (rateTimer) { clearTimeout(rateTimer); rateTimer = null; }
       if (!ctx.alive()) return;
-      if (document.hidden || !wanDevName) { rateTimer = setTimeout(rateTick, 5000); return; }
+      const pCfg = getPollingProfile();
+      if (document.hidden || !wanDevName) { rateTimer = setTimeout(rateTick, pCfg.overviewMs); return; }
       let gotFresh = false;
       try {
         const t0 = Date.now();
@@ -1034,14 +1054,14 @@ export function registerGeneralPages(register) {
           if (gotFresh) paintRate();
         }
       } catch { /* keep the slow full refresh */ }
-      if (ctx.alive()) rateTimer = setTimeout(rateTick, rate.ready ? 2500 : 800);
+      if (ctx.alive()) rateTimer = setTimeout(rateTick, rate.ready ? pCfg.rateMs : 800);
     };
     rateTick();
     const onVisible = () => { if (!document.hidden) rateTick(); };
     document.addEventListener('visibilitychange', onVisible);
     const poll = () => {
       if (!ctx.alive()) return;
-      timer = setTimeout(async () => { try { await renderView(); } finally { poll(); } }, 5000);
+      timer = setTimeout(async () => { try { await renderView(); } finally { poll(); } }, getPollingProfile().overviewMs);
     };
     poll();
     ctx.onCleanup(() => {

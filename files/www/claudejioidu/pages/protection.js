@@ -3,7 +3,7 @@
 // v3: dual-method left card + router/firewall Protection & Bypass Summary.
 import { uciGet, uciSet, uciCommit, fileExec, fileRead } from '../ubus.js?v=11';
 import { esc, ic, head, tg, adv, toast } from '../ui.js?v=9';
-import { safeCall } from './shared.js?v=17';
+import { safeCall } from './shared.js?v=19';
 import { ico, statusDot } from './icons.js?v=1';
 
 const nw = (t) => `<span class="nw">${esc(String(t))}</span>`;
@@ -56,16 +56,23 @@ export function registerProtectionPage(register) {
     };
 
     const load = async () => {
-      const [adgOv, adgLan, adgHome, extraRes, dnsSt] = await Promise.all([
+      const [adgOv, adgLan, adgHome, extraRes, dnsSt, profRaw] = await Promise.all([
         safeCall('adguard-overview', 'get'),
         safeCall('luci.adguard_lan', 'getStatus'),
         safeCall('jiohome', 'adguard_home_status'),
         safeCall('jiohome', 'extra_pkgs_status'),
         safeCall('jiohome', 'dns_status'),
+        fileRead('/etc/jiohome/profile').catch(() => ''),
       ]);
       const pkgMap = Object.fromEntries((extraRes?.packages || []).map((p) => [p.id, p]));
       const local = await Promise.all(LOCAL_DEFS.map((d) => probeLocal(d, pkgMap)));
       if (!ctx.alive()) return;
+
+      const profile = String(profRaw || '').trim().toLowerCase();
+      const isCoreNode = profile === 'core-node';
+      const isMicroNode = profile === 'micro-node';
+      const isLiteTier = isCoreNode || isMicroNode;
+      const tierLabel = isCoreNode ? 'Core-Node' : isMicroNode ? 'Micro-Node' : '';
 
       const adgReach = Boolean(adgOv && !adgOv.error && adgOv.protection_enabled !== undefined);
       const adgOn = adgReach && Boolean(adgOv.protection_enabled);
@@ -75,12 +82,14 @@ export function registerProtectionPage(register) {
       // unavailable, fall back to the VPS host flag from the LAN plugin.
       const mode = String(adgHome?.mode || adgLan?.adguard_mode || '').toLowerCase() === 'vps'
         || (!homeKnown && Boolean(adgLan?.adguard_configured)) ? 'vps' : 'local';
-      const methodLabel = mode === 'vps' ? 'Via VPS' : 'On Local';
+      const isLocalLan = mode === 'local' && Boolean(adgHome?.local_lan);
+      const methodLabel = mode === 'vps' ? 'Via VPS' : isLocalLan ? 'On Local (LAN)' : 'On Local';
       const localInstalled = Boolean(adgHome?.local_installed);
       const localRunning = Boolean(adgHome?.local_running);
       const localHost = String(adgHome?.host || '127.0.0.1').trim() || '127.0.0.1';
       const localPort = Number(adgHome?.port || adgLan?.adguard_port || 53);
       const localLabel = `${localHost}:${localPort}`;
+      const lanAdgRunning = Boolean(isLocalLan && ((adgReach && adgOv.running !== false) || adgHome?.reachable || localRunning));
       const vpsHost = String(adgHome?.vps_host || adgLan?.adguard_host || '').trim();
       const vpsPort = Number(adgHome?.port || adgLan?.adguard_port || 53);
       const vpsConfigured = vpsHost !== '' || Boolean(adgHome?.vps_configured) || Boolean(adgLan?.adguard_configured);
@@ -89,7 +98,7 @@ export function registerProtectionPage(register) {
         : 'Address not set';
       const tunnelUp = Boolean(adgLan?.wg_up ?? adgHome?.wg_up);
       const nftActive = Boolean(adgLan?.nft_rules_active ?? adgHome?.nft_rules_active);
-      const dnsOk = Boolean(adgLan?.adguard_dns_ok || (mode === 'vps' && adgHome?.reachable));
+      const dnsOk = Boolean(adgLan?.adguard_dns_ok || (mode === 'vps' && adgHome?.reachable) || (isLocalLan && adgReach));
       const hs = adgLan?.handshake_age_sec;
       const devs = Array.isArray(adgLan?.devices) ? adgLan.devices : [];
       const filtered = devs.filter((d) => d.adguard_enabled).length;
@@ -98,7 +107,7 @@ export function registerProtectionPage(register) {
       const blockedN = Number(adgOv?.num_blocked_filtering || 0);
       const rate = queries > 0 ? Math.round((blockedN / queries) * 1000) / 10 : 0;
       const vpsRunning = vpsConfigured && (lanKnown ? (tunnelUp && dnsOk) : Boolean(adgHome?.reachable));
-      const running = mode === 'vps' ? vpsRunning : localRunning;
+      const running = mode === 'vps' ? vpsRunning : (isLocalLan ? lanAdgRunning : localRunning);
       const activeLabel = mode === 'vps' ? vpsLabel : localLabel;
       const deviceText = `${filtered} of ${devs.length} LAN device${devs.length === 1 ? '' : 's'}`;
 
@@ -109,8 +118,14 @@ export function registerProtectionPage(register) {
         verdict = { k: 'warn', t: 'Status unavailable', d: 'The router did not answer the protection status calls. Try refreshing.' };
       } else if (mode === 'local') {
         if (!homeKnown) verdict = { k: 'warn', t: 'Local AdGuard status unavailable', d: 'The router did not answer the AdGuard Home status call. Try refreshing.' };
+        else if (isLocalLan && lanAdgRunning) {
+          if (!adgReach) verdict = { k: 'warn', t: `AdGuard Home (LAN · ${localHost}) is reachable, statistics unavailable`, d: 'DNS filtering is active on LAN, but the AdGuard Home API did not respond.' };
+          else if (!adgOn) verdict = { k: 'warn', t: `AdGuard protection is paused (${localHost})`, d: 'The LAN AdGuard Home service is running, but filtering is switched off inside AdGuard Home.' };
+          else verdict = { k: 'ok', t: `Protected by AdGuard Home (LAN · ${localHost})`, d: `DNS is filtered via your LAN AdGuard Home server (${localHost}). ${deviceText} use the per-device filter.` };
+        }
         else if (!localInstalled) verdict = { k: 'warn', t: 'AdGuard Home (local) is not installed', d: 'Install it from Software Packages, or switch to Via VPS in DNS & Ad Blocking.' };
-        else if (!localRunning) verdict = { k: 'crit', t: 'AdGuard Home (local) is not running', d: 'The local service is stopped, so router DNS is not being filtered by AdGuard.' };
+        else if (!localRunning && !isLocalLan) verdict = { k: 'crit', t: 'AdGuard Home (local) is not running', d: 'The local service is stopped, so router DNS is not being filtered by AdGuard.' };
+        else if (isLocalLan && !lanAdgRunning) verdict = { k: 'crit', t: `AdGuard Home (LAN · ${localHost}) is unreachable`, d: `Check that AdGuard Home is running on ${localHost} and allows API access from this router.` };
         else if (!adgReach) verdict = { k: 'warn', t: 'Local AdGuard is running, statistics unavailable', d: 'DNS filtering is active, but the AdGuard Home API did not respond.' };
         else if (!adgOn) verdict = { k: 'warn', t: 'AdGuard protection is paused', d: 'The local service is running, but filtering is switched off inside AdGuard Home.' };
         else verdict = { k: 'ok', t: 'Protected by AdGuard Home (local)', d: `DNS is filtered on this router. ${deviceText} use the per-device filter.` };
@@ -128,9 +143,11 @@ export function registerProtectionPage(register) {
       const localState = !homeKnown ? 'No data'
         : mode === 'vps'
           ? (localInstalled ? (localRunning ? 'Running (standby)' : 'Installed (VPS active)') : 'Standby (using VPS)')
-          : (!localInstalled ? 'Not installed' : localRunning ? 'Running' : 'Not running');
-      const localStepKind = !homeKnown ? 'na' : localRunning ? 'ok' : localInstalled ? 'crit' : 'na';
-      const localFilterKind = !homeKnown || !localRunning ? 'na' : !adgReach ? 'na' : adgOn ? 'ok' : 'warn';
+          : isLocalLan
+            ? (lanAdgRunning ? `Running on LAN (${localHost})` : `Unreachable (${localHost})`)
+            : (!localInstalled ? 'Not installed' : localRunning ? 'Running' : 'Not running');
+      const localStepKind = !homeKnown ? 'na' : running ? 'ok' : (localInstalled || isLocalLan) ? 'crit' : 'na';
+      const localFilterKind = !homeKnown || !running ? 'na' : !adgReach ? 'na' : adgOn ? 'ok' : 'warn';
       const chain = mode === 'vps'
         ? `<ol class="np-chain" aria-label="DNS path">
             ${step('ok', 'chip', 'Router', vpsConfigured ? `Forwards LAN DNS to ${esc(vpsLabel)}${nftActive ? ' · nftables active' : ''}` : 'Waiting for a VPS AdGuard address')}
@@ -139,9 +156,9 @@ export function registerProtectionPage(register) {
             ${step(!adgReach ? 'na' : adgOn ? 'ok' : 'warn', 'shield', 'Filtering', !adgReach ? 'API unreachable' : adgOn ? `Protection on${adgOv.version ? ` · ${esc(adgOv.version)}` : ''}` : 'Paused')}
           </ol>`
         : `<ol class="np-chain" aria-label="DNS path">
-            ${step('ok', 'chip', 'Router', 'LAN DNS is handled by dnsmasq on this router')}
+            ${step('ok', 'chip', 'Router', isLocalLan ? `Uses LAN AdGuard Home (${esc(localHost)}) for DNS filtering` : 'LAN DNS is handled by dnsmasq on this router')}
             ${step(localStepKind, 'shield', `AdGuard Home · ${esc(localLabel)}`, localState)}
-            ${step(localFilterKind, 'block', 'Filtering', !homeKnown ? 'No data' : !localRunning ? 'Unavailable while stopped' : !adgReach ? 'API unreachable' : adgOn ? 'Protection on' : 'Paused')}
+            ${step(localFilterKind, 'block', 'Filtering', !homeKnown ? 'No data' : !running ? 'Unavailable while stopped' : !adgReach ? 'API unreachable' : adgOn ? 'Protection on' : 'Paused')}
           </ol>`;
 
       const showStats = running && adgReach;
@@ -156,11 +173,12 @@ export function registerProtectionPage(register) {
       const nextStep = !lanKnown && !homeKnown ? 'Refresh to read the protection status again.'
         : mode === 'local'
           ? !homeKnown ? 'Refresh to read the local AdGuard status again.'
-            : !localInstalled ? 'Install AdGuard Home from Software Packages, or choose Via VPS in DNS & Ad Blocking.'
-              : !localRunning ? 'Start AdGuard Home on this router, then refresh.'
-                : !adgReach ? 'Check the AdGuard Home API address and login.'
-                  : !adgOn ? 'Turn protection back on in AdGuard Home.'
-                    : 'No action needed.'
+            : isLocalLan && !lanAdgRunning ? `Check that AdGuard Home is running on ${localHost} and allows API access from this router.`
+              : !isLocalLan && !localInstalled ? 'Install AdGuard Home from Software Packages, or choose Via VPS in DNS & Ad Blocking.'
+                : !isLocalLan && !localRunning ? 'Start AdGuard Home on this router, then refresh.'
+                  : !adgReach ? 'Check the AdGuard Home API address and login.'
+                    : !adgOn ? 'Turn protection back on in AdGuard Home.'
+                      : 'No action needed.'
           : !vpsConfigured ? 'Set the VPS AdGuard DNS IP or hostname in DNS & Ad Blocking, and configure wg_vps in VPN & Tailscale.'
             : !tunnelUp ? 'Check the wg_vps tunnel and the VPS, or pick another DNS preset for now.'
               : !dnsOk ? 'Restart AdGuard Home on the VPS, then refresh.'
@@ -171,7 +189,7 @@ export function registerProtectionPage(register) {
       const adgCard = `<section class="panel gcard np-main">
         <div class="gc-top"><div class="devicon">${ic('shield')}</div><b>AdGuard Home on VPS / On Local</b></div>
         <div class="np-method"><span class="np-method-k">Configured method</span><span class="badge ${mode === 'vps' ? 'acc' : ''}">${methodLabel}</span><span class="statechip np-st ${running ? 'on' : 'off'}">${ic(running ? 'check' : 'x')}${running ? 'Running' : 'Not running'}</span></div>
-        <p class="gc-desc">${mode === 'vps' ? 'AdGuard Home runs on your VPS and is reached privately through <code>wg_vps</code>.' : 'AdGuard Home runs on this router; LAN DNS stays local and does not depend on the VPS tunnel.'}</p>
+        <p class="gc-desc">${mode === 'vps' ? 'AdGuard Home runs on your VPS and is reached privately through <code>wg_vps</code>.' : isLocalLan ? `AdGuard Home runs on your LAN host (<code>${esc(localHost)}</code>); DNS stays on your local network.` : 'AdGuard Home runs on this router; LAN DNS stays local and does not depend on the VPS tunnel.'}</p>
         ${chain}
         ${stats}
         ${verdict.k === 'ok' ? '' : `<p class="np-note">${ico('alert')}${esc(nextStep)}</p>`}
@@ -193,7 +211,7 @@ export function registerProtectionPage(register) {
       const layerState = (id) => {
         const s = local.find((x) => x.id === id);
         if (!s) return { label: 'Unknown', cls: '' };
-        if (!s.installed) return { label: 'Not installed', cls: '' };
+        if (!s.installed) return { label: isLiteTier ? `Not installed (${tierLabel})` : 'Not installed', cls: '' };
         return s.enabled ? { label: 'Active', cls: 'good' } : { label: 'Off', cls: '' };
       };
       const adblockState = layerState('adblock');
@@ -204,16 +222,18 @@ export function registerProtectionPage(register) {
       const localText = !homeKnown ? 'No data'
         : mode === 'vps'
           ? (localInstalled ? (localRunning ? 'Running' : 'Standby') : 'VPS active')
-          : (!localInstalled ? 'Not installed' : localRunning ? 'Running' : 'Not running');
-      const localSub = mode === 'vps' && !localInstalled ? ' · local binary not needed' : ` · port ${localPort}`;
-      const localChipClass = localRunning ? 'on' : (mode === 'vps' && !localInstalled ? 'na' : 'off');
+          : isLocalLan
+            ? (lanAdgRunning ? 'Running (LAN)' : 'Unreachable')
+            : (!localInstalled ? 'Not installed' : localRunning ? 'Running' : 'Not running');
+      const localSub = mode === 'vps' && !localInstalled ? ' · local binary not needed' : isLocalLan ? ` · ${localHost}:${localPort}` : ` · port ${localPort}`;
+      const localChipClass = running && mode === 'local' ? 'on' : localRunning ? 'on' : (mode === 'vps' && !localInstalled ? 'na' : 'off');
       const summaryCard = `<section class="panel gcard np-summary">
         <div class="gc-top"><div class="devicon">${ic('block')}</div><b>Protection &amp; Bypass Summary</b></div>
         <p class="gc-desc">Router, firewall and device-filter state — readable even when AdGuard or NextDNS analytics are unavailable.</p>
         <div class="np-sum-rows">
           ${sumRow('Method / state', `<span class="badge ${mode === 'vps' ? 'acc' : ''}">${methodLabel}</span> <span class="statechip np-st ${running ? 'on' : 'off'}">${ic(running ? 'check' : 'x')}${running ? 'Running' : 'Not running'}</span>`)}
           ${sumRow('WireGuard · wg_vps', `<span class="statechip np-st ${tunnelUp ? 'on' : 'off'}">${ic(tunnelUp ? 'check' : 'x')}${wgText}</span>`, mode === 'vps' && hs != null ? ` · Handshake ${hs}s ago` : '')}
-          ${sumRow('Local AdGuard', `<span class="statechip np-st ${localChipClass}">${ic(localRunning ? 'check' : mode === 'vps' && !localInstalled ? 'shield' : 'x')}${localText}</span>`, localSub)}
+          ${sumRow('Local AdGuard', `<span class="statechip np-st ${localChipClass}">${ic((running && mode === 'local') || localRunning ? 'check' : mode === 'vps' && !localInstalled ? 'shield' : 'x')}${localText}</span>`, localSub)}
           ${sumRow('Devices filtered', `<b>${filtered}</b> of ${devs.length}`, ` · ${bypassed} bypassed${nftActive ? ' · nftables active' : ''}`)}
           ${sumRow('Local layers', `<span class="np-badge-row"><span class="badge ${adblockState.cls}">Adblock ${adblockState.label}</span><span class="np-sep">·</span><span class="badge ${banipState.cls}">BanIP ${banipState.label}</span></span>`, ` · ${activeLocalLayers} of 2 active`)}
           ${sumRow('Upstream', esc(upstreamValue), upstreamSub)}
@@ -227,14 +247,15 @@ export function registerProtectionPage(register) {
 
       const localCard = (s) => {
         const st = !s.installed ? (s.hasConfig || s.hasInit ? 'partial' : 'na') : s.enabled ? 'on' : 'off';
-        const label = { na: 'Not installed', partial: 'Incomplete install', on: 'Active', off: 'Off' }[st];
+        const label = { na: isLiteTier ? `Not installed (${tierLabel} edition)` : 'Not installed', partial: 'Incomplete install', on: 'Active', off: 'Off' }[st];
+        const liteNote = st === 'na' && isLiteTier ? `<p class="np-note info">Package not installed due to ${esc(tierLabel)} edition (kept out to protect RAM and flash).</p>` : '';
         const note = st === 'partial' ? `<p class="np-note">${ico('alert')}${s.hasConfig ? 'Settings exist but the service script is missing.' : 'The service script exists but there are no settings.'} Reinstall the package.</p>` : '';
         const overlap = s.id === 'adblock' && s.enabled && verdict.k === 'ok' ? '<p class="np-note info">AdGuard Home already filters DNS. Running both is allowed but usually unnecessary.</p>' : '';
         return `<section class="panel gcard">
           <div class="gc-top"><div class="devicon">${ic(LOCAL_ICON[s.id] || 'shield')}</div><b>${esc(s.label)}</b>${s.installed ? tg(s.enabled, '', s.label, `data-aid="${esc(s.id)}" ${busy.has(s.id) ? 'disabled' : ''}`) : ''}</div>
-          <p class="gc-desc">${esc(s.desc)}</p>${note}${overlap}
+          <p class="gc-desc">${esc(s.desc)}</p>${liteNote}${note}${overlap}
           <div class="gc-meta"><span class="statechip np-st ${st === 'on' ? 'on' : st === 'off' ? 'off' : 'na'}">${ic(st === 'on' ? 'check' : st === 'off' ? 'x' : 'down')}${label}</span>
-            ${st === 'na' || st === 'partial' ? `<a class="btn sm" href="#software">${ic('plus')} ${st === 'na' ? 'Install package' : 'Manage package'}</a>` : ''}</div>
+            ${(st === 'na' && !isLiteTier) || st === 'partial' ? `<a class="btn sm" href="#software">${ic('plus')} ${st === 'na' ? 'Install package' : 'Manage package'}</a>` : ''}</div>
         </section>`;
       };
 

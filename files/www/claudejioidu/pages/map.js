@@ -2,7 +2,7 @@
 import { ubusCall } from '../ubus.js?v=11';
 import { esc, ic, head, panel, tiles, kv, btn, bd, sigHtml, deviceIcon, fmtBytes, fmtSpeed, fmtDur, toast } from '../ui.js?v=9';
 import { statusDot, ico } from './icons.js?v=1';
-import { safeCall, fetchSnapshot, promptModal, getMeshNodeState, meshNodeLockCard } from './shared.js?v=17';
+import { safeCall, fetchSnapshot, promptModal, getMeshNodeState, meshNodeLockCard } from './shared.js?v=19';
 
 export function registerMapPage(register) {
   register('map', async (el, ctx) => {

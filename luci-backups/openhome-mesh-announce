@@ -178,6 +178,111 @@ if body.action == "sync_wifi" then
     return
 end
 
+-- ---- Mode 1b: Authenticated Controller -> Node unique MAC assignment (fixes cloned-MAC collisions) ----
+if body.action == "fix_mac" then
+    local role = uci_get("jiohome_mesh.state.role")
+    if role ~= "node" then
+        reply("403 Forbidden", { ok = false, error = "Target router is not in Mesh Node mode" })
+        return
+    end
+    if uci_get("jiohome_mesh.sync.allow") == "0" then
+        reply("403 Forbidden", { ok = false, error = "Main Router sync is disabled on this Node" })
+        return
+    end
+    local expected_pin = uci_get("jiohome_mesh.sync.pin")
+    local got_pin = trim(body.pin or "")
+    if not got_pin:match("^%d%d%d%d%d%d$") or not const_eq(expected_pin, got_pin) then
+        os.execute("sleep 1")
+        reply("403 Forbidden", { ok = false, error = "Invalid 6-digit Pairing PIN" })
+        return
+    end
+
+    local old_mac = trim(cmd_out("cat /sys/class/net/br-lan/address 2>/dev/null")):lower()
+    local avoid = {}
+    if old_mac ~= "" then avoid[old_mac] = true end
+    if type(body.avoid_mac) == "string" and body.avoid_mac ~= "" then
+        avoid[body.avoid_mac:lower()] = true
+    end
+
+    local function gen_unique_base()
+        for _ = 1, 16 do
+            local hex = trim(cmd_out("dd if=/dev/urandom bs=5 count=1 2>/dev/null | hexdump -v -e '1/1 \"%02x\"' 2>/dev/null"))
+            if #hex < 10 then
+                math.randomseed(os.time() + (#tostring(math.random()) * 97))
+                hex = string.format("%02x%02x%02x%02x%02x", math.random(0, 255), math.random(0, 255), math.random(0, 255), math.random(0, 255), math.random(0, 255))
+            end
+            local b0 = tonumber(hex:sub(1, 2), 16) or 0x02
+            -- Set IEEE locally-administered unicast bits (bit1=1, bit0=0)
+            b0 = (math.floor(b0 / 4) * 4) + 2
+            local pfx = string.format("%02x:%s:%s:%s:%s", b0, hex:sub(3, 4), hex:sub(5, 6), hex:sub(7, 8), hex:sub(9, 10))
+            local cand_lan = pfx .. ":11"
+            if not avoid[cand_lan] then
+                return pfx
+            end
+        end
+        return "ea:a7:c2:ab:a0"
+    end
+
+    local pfx = gen_unique_base()
+    local wan_mac = pfx .. ":10"
+    local lan_mac = pfx .. ":11"
+
+    -- Update br-lan, lan*, and wan device sections in /etc/config/network
+    local nshow = cmd_out("uci -q show network 2>/dev/null")
+    for line in nshow:gmatch("[^\r\n]+") do
+        local sec, dname = line:match("^network%.([^.=]+)%.name='([^']+)'$")
+        if sec and dname then
+            if dname == "br-lan" or dname:match("^lan%d+$") then
+                uci_set("network." .. sec .. ".macaddr", lan_mac)
+            elseif dname == "wan" then
+                uci_set("network." .. sec .. ".macaddr", wan_mac)
+            end
+        end
+    end
+    os.execute("uci -q commit network >/dev/null 2>&1")
+
+    -- Assign unique BSSIDs to each non-mesh AP interface in /etc/config/wireless
+    local wshow = cmd_out("uci -q show wireless 2>/dev/null")
+    local wifi_macs = {}
+    local idx = 0x12
+    for line in wshow:gmatch("[^\r\n]+") do
+        local sec = line:match("^wireless%.([^.=]+)=wifi%-iface$")
+        if sec and sec ~= "mesh0" and uci_get("wireless." .. sec .. ".mode") == "ap" then
+            local bssid = string.format("%s:%02x", pfx, idx)
+            uci_set("wireless." .. sec .. ".macaddr", bssid)
+            wifi_macs[sec] = bssid
+            idx = idx + 1
+        end
+    end
+    os.execute("uci -q commit wireless >/dev/null 2>&1")
+
+    -- Refresh /www/openhome-node.json immediately with the new LAN MAC
+    local nj = io.open("/www/openhome-node.json", "r")
+    if nj then
+        local raw_n = nj:read("*a") or ""
+        nj:close()
+        local okn, parsed_n = pcall(json.parse, raw_n)
+        if okn and type(parsed_n) == "table" then
+            parsed_n.mac = lan_mac:upper()
+            parsed_n.ts = os.time()
+            local nw = io.open("/www/openhome-node.json", "w")
+            if nw then nw:write(json.stringify(parsed_n)); nw:close() end
+        end
+    end
+
+    -- Use wifi down/up (not wifi reload) because drivers like mt76 ignore new BSSID macaddr on reload.
+    os.execute("(sleep 1; /etc/init.d/network reload >/dev/null 2>&1; wifi down >/dev/null 2>&1; sleep 1; wifi up >/dev/null 2>&1; sleep 2; [ -x /etc/init.d/usteer ] && /etc/init.d/usteer restart >/dev/null 2>&1) >/dev/null 2>&1 &")
+
+    reply("200 OK", {
+        ok = true,
+        old_mac = old_mac:upper(),
+        mac = lan_mac:upper(),
+        wan_mac = wan_mac:upper(),
+        wifi_macs = wifi_macs,
+    })
+    return
+end
+
 -- ---- Mode 2: Standard LAN Node announcement into Client Monitor ----
 local ip = tostring(body.ip or remote)
 if ip ~= remote then ip = remote end

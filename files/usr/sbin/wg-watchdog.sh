@@ -74,14 +74,26 @@ read_cfg() {
             fi
             if [ "$UMODE" = "local" ]; then
                 MODE="adguard_local"
-                ADGUARD_IP="127.0.0.1"
+                LH=$(uci -q get jiohome_dns.settings.adguard_host 2>/dev/null || echo "")
+                if [ -z "$LH" ] && [ -r "$CFG_FILE" ]; then
+                    LH=$(jsonfilter -i "$CFG_FILE" -e '@.dns_ip' 2>/dev/null || echo "")
+                fi
+                case "$LH" in ''|*'<'*|'127.0.0.1') ADGUARD_IP="127.0.0.1" ;; *) ADGUARD_IP="$LH" ;; esac
                 ADGUARD_PORT=$(uci -q get jiohome_dns.settings.adguard_port 2>/dev/null || echo "")
                 if [ -z "$ADGUARD_PORT" ] && [ -r "$CFG_FILE" ]; then
                     ADGUARD_PORT=$(jsonfilter -i "$CFG_FILE" -e '@.port' 2>/dev/null || echo "")
                 fi
-                case "$ADGUARD_PORT" in ''|*[!0-9]*) ADGUARD_PORT="5335" ;; esac
-                [ "$ADGUARD_PORT" -ge 1 ] && [ "$ADGUARD_PORT" -le 65535 ] || ADGUARD_PORT="5335"
-                PRIMARY_LINE="server=127.0.0.1#$ADGUARD_PORT"
+                case "$ADGUARD_PORT" in
+                    ''|*[!0-9]*)
+                        if [ "$ADGUARD_IP" = "127.0.0.1" ]; then ADGUARD_PORT="5335"; else ADGUARD_PORT="53"; fi
+                        ;;
+                esac
+                [ "$ADGUARD_PORT" -ge 1 ] && [ "$ADGUARD_PORT" -le 65535 ] || ADGUARD_PORT="53"
+                if [ "$ADGUARD_IP" = "127.0.0.1" ] || [ "$ADGUARD_PORT" != "53" ]; then
+                    PRIMARY_LINE="server=$ADGUARD_IP#$ADGUARD_PORT"
+                else
+                    PRIMARY_LINE="server=$ADGUARD_IP"
+                fi
                 return 0
             fi
             MODE="adguard_vps"
@@ -100,10 +112,19 @@ read_cfg() {
             JMODE=$(jsonfilter -i "$CFG_FILE" -e '@.mode' 2>/dev/null || echo "")
             if [ "$EN" = "true" ] && [ "$JMODE" = "local" ]; then
                 MODE="adguard_local"
-                ADGUARD_IP="127.0.0.1"
-                ADGUARD_PORT=$(jsonfilter -i "$CFG_FILE" -e '@.port' 2>/dev/null || echo "5335")
-                case "$ADGUARD_PORT" in ''|*[!0-9]*) ADGUARD_PORT="5335" ;; esac
-                PRIMARY_LINE="server=127.0.0.1#$ADGUARD_PORT"
+                LH=$(jsonfilter -i "$CFG_FILE" -e '@.dns_ip' 2>/dev/null || echo "127.0.0.1")
+                case "$LH" in ''|*'<'*|'127.0.0.1') ADGUARD_IP="127.0.0.1" ;; *) ADGUARD_IP="$LH" ;; esac
+                ADGUARD_PORT=$(jsonfilter -i "$CFG_FILE" -e '@.port' 2>/dev/null || echo "")
+                case "$ADGUARD_PORT" in
+                    ''|*[!0-9]*)
+                        if [ "$ADGUARD_IP" = "127.0.0.1" ]; then ADGUARD_PORT="5335"; else ADGUARD_PORT="53"; fi
+                        ;;
+                esac
+                if [ "$ADGUARD_IP" = "127.0.0.1" ] || [ "$ADGUARD_PORT" != "53" ]; then
+                    PRIMARY_LINE="server=$ADGUARD_IP#$ADGUARD_PORT"
+                else
+                    PRIMARY_LINE="server=$ADGUARD_IP"
+                fi
                 return 0
             elif [ "$EN" = "true" ] || [ "$JMODE" = "vps" ]; then
                 MODE="adguard_vps"
@@ -307,9 +328,13 @@ primary_healthy() {
             dns_works_port 127.0.0.1 5053
             ;;
         adguard_local)
-            restart_local_adguard_once || true
-            pgrep -f '[/](opt/AdGuardHome/)?AdGuardHome' >/dev/null 2>&1 || return 1
-            dns_works_port 127.0.0.1 "$ADGUARD_PORT"
+            if [ -n "$ADGUARD_IP" ] && [ "$ADGUARD_IP" != "127.0.0.1" ]; then
+                dns_works_port "$ADGUARD_IP" "$ADGUARD_PORT"
+            else
+                restart_local_adguard_once || true
+                pgrep -f '[/](opt/AdGuardHome/)?AdGuardHome' >/dev/null 2>&1 || return 1
+                dns_works_port 127.0.0.1 "$ADGUARD_PORT"
+            fi
             ;;
         adguard_vps)
             wg_route_up || return 1

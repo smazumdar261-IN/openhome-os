@@ -22,9 +22,10 @@ end
 
 local function is_secret_key(k)
     local low = tostring(k or ""):lower()
+    local leaf = low:match("([^%.]+)$") or low
     for _, tok in ipairs({ "password", "pass", "psk", "secret", "token", "private", "api_key", "apikey", "key" }) do
-        if low == tok or low:find(tok, 1, true) then
-            if low == "key" or low:match("^key%d$") or tok ~= "key" or low:find("_key", 1, true) then
+        if leaf == tok or leaf:find(tok, 1, true) then
+            if leaf == "key" or leaf:match("^key%d+$") or tok ~= "key" or leaf:find("_key", 1, true) then
                 return true
             end
         end

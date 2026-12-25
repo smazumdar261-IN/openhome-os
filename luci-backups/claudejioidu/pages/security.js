@@ -1,7 +1,7 @@
 // Security pages: adguard-lan, vpn (WireGuard / Tailscale / OpenVPN), security (Firewall / Port Forward / UPnP / DMZ)
 import { ubusCall, uciGet, uciSet, uciAdd, uciDelete, uciCommit, fileExec } from '../ubus.js?v=11';
 import { esc, ic, head, panel, row, inp, sel, tg, acts, tiles, kv, adv, seg, tbl, btn, bd, deviceIcon, fmtBytes, toast, openModal } from '../ui.js?v=9';
-import { safeCall, safeUci, confirmModal } from './shared.js?v=17';
+import { safeCall, safeUci, confirmModal } from './shared.js?v=19';
 import { ico, iconBtn, deviceIconSvg } from './icons.js?v=5';
 
 const getSid = () => { try { return sessionStorage.getItem('untangled-session') || ''; } catch { return ''; } };
@@ -88,12 +88,14 @@ export function registerSecurityPages(register) {
       const isNd = tab === 'nextdns';
       const ndInfo = nd?.nextdns || {};
       const isLocal = String(adgHome?.mode || ag?.adguard_mode || '') === 'local';
-      const agHost = String(ag?.adguard_host || (isLocal ? adgHome?.host : adgHome?.vps_host) || '').trim();
-      const agConfigured = Boolean(isLocal ? adgHome?.local_installed : (ag?.adguard_configured || adgHome?.vps_configured || agHost));
+      const agHost = String(ag?.adguard_host || (isLocal ? (adgHome?.local_host || adgHome?.host) : adgHome?.vps_host) || '').trim();
+      const agPort = Number(ag?.adguard_port || adgHome?.port) || (isLocal && agHost === '127.0.0.1' ? 5335 : 53);
+      const isLanNode = isLocal && agHost !== '' && agHost !== '127.0.0.1';
+      const agConfigured = Boolean(isLocal ? (isLanNode || adgHome?.local_installed) : (ag?.adguard_configured || adgHome?.vps_configured || agHost));
       const agServer = agConfigured && agHost ? agHost : 'Not configured';
       const bypassDns = nd?.bypass_dns || '—';
       const wgUp = Boolean(ag?.wg_up ?? adgHome?.wg_up);
-      const dnsOk = Boolean(ag?.adguard_dns_ok || (isLocal ? adgHome?.local_running : adgHome?.reachable));
+      const dnsOk = Boolean(ag?.adguard_dns_ok || (isLocal ? (isLanNode ? adgHome?.reachable : adgHome?.local_running) : adgHome?.reachable));
       const nftNote = ag?.nft_rules_active ? ` · nftables (${ag.nft_elements || 0})` : '';
 
       const actions = isNd
@@ -102,10 +104,10 @@ export function registerSecurityPages(register) {
 
       const adgTiles = tiles([
         isLocal
-          ? ['Local AdGuard', adgHome?.local_running ? 'Running' : (adgHome?.local_installed ? 'Stopped' : 'Not installed'), `${agHost ? `${esc(agHost)}:${adgHome?.port || 5335}` : 'Local mode'}${nftNote}`]
+          ? ['Local AdGuard', dnsOk ? 'Running' : (isLanNode ? 'Unreachable' : (adgHome?.local_installed ? 'Stopped' : 'Not installed')), `${agHost ? `${esc(agHost)}:${agPort}` : 'Local mode'}${isLanNode ? ' · LAN node' : ''}${nftNote}`]
           : ['WireGuard VPS tunnel', wgUp ? 'Connected' : 'Down', `${agConfigured ? (dnsOk ? `DNS ${esc(agServer)} OK` : `DNS ${esc(agServer)} unreachable`) : 'VPS IP not configured'}${ag?.handshake_age_sec != null ? ` · ${ag.handshake_age_sec}s ago` : ''}${nftNote}`],
         ['Protected devices', `${all.filter((d) => isOn(d)).length} / ${all.length}`, ag?.router_using_adguard ? 'Router upstream active' : `ONT DNS ${esc(ag?.ont_dns || '—')}`],
-        ['Total DNS queries (24h)', Number(ov?.num_dns_queries || 0).toLocaleString(), `VPS ${esc(ov?.version || 'v1.0.0')}`],
+        ['Total DNS queries (24h)', Number(ov?.num_dns_queries || 0).toLocaleString(), `${isLocal ? (isLanNode ? `LAN node ${esc(agHost)}` : 'Local') : 'VPS'} ${esc(ov?.version || '')}`.trim()],
         ['Blocked ads/trackers', Number(ov?.num_blocked_filtering || 0).toLocaleString(), ov?.protection_enabled ? 'Protection on' : 'Paused'],
       ]);
 
@@ -128,7 +130,9 @@ export function registerSecurityPages(register) {
 
       el.innerHTML = `<div class="secwrap wf2 ddf">${head('Device DNS Filter', isNd
         ? 'Per-device NextDNS filtering through the shared router proxy — one profile, no per-device portal setup.'
-        : 'Per-device DNS routing through your VPS AdGuard Home over WireGuard (wg_vps).', 'Security', actions)}
+        : isLocal
+          ? `Per-device DNS routing through your local AdGuard Home${agHost ? ` (${esc(agHost)})` : ''}.`
+          : 'Per-device DNS routing through your VPS AdGuard Home over WireGuard (wg_vps).', 'Security', actions)}
         <div class="ddf-tabs">${seg('data-ddf-tab', [['adguard', 'AdGuard'], ['nextdns', 'NextDNS']], tab)}</div>
         ${isNd && nd && !ndInfo.active ? `<div class="ddf-note"><b>NextDNS is not the active DNS right now.</b> Devices use the router's current provider; bypass rules still apply. Turn on NextDNS in <a href="#dns">DNS &amp; Ad Blocking</a> to filter with the profile above.</div>` : ''}
         ${isNd ? ndTiles : adgTiles}

@@ -6,6 +6,7 @@
         "openwrt.services": [
           "sys_overview",
           "doctor_report",
+          "compat_report",
           "init_list",
           "proc_list",
           "led_list",

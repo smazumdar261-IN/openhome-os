@@ -2,7 +2,7 @@
 // Backend/ubus contracts are unchanged (luci.clientmonitor, openwrt.services wol_wake, uci dhcp/firewall).
 import { ubusCall, uciGet, uciSet, uciAdd, uciDelete, uciCommit, fileExec } from '../ubus.js?v=11';
 import { esc, ic, head, panel, row, inp, sel, tg, seg, tbl, bd, sigHtml, deviceIcon, fmtBytes, toast, openModal } from '../ui.js?v=9';
-import { safeCall, safeUci, fetchSnapshot, confirmModal, promptModal, getMeshNodeState, meshNodeLockCard } from './shared.js?v=17';
+import { safeCall, safeUci, fetchSnapshot, confirmModal, promptModal, getMeshNodeState, meshNodeLockCard, getPollingProfile } from './shared.js?v=19';
 import { createLiveChart } from './livechart.js?v=1';
 import { ico, iconBtn, statusDot, deviceIconSvg, DEVICE_ICONS, DEVICE_ICON_LABELS } from './icons.js?v=5';
 
@@ -828,13 +828,13 @@ export function registerClientPages(register) {
       if (!ctx.alive()) return;
       fullTimer = setTimeout(async () => {
         try { if (tab === 'list' && !document.hidden) await load(true); } catch { /* keep polling */ } finally { fullLoop(); }
-      }, FULL_POLL_MS);
+      }, getPollingProfile().clientFullMs);
     };
     const liveLoop = () => {
       if (!ctx.alive()) return;
       liveTimer = setTimeout(async () => {
         try { if (tab === 'list' && !document.hidden) await pollLive(); } catch { /* keep polling */ } finally { liveLoop(); }
-      }, LIVE_POLL_MS);
+      }, getPollingProfile().clientLiveMs);
     };
     const onVisible = () => { if (!document.hidden && tab === 'list' && ctx.alive()) pollLive(); };
     document.addEventListener('visibilitychange', onVisible);

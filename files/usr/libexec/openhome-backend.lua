@@ -224,98 +224,622 @@ local function sqm_resume_after_test(paused)
     cmd_out("/etc/init.d/sqm start 2>&1")
 end
 
+local ST = {}
+ST.ST_LOCKDIR = "/tmp/jiohome-speedtest.lockdir"
+ST.ST_LOCK_PID = ST.ST_LOCKDIR .. "/pid"
+ST.ST_STATE = "/tmp/jiohome-speedtest-state.json"
+ST.ST_LAST = "/tmp/jiohome-speedtest.json"
+ST.ST_CANCEL = "/tmp/jiohome-speedtest.cancel"
+ST.ST_HIST = "/tmp/jiohome-speedtest-history.json"
+ST.ST_PIDFILE = "/tmp/jiohome-speedtest.pids"
+ST.ST_SQM_SAVE = "/tmp/jiohome-speedtest-sqm.state"
+
+function ST.st_is_finite_pos(n)
+    return type(n) == "number" and n == n and n > 0 and n < 1e9
+end
+
+function ST.st_is_finite_nonneg(n)
+    return type(n) == "number" and n == n and n >= 0 and n < 1e9
+end
+
+function ST.st_write_json_atomic(path, tbl)
+    local tmp = path .. ".tmp." .. tostring(now()) .. "." .. tostring(math.random(1000, 9999))
+    if write_file(tmp, json.stringify(tbl or {})) then
+        cmd_out("mv -f " .. shq(tmp) .. " " .. shq(path))
+        return true
+    end
+    cmd_out("rm -f " .. shq(tmp))
+    return false
+end
+
+function ST.st_read_json(path)
+    local raw = read_file(path)
+    if not raw or raw == "" then return nil end
+    local ok, parsed = pcall(json.parse, raw)
+    if ok and type(parsed) == "table" then return parsed end
+    return nil
+end
+
+function ST.st_pid_alive(pid)
+    pid = tostring(pid or ""):match("^(%d+)$")
+    if not pid then return false end
+    return cmd_rc("kill -0 " .. pid .. " 2>/dev/null") == 0
+end
+
+function ST.st_release_lock()
+    cmd_out("rm -rf " .. shq(ST.ST_LOCKDIR))
+end
+
+function ST.st_save_and_pause_sqm()
+    local sec = sqm_section()
+    if not sec then return false end
+    if uci_get("sqm." .. sec .. ".enabled") ~= "1" then return false end
+    local iface_name = uci_get("sqm." .. sec .. ".interface") or wan_device() or ""
+    local was_live = (iface_name ~= "" and (sqm_qdisc_live(iface_name) or read_file("/var/run/sqm/" .. iface_name .. ".state") ~= nil))
+    if not was_live then return false end
+    write_file(ST.ST_SQM_SAVE, "1\n")
+    cmd_out("/etc/init.d/sqm stop >/dev/null 2>&1 || true")
+    cmd_out("sleep 1")
+    return true
+end
+
+function ST.st_restore_sqm_from_saved()
+    local flag = trim(read_file(ST.ST_SQM_SAVE) or "")
+    if flag == "1" then
+        cmd_out("/etc/init.d/sqm start >/dev/null 2>&1 || true")
+        cmd_out("rm -f " .. shq(ST.ST_SQM_SAVE))
+        return true
+    end
+    cmd_out("rm -f " .. shq(ST.ST_SQM_SAVE))
+    return false
+end
+
+function ST.st_lock_active()
+    if cmd_rc("[ -d " .. shq(ST.ST_LOCKDIR) .. " ]") ~= 0 then
+        return false, nil
+    end
+    local pid = trim(read_file(ST.ST_LOCK_PID) or ""):match("^(%d+)$")
+    if pid and ST.st_pid_alive(pid) then
+        return true, pid
+    end
+    -- Reclaim stale lock directory from a crashed worker, restoring SQM if needed
+    local st = ST.st_read_json(ST.ST_STATE)
+    local restored = ST.st_restore_sqm_from_saved()
+    ST.st_release_lock()
+    cmd_out("rm -f " .. shq(ST.ST_PIDFILE) .. " " .. shq(ST.ST_CANCEL))
+    if st and st.running then
+        st.running = false
+        st.ok = false
+        st.phase = "error"
+        st.progress_pct = 100
+        st.error = st.error or "Previous speed test stopped unexpectedly."
+        st.message = st.error
+        st.sqm_restored = restored
+        st.finished_at = now()
+        ST.st_write_json_atomic(ST.ST_STATE, st)
+    end
+    return false, nil
+end
+
+function ST.st_acquire_lock(pid_str)
+    for _ = 1, 2 do
+        if cmd_rc("mkdir " .. shq(ST.ST_LOCKDIR) .. " 2>/dev/null") == 0 then
+            write_file(ST.ST_LOCK_PID, tostring(pid_str or "") .. "\n")
+            return true
+        end
+        if ST.st_lock_active() then
+            return false
+        end
+    end
+    return false
+end
+
+function ST.st_read_net_bytes(dev)
+    if not dev or dev == "" or not netdev_exists(dev) then return nil, nil end
+    local rx = tonumber(trim(read_file("/sys/class/net/" .. dev .. "/statistics/rx_bytes") or ""))
+    local tx = tonumber(trim(read_file("/sys/class/net/" .. dev .. "/statistics/tx_bytes") or ""))
+    return rx, tx
+end
+
+function ST.st_load_history()
+    local parsed = ST.st_read_json(ST.ST_HIST)
+    return (type(parsed) == "table") and parsed or {}
+end
+
+function ST.st_append_history(entry)
+    local hist = ST.st_load_history()
+    table.insert(hist, 1, entry)
+    while #hist > 20 do table.remove(hist) end
+    ST.st_write_json_atomic(ST.ST_HIST, hist)
+end
+
+function ST.st_resolve_test_dev(req_iface)
+    req_iface = trim(tostring(req_iface or ""))
+    if req_iface ~= "" and req_iface ~= "auto" then
+        if valid_token(req_iface) then
+            local resolved = resolve_netdev(req_iface)
+            if resolved ~= "" and netdev_exists(resolved) then return resolved end
+            if netdev_exists(req_iface) then return req_iface end
+        end
+    end
+    return wan_device() or ""
+end
+
+function ST.st_measure_ping(dev)
+    local target = "1.1.1.1"
+    local iface_arg = (dev and dev ~= "" and valid_token(dev) and netdev_exists(dev)) and ("-I " .. shq(dev) .. " ") or ""
+    local out = cmd_out("ping -c 6 -W 2 " .. iface_arg .. target .. " 2>&1")
+    local rtts = {}
+    for ms in out:gmatch("time=([%d%.]+)%s*ms") do
+        local v = tonumber(ms)
+        if v and ST.st_is_finite_nonneg(v) then rtts[#rtts + 1] = v end
+    end
+    if #rtts == 0 then
+        target = "8.8.8.8"
+        out = cmd_out("ping -c 6 -W 2 " .. iface_arg .. target .. " 2>&1")
+        for ms in out:gmatch("time=([%d%.]+)%s*ms") do
+            local v = tonumber(ms)
+            if v and ST.st_is_finite_nonneg(v) then rtts[#rtts + 1] = v end
+        end
+    end
+    local loss_pct = tonumber(out:match("(%d+)%%%s+packet loss")) or (#rtts > 0 and 0 or 100)
+    if #rtts == 0 then
+        return { target = target, ping_ms = 0, min_ms = 0, max_ms = 0, jitter_ms = 0, loss_pct = loss_pct, samples = 0 }
+    end
+    local sum, mn, mx = 0, rtts[1], rtts[1]
+    for _, v in ipairs(rtts) do
+        sum = sum + v
+        if v < mn then mn = v end
+        if v > mx then mx = v end
+    end
+    local jsum, jn = 0, 0
+    for i = 2, #rtts do
+        jsum = jsum + math.abs(rtts[i] - rtts[i - 1])
+        jn = jn + 1
+    end
+    local avg = sum / #rtts
+    local jit = jn > 0 and (jsum / jn) or 0
+    return {
+        target = target,
+        ping_ms = math.floor(avg * 10 + 0.5) / 10,
+        min_ms = math.floor(mn * 10 + 0.5) / 10,
+        max_ms = math.floor(mx * 10 + 0.5) / 10,
+        jitter_ms = math.floor(jit * 10 + 0.5) / 10,
+        loss_pct = loss_pct,
+        samples = #rtts,
+    }
+end
+
 -- Run N transfers at the same time and add their rates. One stream is limited
 -- by TCP window and distance, so a fast fibre line reads low with one stream.
-local function parallel_transfer(kind, url, streams, bytes, max_time)
+function ST.parallel_transfer(kind, url, streams, bytes, max_time, dev)
     local base = "/tmp/jiohome-speedtest-" .. kind
-    cmd_out("rm -f " .. base .. ".*")
-    local jobs = {}
+    cmd_out("rm -f " .. base .. ".* " .. ST.ST_PIDFILE)
+    local if_arg = (dev and dev ~= "" and valid_token(dev) and netdev_exists(dev)) and ("--interface " .. shq(dev) .. " ") or ""
+    local jobs = { "pids=''" }
     for i = 1, streams do
         local out = base .. "." .. i
         if kind == "down" then
             jobs[#jobs + 1] = string.format(
-                "(curl -s -o /dev/null --max-time %d -w '%%{speed_download}' '%s' > %s 2>/dev/null) &",
-                max_time, url, out)
+                "(curl %s-s -o /dev/null --max-time %d -w '%%{speed_download}' '%s' > %s 2>/dev/null) & pids=\"$pids $!\"",
+                if_arg, max_time, url, out)
         else
             jobs[#jobs + 1] = string.format(
-                "(head -c %d /dev/zero | curl -s -o /dev/null --max-time %d -w '%%{speed_upload}' --data-binary @- '%s' > %s 2>/dev/null) &",
-                bytes, max_time, url, out)
+                "(head -c %d /dev/zero | curl %s-s -o /dev/null --max-time %d -w '%%{speed_upload}' --data-binary @- '%s' > %s 2>/dev/null) & pids=\"$pids $!\"",
+                bytes, if_arg, max_time, url, out)
         end
     end
+    jobs[#jobs + 1] = "echo \"$pids\" > " .. ST.ST_PIDFILE
     jobs[#jobs + 1] = "wait"
-    cmd_out("sh -c " .. shq(table.concat(jobs, " ")))
+    local t0 = tonumber(trim(read_file("/proc/uptime") or ""):match("^([%d%.]+)")) or os.time()
+    cmd_out("sh -c " .. shq(table.concat(jobs, "; ")))
+    local t1 = tonumber(trim(read_file("/proc/uptime") or ""):match("^([%d%.]+)")) or t0
     local total = 0
     for i = 1, streams do
-        total = total + (tonumber(trim(read_file(base .. "." .. i) or "")) or 0)
+        local v = tonumber(trim(read_file(base .. "." .. i) or "")) or 0
+        if ST.st_is_finite_pos(v) then total = total + v end
     end
-    cmd_out("rm -f " .. base .. ".*")
-    return total
+    cmd_out("rm -f " .. base .. ".* " .. ST.ST_PIDFILE)
+    return total, math.max(0.5, t1 - t0)
 end
 
-local function speedtest()
+function ST.st_is_cancelled()
+    return trim(read_file(ST.ST_CANCEL) or "") == "1"
+end
+
+function ST.st_update_state(st, patch)
+    for k, v in pairs(patch or {}) do st[k] = v end
+    st.updated_at = now()
+    ST.st_write_json_atomic(ST.ST_STATE, st)
+end
+
+function ST.st_execute_job(req_iface, req_streams, job_id)
+    local test_dev = ST.st_resolve_test_dev(req_iface)
+    -- Cap parallel curl streams by router RAM tier to avoid OOM on Core-Node (128MB) / Micro-Node (64MB).
+    local mem_kb = tonumber((read_file("/proc/meminfo") or ""):match("MemTotal:%s+(%d+)")) or 0
+    local max_streams = (mem_kb > 0 and mem_kb < 98304) and 1 or ((mem_kb > 0 and mem_kb < 262144) and 2 or 4)
+    local streams = tonumber(req_streams) or max_streams
+    if streams < 1 then streams = 1 elseif streams > max_streams then streams = max_streams end
+    streams = math.floor(streams)
+    job_id = tostring(job_id or ("st-" .. tostring(now())))
+
+    local st = {
+        ok = true,
+        running = true,
+        job_id = job_id,
+        phase = "starting",
+        progress_pct = 5,
+        message = "Preparing speed test…",
+        iface = test_dev ~= "" and test_dev or "auto",
+        requested_iface = trim(tostring(req_iface or "auto")),
+        streams = streams,
+        started_at = now(),
+        updated_at = now(),
+        sqm_paused = false,
+        sqm_restored = false,
+        offload_sw = uci_get("firewall.@defaults[0].flow_offloading") == "1",
+        offload_hw = uci_get("firewall.@defaults[0].flow_offloading_hw") == "1",
+    }
+    ST.st_write_json_atomic(ST.ST_STATE, st)
+
+    local final_res = nil
+    local paused = false
+
+    local ok_exec, exec_err = xpcall(function()
+        if trim(cmd_out("command -v curl")) == "" then
+            final_res = { ok = false, running = false, phase = "error", progress_pct = 100, error = "curl is not installed on this router", message = "curl is not installed on this router", job_id = job_id, iface = st.iface, streams = streams, finished_at = now() }
+            return
+        end
+
+        ST.st_update_state(st, { phase = "pausing_sqm", progress_pct = 10, message = "Temporarily pausing SQM shaping for accurate measurement…" })
+        paused = ST.st_save_and_pause_sqm()
+        ST.st_update_state(st, { sqm_paused = paused, phase = "ping", progress_pct = 20, message = "Measuring ping, jitter, and packet loss…" })
+
+        local ping = ST.st_measure_ping(test_dev)
+        if ST.st_is_cancelled() then
+            final_res = { ok = false, running = false, cancelled = true, phase = "cancelled", progress_pct = 100, error = "Speed test cancelled.", message = "Speed test cancelled.", job_id = job_id, iface = st.iface, streams = streams, ping_ms = ping.ping_ms, jitter_ms = ping.jitter_ms, loss_pct = ping.loss_pct, finished_at = now() }
+            return
+        end
+
+        ST.st_update_state(st, {
+            ping_target = ping.target,
+            ping_ms = ping.ping_ms,
+            min_ms = ping.min_ms,
+            max_ms = ping.max_ms,
+            jitter_ms = ping.jitter_ms,
+            loss_pct = ping.loss_pct,
+            phase = "download",
+            progress_pct = 40,
+            message = string.format("Measuring download (%d stream%s on %s)…", streams, streams == 1 and "" or "s", st.iface),
+        })
+
+        local server = "Cloudflare"
+        local rx0 = select(1, ST.st_read_net_bytes(test_dev))
+        local dl_bps, dl_secs = ST.parallel_transfer("down", "https://speed.cloudflare.com/__down?bytes=25000000", streams, 0, 12, test_dev)
+        local rx1 = select(1, ST.st_read_net_bytes(test_dev))
+        if (not ST.st_is_finite_pos(dl_bps)) and (not ST.st_is_cancelled()) then
+            server = "OVH"
+            ST.st_update_state(st, { server = server, message = "Primary server unreachable; retrying via OVH…" })
+            rx0 = select(1, ST.st_read_net_bytes(test_dev))
+            dl_bps, dl_secs = ST.parallel_transfer("down", "https://proof.ovh.net/files/10Mb.dat", streams, 0, 12, test_dev)
+            rx1 = select(1, ST.st_read_net_bytes(test_dev))
+        end
+
+        if ST.st_is_cancelled() then
+            final_res = { ok = false, running = false, cancelled = true, phase = "cancelled", progress_pct = 100, error = "Speed test cancelled.", message = "Speed test cancelled.", job_id = job_id, iface = st.iface, streams = streams, ping_ms = ping.ping_ms, jitter_ms = ping.jitter_ms, loss_pct = ping.loss_pct, finished_at = now() }
+            return
+        end
+
+        local dl_valid = ST.st_is_finite_pos(dl_bps)
+        local down = dl_valid and (dl_bps * 8 / 1e6) or 0
+        local byte_dl = (rx0 and rx1 and rx1 > rx0 and dl_secs > 0) and math.floor(((rx1 - rx0) * 8 / dl_secs / 1e6) * 10 + 0.5) / 10 or 0
+
+        local ul_bps, ul_secs = 0, 0
+        local tx0, tx1 = nil, nil
+        if dl_valid and (not ST.st_is_cancelled()) then
+            ST.st_update_state(st, {
+                server = server,
+                down_mbps = string.format("%.1f", down),
+                byte_check_down_mbps = byte_dl,
+                phase = "upload",
+                progress_pct = 72,
+                message = string.format("Download %.1f Mbps — measuring upload…", down),
+            })
+            tx0 = select(2, ST.st_read_net_bytes(test_dev))
+            ul_bps, ul_secs = ST.parallel_transfer("up", "https://speed.cloudflare.com/__up", streams, 15000000, 12, test_dev)
+            tx1 = select(2, ST.st_read_net_bytes(test_dev))
+        end
+
+        if ST.st_is_cancelled() then
+            final_res = { ok = false, running = false, cancelled = true, phase = "cancelled", progress_pct = 100, error = "Speed test cancelled.", message = "Speed test cancelled.", job_id = job_id, iface = st.iface, streams = streams, ping_ms = ping.ping_ms, jitter_ms = ping.jitter_ms, loss_pct = ping.loss_pct, down_mbps = dl_valid and string.format("%.1f", down) or nil, finished_at = now() }
+            return
+        end
+
+        if not dl_valid then
+            final_res = {
+                ok = false,
+                running = false,
+                phase = "error",
+                progress_pct = 100,
+                error = "Download test failed (servers unreachable or 0 Mbps). Check WAN and DNS.",
+                message = "Download test failed (servers unreachable or 0 Mbps). Check WAN and DNS.",
+                job_id = job_id,
+                iface = st.iface,
+                streams = streams,
+                ping_target = ping.target,
+                ping_ms = ping.ping_ms,
+                jitter_ms = ping.jitter_ms,
+                loss_pct = ping.loss_pct,
+                finished_at = now(),
+            }
+            return
+        end
+
+        local ul_valid = ST.st_is_finite_pos(ul_bps)
+        local up = ul_valid and (ul_bps * 8 / 1e6) or 0
+        local rec_down = ST.st_is_finite_pos(down) and math.max(1, math.floor(down * 0.89 + 0.5)) or nil
+        local rec_up = (ul_valid and ST.st_is_finite_pos(up)) and math.max(1, math.floor(up * 0.89 + 0.5)) or nil
+        local byte_ul = (tx0 and tx1 and tx1 > tx0 and ul_secs > 0) and math.floor(((tx1 - tx0) * 8 / ul_secs / 1e6) * 10 + 0.5) / 10 or 0
+
+        local sec = sqm_section()
+        local saved_down = sec and math.floor((tonumber(uci_get("sqm." .. sec .. ".download")) or 0) / 1000) or 0
+        local saved_up = sec and math.floor((tonumber(uci_get("sqm." .. sec .. ".upload")) or 0) / 1000) or 0
+        -- More than 22% lower than the saved cap means the link is busy or the test
+        -- routing was slow. Do not let a bad reading cut the home line by accident.
+        local lower_down = saved_down > 0 and down < saved_down * 0.78
+        local lower_up = saved_up > 0 and ul_valid and up < saved_up * 0.78
+
+        local warning = ""
+        if lower_down or lower_up then
+            warning = string.format(
+                "Measured %s Mbps down and %s Mbps up. This is more than 22%% below the saved limit (%d / %d Mbps). Active traffic or test routing can lower the reading. Compare the numbers before you apply them.",
+                string.format("%.1f", down),
+                ul_valid and string.format("%.1f", up) or "—",
+                saved_down, saved_up)
+        end
+
+        local status = ul_valid and "ok" or "partial"
+        final_res = {
+            ok = true,
+            running = false,
+            job_id = job_id,
+            phase = status == "ok" and "done" or "partial",
+            progress_pct = 100,
+            status = status,
+            message = status == "ok"
+                and string.format("Done: %.1f Mbps down / %.1f Mbps up · %s ms ping", down, up, tostring(ping.ping_ms))
+                or string.format("Partial: %.1f Mbps down (upload returned 0 Mbps)", down),
+            iface = st.iface,
+            requested_iface = st.requested_iface,
+            server = server,
+            ping_target = ping.target,
+            ping_ms = ping.ping_ms,
+            min_ms = ping.min_ms,
+            max_ms = ping.max_ms,
+            jitter_ms = ping.jitter_ms,
+            loss_pct = ping.loss_pct,
+            down_mbps = string.format("%.1f", down),
+            up_mbps = ul_valid and string.format("%.1f", up) or "0.0",
+            byte_check_down_mbps = byte_dl,
+            byte_check_up_mbps = byte_ul,
+            recommended_down = rec_down,
+            recommended_up = rec_up,
+            saved_down = saved_down,
+            saved_up = saved_up,
+            lower_down = lower_down,
+            lower_up = lower_up,
+            warning = warning,
+            sqm_paused = paused,
+            offload_sw = st.offload_sw,
+            offload_hw = st.offload_hw,
+            streams = streams,
+            at = now(),
+            finished_at = now(),
+        }
+    end, debug.traceback)
+
+    -- Always restore SQM shaping (only if we paused it) and release lock/temp files
+    local restored = false
+    if paused then
+        ST.st_update_state(st, { phase = "restoring", progress_pct = 92, message = "Restoring SQM shaping…" })
+    end
+    restored = ST.st_restore_sqm_from_saved()
+    cmd_out("rm -f " .. shq(ST.ST_PIDFILE) .. " " .. shq(ST.ST_CANCEL) .. " /tmp/jiohome-speedtest-down.* /tmp/jiohome-speedtest-up.*")
+    ST.st_release_lock()
+
+    if not ok_exec then
+        final_res = {
+            ok = false,
+            running = false,
+            phase = "error",
+            progress_pct = 100,
+            error = "Speed test worker error: " .. tostring(exec_err):sub(1, 200),
+            message = "Speed test failed unexpectedly; SQM state restored.",
+            job_id = job_id,
+            iface = st.iface,
+            streams = streams,
+            sqm_paused = paused,
+            sqm_restored = restored,
+            finished_at = now(),
+        }
+    elseif not final_res then
+        final_res = { ok = false, running = false, phase = "error", progress_pct = 100, error = "Speed test produced no result.", message = "Speed test produced no result.", sqm_paused = paused, sqm_restored = restored, finished_at = now() }
+    else
+        final_res.sqm_paused = paused
+        final_res.sqm_restored = restored
+    end
+
+    ST.st_write_json_atomic(ST.ST_STATE, final_res)
+    if final_res.ok and (final_res.status == "ok" or final_res.status == "partial") then
+        ST.st_write_json_atomic(ST.ST_LAST, final_res)
+        ST.st_append_history({
+            at = final_res.at,
+            iface = final_res.iface,
+            server = final_res.server,
+            status = final_res.status,
+            down_mbps = final_res.down_mbps,
+            up_mbps = final_res.up_mbps,
+            ping_ms = final_res.ping_ms,
+            jitter_ms = final_res.jitter_ms,
+            loss_pct = final_res.loss_pct,
+            streams = final_res.streams,
+        })
+    end
+    return final_res
+end
+
+function ST.speedtest_start()
+    local locked = ST.st_lock_active()
+    if locked then
+        reply({ ok = true, attached = true, running = true, job = ST.st_read_json(ST.ST_STATE) or { running = true, phase = "running" } })
+        return
+    end
     if trim(cmd_out("command -v curl")) == "" then
         reply({ ok = false, error = "curl is not installed on this router" })
         return
     end
-
-    local paused = sqm_pause_for_test()
-    local streams = 4
-    -- 25 MB per stream: larger requests get a 403 from Cloudflare today.
-    local dl_bps = parallel_transfer("down", "https://speed.cloudflare.com/__down?bytes=25000000", streams, 0, 12)
-    if dl_bps <= 0 then
-        -- Second nearby server, in case the first one refuses the test.
-        dl_bps = parallel_transfer("down", "https://proof.ovh.net/files/10Mb.dat", streams, 0, 12)
+    local req_iface = trim(tostring(params.iface or "auto"))
+    if req_iface ~= "" and req_iface ~= "auto" and not valid_token(req_iface) then
+        req_iface = "auto"
     end
-    local ul_bps = 0
-    if dl_bps > 0 then
-        ul_bps = parallel_transfer("up", "https://speed.cloudflare.com/__up", streams, 15000000, 12)
-    end
-    sqm_resume_after_test(paused)
+    local streams = tonumber(params.streams) or 4
+    if streams < 1 then streams = 1 elseif streams > 4 then streams = 4 end
+    streams = math.floor(streams)
+    local job_id = "st-" .. tostring(now()) .. "-" .. tostring(math.random(1000, 9999))
+    local resolved = ST.st_resolve_test_dev(req_iface)
 
-    if dl_bps <= 0 then
-        reply({ ok = false, error = "Download test failed. Check WAN and DNS.", sqm_restored = paused })
+    -- Acquire placeholder lock immediately so rapid concurrent clicks attach instead of racing
+    local my_placeholder = trim(cmd_out("echo $PPID"))
+    if not ST.st_acquire_lock(my_placeholder) then
+        reply({ ok = true, attached = true, running = true, job = ST.st_read_json(ST.ST_STATE) or { running = true, phase = "running" } })
         return
     end
-
-    local down = dl_bps * 8 / 1e6
-    local up = ul_bps * 8 / 1e6
-    local rec_down = math.max(1, math.floor(down * 0.89 + 0.5))
-    local rec_up = up > 0 and math.max(1, math.floor(up * 0.89 + 0.5)) or 0
-
-    local sec = sqm_section()
-    local saved_down = sec and math.floor((tonumber(uci_get("sqm." .. sec .. ".download")) or 0) / 1000) or 0
-    local saved_up = sec and math.floor((tonumber(uci_get("sqm." .. sec .. ".upload")) or 0) / 1000) or 0
-    -- More than 22% lower than the saved cap means the link is busy or the test
-    -- routing was slow. Do not let a bad reading cut the home line by accident.
-    local lower_down = saved_down > 0 and down < saved_down * 0.78
-    local lower_up = saved_up > 0 and up > 0 and up < saved_up * 0.78
-
-    local warning = ""
-    if lower_down or lower_up then
-        warning = string.format(
-            "Measured %s Mbps down and %s Mbps up. This is more than 22%% below the saved limit (%d / %d Mbps). Active traffic or test routing can lower the reading. Compare the numbers before you apply them.",
-            string.format("%.1f", down),
-            up > 0 and string.format("%.1f", up) or "—",
-            saved_down, saved_up)
-    end
-
-    local res = {
+    local init_state = {
         ok = true,
-        down_mbps = string.format("%.1f", down),
-        up_mbps = string.format("%.1f", up),
-        recommended_down = rec_down,
-        recommended_up = rec_up,
-        saved_down = saved_down,
-        saved_up = saved_up,
-        lower_down = lower_down,
-        lower_up = lower_up,
-        warning = warning,
-        sqm_paused = paused,
+        running = true,
+        job_id = job_id,
+        phase = "starting",
+        progress_pct = 5,
+        message = "Launching background speed test…",
+        iface = resolved ~= "" and resolved or "auto",
+        requested_iface = req_iface,
         streams = streams,
-        at = now(),
+        started_at = now(),
+        updated_at = now(),
     }
-    write_file("/tmp/jiohome-speedtest.json", json.stringify(res))
+    ST.st_write_json_atomic(ST.ST_STATE, init_state)
+    local spawn = string.format(
+        "/usr/bin/lua /usr/libexec/openhome-backend.lua _speedtest_worker %s %s %s </dev/null >/dev/null 2>&1 & echo $!",
+        shq(req_iface ~= "" and req_iface or "auto"),
+        shq(tostring(streams)),
+        shq(job_id)
+    )
+    local wpid = trim(cmd_out(spawn)):match("(%d+)")
+    if wpid then
+        write_file(ST.ST_LOCK_PID, wpid .. "\n")
+    else
+        ST.st_release_lock()
+        init_state.ok = false
+        init_state.running = false
+        init_state.phase = "error"
+        init_state.error = "Failed to spawn speed test worker."
+        init_state.message = init_state.error
+        ST.st_write_json_atomic(ST.ST_STATE, init_state)
+        reply(init_state)
+        return
+    end
+    reply({ ok = true, attached = false, running = true, job = init_state })
+end
+
+function ST.speedtest_status()
+    local locked = ST.st_lock_active()
+    local st = ST.st_read_json(ST.ST_STATE)
+    local last = ST.st_read_json(ST.ST_LAST)
+    local hist = ST.st_load_history()
+    reply({
+        ok = true,
+        running = locked,
+        job = st,
+        last = last,
+        history_count = #hist,
+    })
+end
+
+function ST.speedtest_cancel()
+    write_file(ST.ST_CANCEL, "1\n")
+    local pids = trim(read_file(ST.ST_PIDFILE) or "")
+    if pids ~= "" then
+        cmd_out("kill " .. pids .. " 2>/dev/null || true")
+    end
+    cmd_out("pkill -f 'speed.cloudflare.com/__' 2>/dev/null || pkill -f 'proof.ovh.net/files' 2>/dev/null || true")
+    local locked, lpid = ST.st_lock_active()
+    if locked and lpid then
+        cmd_out("kill " .. lpid .. " 2>/dev/null || true")
+    end
+    cmd_out("rm -f " .. shq(ST.ST_PIDFILE) .. " /tmp/jiohome-speedtest-down.* /tmp/jiohome-speedtest-up.*")
+    local restored = ST.st_restore_sqm_from_saved()
+    ST.st_release_lock()
+    cmd_out("rm -f " .. shq(ST.ST_CANCEL))
+    local st = ST.st_read_json(ST.ST_STATE) or {}
+    st.ok = false
+    st.running = false
+    st.cancelled = true
+    st.phase = "cancelled"
+    st.progress_pct = 100
+    st.error = "Speed test cancelled."
+    st.message = restored and "Speed test cancelled. SQM shaping restored." or "Speed test cancelled."
+    st.sqm_restored = restored
+    st.finished_at = now()
+    ST.st_write_json_atomic(ST.ST_STATE, st)
+    reply({ ok = true, cancelled = true, sqm_restored = restored, job = st })
+end
+
+function ST.speedtest_history()
+    local locked, pid = ST.st_lock_active()
+    reply({
+        ok = true,
+        running = locked,
+        pid = pid or "",
+        job = ST.st_read_json(ST.ST_STATE),
+        last = ST.st_read_json(ST.ST_LAST),
+        history = ST.st_load_history(),
+    })
+end
+
+function ST.speedtest_clear_history()
+    cmd_out("rm -f " .. shq(ST.ST_HIST))
+    reply({ ok = true, history = {} })
+end
+
+function ST.speedtest()
+    if ST.st_lock_active() then
+        reply({ ok = true, attached = true, busy = true, running = true, job = ST.st_read_json(ST.ST_STATE) })
+        return
+    end
+    local mypid = trim(cmd_out("echo $PPID"))
+    if not ST.st_acquire_lock(mypid) then
+        reply({ ok = true, attached = true, busy = true, running = true, job = ST.st_read_json(ST.ST_STATE) })
+        return
+    end
+    cmd_out("rm -f " .. shq(ST.ST_CANCEL))
+    local res = ST.st_execute_job(params.iface or "auto", params.streams or 4, "st-sync-" .. tostring(now()))
     reply(res)
+end
+
+function ST.speedtest_worker()
+    local req_iface = arg[2] or "auto"
+    local req_streams = tonumber(arg[3]) or 4
+    local job_id = arg[4] or ("st-" .. tostring(now()))
+    local mypid = trim(cmd_out("echo $PPID"))
+    -- Worker claims or updates lock PID to itself
+    local existing_pid = trim(read_file(ST.ST_LOCK_PID) or "")
+    if existing_pid == "" or not ST.st_pid_alive(existing_pid) then
+        ST.st_acquire_lock(mypid)
+    else
+        write_file(ST.ST_LOCK_PID, mypid .. "\n")
+    end
+    cmd_out("rm -f " .. shq(ST.ST_CANCEL))
+    ST.st_execute_job(req_iface, req_streams, job_id)
 end
 
 -- Shaping is active when SQM is enabled or any per-device rule constrains
@@ -572,27 +1096,51 @@ local function adguard_write_cfg(cfg)
     return true
 end
 
+local function adguard_is_lan_ip(ip)
+    ip = trim(tostring(ip or ""))
+    if ip == "" or ip == "127.0.0.1" then return false end
+    if ip:match("^192%.168%.") or ip:match("^172%.1[6-9]%.") or ip:match("^172%.2[0-9]%.") or ip:match("^172%.3[0-1]%.") then
+        return true
+    end
+    if ip:match("^10%.") and not ip:match("^10%.66%.66%.") then
+        return true
+    end
+    return false
+end
+
 local function adguard_home_config()
     local cfg = adguard_read_cfg() or {}
     local mode = trim(tostring(cfg.mode or ""))
-    local vps_host = valid_host_token(cfg.dns_ip)
+    local raw_host = valid_host_token(cfg.dns_ip)
     local port = tonumber(cfg.port) or 0
     local admin = trim(tostring(cfg.admin_url or ""))
     -- UCI mirrors the same values so a fresh save survives a JSON reset.
     if mode ~= "local" and mode ~= "vps" then mode = trim(uci_get("jiohome_dns.settings.adguard_mode") or "") end
-    if vps_host == "" then vps_host = valid_host_token(uci_get("jiohome_dns.settings.adguard_host")) end
+    if raw_host == "" then raw_host = valid_host_token(uci_get("jiohome_dns.settings.adguard_host")) end
     if port <= 0 then port = tonumber(uci_get("jiohome_dns.settings.adguard_port") or "") or 0 end
     if admin == "" then admin = trim(uci_get("jiohome_dns.settings.adguard_admin") or "") end
     if admin:find("<", 1, true) then admin = "" end
+    local vps_host = (mode == "local" and adguard_is_lan_ip(raw_host)) and "" or raw_host
+    local local_host = (mode == "local" and adguard_is_lan_ip(raw_host)) and raw_host or "127.0.0.1"
     if mode ~= "local" and mode ~= "vps" then
         local wg = trim(uci_get("network." .. ADGUARD_WG_IFACE .. ".proto") or "")
-        if cfg.enabled == true or vps_host ~= "" or wg ~= "" then mode = "vps" else mode = "local" end
+        if adguard_is_lan_ip(raw_host) then
+            mode = "local"
+            local_host = raw_host
+            vps_host = ""
+        elseif cfg.enabled == true or vps_host ~= "" or wg ~= "" then
+            mode = "vps"
+        else
+            mode = "local"
+        end
     end
     if vps_host == "" and mode == "vps" then vps_host = adguard_default_vps_host() end
-    if port <= 0 or port > 65535 then port = (mode == "vps") and 53 or 5335 end
-    if admin == "" then admin = "http://" .. adguard_lan_ip() .. ":3000" end
-    local host = (mode == "vps") and vps_host or "127.0.0.1"
-    return { mode = mode, host = host, vps_host = vps_host, port = port, admin_url = admin }
+    if port <= 0 or port > 65535 then
+        port = (mode == "vps" or (mode == "local" and local_host ~= "127.0.0.1")) and 53 or 5335
+    end
+    if admin == "" then admin = "http://" .. (local_host ~= "127.0.0.1" and local_host or adguard_lan_ip()) .. ":3000" end
+    local host = (mode == "vps") and vps_host or local_host
+    return { mode = mode, host = host, local_host = local_host, vps_host = vps_host, port = port, admin_url = admin }
 end
 
 local function adguard_local_installed()
@@ -615,7 +1163,7 @@ local function adguard_active()
     -- Match the exact upstream dnsmasq was given. A bare 127.0.0.1 test would
     -- also match the NextDNS DoH proxy, which must not count as AdGuard.
     local target = c.host
-    if c.mode == "local" or (c.port and c.port > 0 and c.port ~= 53) then
+    if (c.mode == "local" and c.host == "127.0.0.1") or (c.port and c.port > 0 and c.port ~= 53) then
         target = c.host .. "#" .. tostring(c.port)
     end
     if target ~= "" and target ~= "#" .. tostring(c.port) then
@@ -625,13 +1173,13 @@ local function adguard_active()
         end
     end
     if preset == "adguard-home" then
-        if c.mode == "local" and adguard_local_installed() then return true end
+        if c.mode == "local" and (adguard_is_lan_ip(c.local_host) or adguard_local_installed()) then return true end
         if c.mode == "vps" and c.vps_host ~= "" then return true end
         return false
     end
     -- Legacy preset == "": only treat as active when watchdog is live with a configured mode/host.
     local wd = trim(cmd_out("pgrep -f '[/]usr/sbin/wg-watchdog.sh' 2>/dev/null"))
-    if wd ~= "" and (c.mode == "vps" and c.vps_host ~= "" or c.mode == "local" and adguard_local_installed()) then
+    if wd ~= "" and (c.mode == "vps" and c.vps_host ~= "" or c.mode == "local" and (adguard_is_lan_ip(c.local_host) or adguard_local_installed())) then
         return true
     end
     return false
@@ -639,13 +1187,18 @@ end
 
 local function adguard_home_status()
     local c = adguard_home_config()
-    local installed = adguard_local_installed()
+    local is_lan_node = (c.mode == "local" and adguard_is_lan_ip(c.local_host))
+    local installed = is_lan_node or adguard_local_installed()
     local preset = trim(uci_get("jiohome_dns.settings.preset") or "")
     local selected = (preset == "adguard-home")
     local reachable = false
     if c.mode == "vps" and c.vps_host ~= "" then
         local probe = "(command -v timeout >/dev/null 2>&1 && timeout 2 nslookup google.com " .. shq(c.vps_host)
             .. " >/dev/null 2>&1) || nslookup google.com " .. shq(c.vps_host) .. " >/dev/null 2>&1"
+        reachable = cmd_rc(probe) == 0
+    elseif is_lan_node then
+        local probe = "(command -v timeout >/dev/null 2>&1 && timeout 2 nslookup google.com " .. shq(c.local_host)
+            .. " >/dev/null 2>&1) || nslookup google.com " .. shq(c.local_host) .. " >/dev/null 2>&1"
         reachable = cmd_rc(probe) == 0
     elseif c.mode == "local" then
         reachable = installed and adguard_local_running()
@@ -660,11 +1213,13 @@ local function adguard_home_status()
         mode = c.mode,
         selected = selected,
         host = c.host,
+        local_host = c.local_host,
+        local_lan = is_lan_node,
         vps_host = c.vps_host,
         port = c.port,
         admin_url = c.admin_url,
         local_installed = installed,
-        local_running = installed and adguard_local_running(),
+        local_running = is_lan_node and reachable or (installed and adguard_local_running()),
         reachable = reachable,
         active = adguard_active(),
         configured = (c.mode == "vps" and vps_configured) or (c.mode == "local" and installed),
@@ -683,41 +1238,49 @@ local function adguard_home_save()
     end
     local prev = adguard_home_config()
     local host_raw = trim(tostring(params.host or ""))
+    local local_raw = trim(tostring(params.local_host or ""))
     local vps_host = valid_host_token(host_raw)
+    local local_host = valid_host_token(local_raw)
     if host_raw ~= "" and vps_host == "" then
         reply({ ok = false, error = "Enter a valid AdGuard Home DNS IP or hostname." })
         return
     end
-    if vps_host == "" and mode == "local" then vps_host = prev.vps_host end
-    local port = tonumber(params.port) or 0
-    local admin = trim(tostring(params.admin_url or ""))
-    if mode == "vps" and vps_host == "" then
+    if local_raw ~= "" and local_host == "" then
+        reply({ ok = false, error = "Enter a valid Local AdGuard LAN IP (e.g. 192.168.1.2 or 127.0.0.1)." })
+        return
+    end
+    if mode == "local" then
+        if local_host == "" then local_host = adguard_is_lan_ip(prev.local_host) and prev.local_host or "127.0.0.1" end
+    elseif vps_host == "" then
         reply({ ok = false, error = "Enter the AdGuard Home DNS IP or hostname." })
         return
     end
+    local port = tonumber(params.port) or 0
+    local admin = trim(tostring(params.admin_url or ""))
     if port < 1 or port > 65535 then
-        port = (mode == "vps") and 53 or 5335
+        port = (mode == "vps" or (mode == "local" and local_host ~= "127.0.0.1")) and 53 or 5335
     end
     if admin ~= "" and not admin:match("^https?://[%w%.%-:/%?#&=%_]+$") then
         reply({ ok = false, error = "The admin address must start with http:// or https://." })
         return
     end
+    local save_host = (mode == "local") and local_host or vps_host
     -- The JSON file is the source of truth (the DNS watchdog reads it too).
     -- UCI mirrors the same fields for scripts that only read UCI.
     local saved = adguard_write_cfg({
         mode = mode,
-        enabled = (mode == "vps"),
-        dns_ip = vps_host,
+        enabled = true,
+        dns_ip = save_host,
         port = port,
         admin_url = admin,
-        wg_iface = ADGUARD_WG_IFACE,
+        wg_iface = (mode == "vps") and ADGUARD_WG_IFACE or "",
     })
     if not saved then
         reply({ ok = false, error = "Could not write /etc/jiohome_adguard.json" })
         return
     end
     uci_set("jiohome_dns.settings.adguard_mode", mode)
-    uci_set("jiohome_dns.settings.adguard_host", vps_host)
+    uci_set("jiohome_dns.settings.adguard_host", save_host)
     uci_set("jiohome_dns.settings.adguard_port", tostring(port))
     uci_set("jiohome_dns.settings.adguard_admin", admin)
     local rc, out = uci_commit("jiohome_dns")
@@ -1127,32 +1690,26 @@ local function dns_apply()
         return
     end
     -- Exclusive switching: stop the current provider first so only one
-    -- DNS provider runs at a time. AdGuard Home may be reconfigured in place.
+    -- DNS provider runs at a time. Users can switch directly between any
+    -- configured DNS providers without manually pausing first.
     local current = dns_current_preset()
-    if adguard_active() and name ~= "adguard-home" then
-        reply({
-            ok = false,
-            error = "Your AdGuard Home DNS path is active. Pause it first, or keep it in control.",
-            adguard_active = true,
-        })
-        return
-    end
     if current ~= name then
         dns_stop_provider(current)
     end
     if name == "adguard-home" then
         local c = adguard_home_config()
-        if c.mode == "local" and not adguard_local_installed() then
+        local is_lan_node = (c.mode == "local" and adguard_is_lan_ip(c.local_host))
+        if c.mode == "local" and not is_lan_node and not adguard_local_installed() then
             local ok_i, err_i = pkg_install("adguardhome", 32768)
             if not ok_i then
                 reply({ ok = false, error = err_i })
                 return
             end
         end
-        if c.mode == "local" and not adguard_local_installed() then
+        if c.mode == "local" and not is_lan_node and not adguard_local_installed() then
             reply({
                 ok = false,
-                error = "AdGuard Home package is not installed on this router (use external/VPS AdGuard Home).",
+                error = "AdGuard Home package is not installed on this router (enter a LAN node IP like 192.168.1.2 or use VPS mode).",
             })
             return
         end
@@ -1169,7 +1726,7 @@ local function dns_apply()
         adguard_write_cfg({
             mode = c.mode,
             enabled = true,
-            dns_ip = (c.mode == "vps") and c.vps_host or "127.0.0.1",
+            dns_ip = (c.mode == "vps") and c.vps_host or c.local_host,
             port = c.port,
             admin_url = c.admin_url,
             wg_iface = (c.mode == "vps") and ADGUARD_WG_IFACE or "",
@@ -1509,12 +2066,7 @@ end
 
 nextdns_apply = function()
     if adguard_active() then
-        reply({
-            ok = false,
-            error = "Your VPS AdGuard DNS path is active. Pause it first, or keep it in control.",
-            adguard_active = true,
-        })
-        return
+        dns_stop_provider("adguard-home")
     end
     local data = nextdns_load()
     local slot = tonumber(params.slot)
@@ -1562,12 +2114,7 @@ local function dns_nextdns()
         return
     end
     if adguard_active() then
-        reply({
-            ok = false,
-            error = "Your VPS AdGuard DNS path is active. Pause it first, or keep it in control.",
-            adguard_active = true,
-        })
-        return
+        dns_stop_provider("adguard-home")
     end
     reply(nextdns_apply_profile(id))
 end
@@ -3585,8 +4132,40 @@ local function ota_config()
     reply(build_ota_status())
 end
 
+local function net_history()
+    local samples = {}
+    local raw = read_file("/tmp/jiohome-net-history.log") or ""
+    for line in raw:gmatch("[^\r\n]+") do
+        local ts, ok, reach, lat, dok, dms, probe = line:match("^(%d+)\t(%d+)\t(%d+)\t([%d%-]+)\t(%d+)\t([%d%-]+)\t?(.*)$")
+        if ts then
+            samples[#samples + 1] = {
+                ts = tonumber(ts) or 0,
+                ok = ok == "1",
+                reachable = reach == "1",
+                latency_ms = tonumber(lat) or 0,
+                dns_ok = dok == "1",
+                dns_ms = tonumber(dms) or 0,
+                probe = probe or "",
+            }
+        end
+    end
+    local outages = {}
+    local oraw = read_file("/tmp/jiohome-outages.log") or ""
+    for line in oraw:gmatch("[^\r\n]+") do
+        local ts, kind, msg = line:match("^(%d+)\t([%w_]+)|(.*)$")
+        if ts then
+            outages[#outages + 1] = { ts = tonumber(ts) or 0, kind = kind, message = msg or "" }
+        end
+    end
+    -- Newest outages first
+    local rev = {}
+    for i = #outages, 1, -1 do rev[#rev + 1] = outages[i] end
+    reply({ ok = true, samples = samples, outages = rev })
+end
+
 local dispatch = {
     net_status = net_status,
+    net_history = net_history,
     hw_status = hw_status,
     hw_set_irqbalance = hw_set_irqbalance,
     hw_set_steering = hw_set_steering,
@@ -3594,7 +4173,13 @@ local dispatch = {
     sqm_status = sqm_status,
     sqm_apply = sqm_apply,
     offload_status = offload_status,
-    speedtest = speedtest,
+    speedtest = ST.speedtest,
+    speedtest_start = ST.speedtest_start,
+    speedtest_status = ST.speedtest_status,
+    speedtest_cancel = ST.speedtest_cancel,
+    speedtest_history = ST.speedtest_history,
+    speedtest_clear_history = ST.speedtest_clear_history,
+    _speedtest_worker = ST.speedtest_worker,
     dns_status = dns_status,
     adguard_home_status = function() reply(adguard_home_status()) end,
     adguard_home_save = adguard_home_save,
