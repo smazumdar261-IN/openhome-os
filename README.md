@@ -24,7 +24,7 @@ OpenWrt is extraordinarily powerful, yet its default **LuCI** interface exposes 
 **OpenHome OS** pairs OpenWrt's stability and freedom with a clean, fast, modern dashboard inspired by consumer router apps—running **entirely on your router** with native `uhttpd`, `rpcd`, `ubus`, Lua, and vanilla ES modules:
 
 - **100% Local & Private:** No cloud account required, no Electron, no analytics or telemetry.
-- **Safe Recovery:** Stock OpenWrt **LuCI** stays untouched at `/cgi-bin/luci/` as an instant fallback.
+- **Safe Recovery (`/luci`):** Stock OpenWrt **LuCI** stays **100% pure and untouched** at `/luci` (redirects to `/cgi-bin/luci/admin/status/overview`) as a clean safe-mode fallback—no legacy Overview overrides.
 - **Hardware-Aware:** Installs only what fits safely on your router's RAM and flash (`Full`, `Core-Node`, or `Micro-Node`).
 - **One-Command Cross-Platform Setup:** Works from **Windows, macOS, Linux, and Android Termux** (GUI window + interactive CLI fallback).
 
@@ -36,9 +36,9 @@ During installation you explicitly pick the tier matching your router's RAM and 
 
 | Tier | Profile Flag | Target Specs | What's Included |
 |---|---|---|---|
-| **Full** | `--profile full` | `>= 256 MB RAM / >= 64 MB Flash` | All dashboard features unlocked; optional packages stay opt-in until selected. Supports local AdGuard Home, CAKE SQM, VPN, USB sharing, and traffic history. |
-| **Core-Node (Lite)** | `--profile core-node` | `128 MB RAM / 16 MB Flash` | Balanced subset for everyday 16 MB / 128 MB routers: dashboard, Client Monitor, Smart Connect, Wi-Fi Schedule, DNS filtering (offloaded/VPS or public DoH), and Restore Guard. Heavy local packages are omitted to avoid OOM/flash exhaustion. |
-| **Micro-Node** | `--profile micro-node` | `64 MB RAM / 8 MB Flash` | Ultra-light AP / Mesh Node build with core UI, Client Monitor, Smart Connect, Wi-Fi Schedule, and upstream DNS forwarding only. |
+| **Full** | `--profile full` | `>= 256 MB RAM / >= 64 MB Flash` | Everything unlocked (optional packages stay opt-in): Speed Test (up to **4 streams**), full adaptive polling, local AdGuard Home, CAKE SQM, VPN, USB sharing, traffic history, Doctor & Compatibility reports. |
+| **Core-Node (Lite)** | `--profile core-node` | `128 MB RAM / 16 MB Flash` | Balanced build for 16 MB / 128 MB routers: dashboard, Client Monitor, Smart Connect & True Mesh, Wi-Fi Schedule, DNS filtering (offloaded/LAN/VPS or public DoH), Restore Guard, Doctor & Compatibility reports, lighter adaptive polling, Speed Test capped at **2 streams**. Heavy local packages omitted to prevent OOM/flash exhaustion. |
+| **Micro-Node** | `--profile micro-node` | `64 MB RAM / 8 MB Flash` | Ultra-light AP / Mesh Node build: core UI, Client Monitor, Smart Connect & True Mesh (incl. `fix_mac` duplicate-MAC repair & HTTPS announce fallback), Wi-Fi Schedule, upstream DNS forwarding, lightest adaptive polling, Speed Test capped at **1 stream**. |
 
 ---
 
@@ -47,10 +47,13 @@ During installation you explicitly pick the tier matching your router's RAM and 
 ### Modern Dashboard & Cross-Platform Installer
 - **Split-Pane Desktop Installer (`install_openhome_router.py`):** Pure Python stdlib `tkinter` / `ttk` (optional Pillow for subtle radial vignette) with **live Light / Dark mode** (`OPENHOME_THEME=dark|light` or OS auto-detect), left sidebar stepper, rounded tier-detail cards with tier-colored borders & subtle outer halo glow, DPI/small-screen sizing, and zero external GUI dependencies.
 - **Android Termux & Headless Fallback:** Automatically detects missing `DISPLAY` / `WAYLAND_DISPLAY` and prints a clean terminal menu offering **Interactive CLI mode** or direct flags (`--profile`, `--features`, `--help`). To launch the desktop window on Android, use Termux:X11 (`export DISPLAY=:0`).
-- **Consumer Web UI (`/openhomeos` & Root `/`):** Router root `http://<ROUTER_IP>/` opens OpenHome OS directly (`/jiohomeos/` alias included), with Light/Dark theme switching, password-manager autofill, and `Ctrl+K` quick navigation.
+- **Consumer Web UI (`/openhomeos` & Root `/`):** Installer always ensures `http://<ROUTER_IP>/` opens OpenHome OS directly (`/jiohomeos/` alias included), with **`/luci`** redirecting straight to **pure stock OpenWrt LuCI** (`/cgi-bin/luci/admin/status/overview`) for safe-mode diagnosis. Includes Light/Dark themes, native Google Password Manager popup (`PasswordCredential` on HTTPS), adaptive hardware-tier polling (`getPollingProfile()`), and `Ctrl+K` quick navigation.
 
-### Mesh Node Mode & Read-Only Lockdown
-- **True Mesh & Roaming (`#mesh`):** Role-first setup (`Main Router` | `Mesh Node`) powered by open-source `802.11s` SAE, `802.11k/v/r`, and `usteer`—plus wired **LAN True Mesh**, **6-digit Pairing PIN** band-matched Wi-Fi sync, reversible **Use WAN port as LAN port**, and automatic hybrid wired/wireless failover (`97-openhome-mesh-failover`).
+### Mesh Node Mode, Duplicate-MAC Auto-Repair & Read-Only Lockdown
+- **True Mesh & Roaming (`#mesh`):** Role-first setup (`Main Router` | `Mesh Node`) powered by open-source `802.11s` SAE, `802.11k/v/r`, and `usteer`—plus wired **LAN True Mesh**, **6-digit Pairing PIN** band-matched Wi-Fi sync, reversible **Use WAN port as LAN port**, automatic active `usteer` roaming thresholds, and hybrid wired/wireless failover (`97-openhome-mesh-failover`).
+- **Hardened Discovery & Sync:** `mesh_lan_announce`, `mesh_probe_node`, and `mesh_sync_node` automatically fall back from `http://` to `https://` across `307` redirects, retry with ARP warm-up, expose a **`Re-probe`** button on non-OpenHome cards, and auto-pick a free same-subnet IP in `stock-openwrt-node.sh` if a probed IP is on the wrong subnet.
+- **Automatic Duplicate/Cloned MAC Repair (`fix_mac`):** Detects when identical router models share the same cloned factory MAC across the main router, saved nodes, or ARP—flags **`Duplicate MAC`** in the UI and, during `Sync Wi-Fi`, automatically assigns unique locally-administered LAN/WAN/Wi-Fi BSSIDs (restarting Wi-Fi with `wifi down/up` so `mt76`/`mac80211` drivers apply new BSSIDs) so Client Monitor and L2 switching stay rock-solid.
+- **Remote Mesh Client Monitoring:** Client Monitor detects Wi-Fi clients connected to True Mesh nodes via `usteer` and shows their exact band, signal strength, and node IP.
 - **Full Mesh Node Read-Only Lockdown:** When a router runs with `role === 'node'`, OpenHome OS locks editing so the **Main Router** stays the single source of truth:
   - **Overview:** Quick controls & VPN, Internet `Edit`, DNS Filtering actions, DDNS `Configure`, and Wi-Fi toggles are locked with a `"Managed by main router (<MAIN_IP>)"` badge/link. Live LAN AdGuard Home stats & links remain visible if AdGuard runs on the node.
   - **Client Monitor & Network Map:** Render the full **Mesh Node Mode** lock card with an **Open Main Router UI** button (`http://<MAIN_IP>/`) and **Go to True Mesh & Roaming** link.
@@ -66,6 +69,9 @@ During installation you explicitly pick the tier matching your router's RAM and 
 - **System Optimizer (`jiohome-sysoptd`):** Live Overview card showing **Thermal** state, **Peak temp**, **Governor** (read dynamically from `cpufreq/policy*/scaling_governor`, honestly reporting `fixed` on SoCs/kernels without a bound cpufreq driver), **Pressure**, and **MemAvailable**, with quick links to **Processes** and **System Log**.
 - **Auto Status LEDs (`openhome-led-sync`):** Front-panel LEDs reflect **Green** (Internet + DNS OK), **Yellow/Amber** (Internet OK, DNS issue), or **Red** (WAN down), with Auto / Manual / Night Mode under **System → LED Indicators**.
 - **Rogue DHCP Boot Guard (`rogue-dhcp-guard`):** Native `nftables` `netdev` ingress protection prevents another router on LAN from hijacking DHCP during reboots.
+- **Safe LAN IP Changes (`Network → LAN & DHCP`):** Changing the router's own LAN IP warns on DHCP pool or WAN subnet overlap, commits directly (`uciApply(false)`) after confirmation so OpenWrt doesn't silently roll back after 90s from the old address, and shows a direct link to the new URL.
+- **Built-in Detached Speed Test (`#speedtest` / `#qos`):** Runs in the background with atomic lock & automatic SQM pause/restore, history tracking, and RAM-aware stream caps (`Full`: 4, `Core-Node`: 2, `Micro-Node`: 1).
+- **Router Doctor & Compatibility Reports:** Instant health check covering OpenWrt version, `apk`/`opkg`, `fw4`/`fw3`, SoC hardware offload/WED support, and configuration diagnostics.
 - **CAKE SQM, Wi-Fi Optimization & OTA Updates:** `CAKE` SQM + per-device QoS limits, 6-hour **Wi-Fi Channel Optimizer**, scheduled Wi-Fi quiet hours & auto-reboot, **zram-swap**, `restore_luci_mods` persistence, plain-language Startup & Cron pages, and scheduled GitHub OTA updates with 1-click rollback.
 
 ---
@@ -160,7 +166,7 @@ sh openhome-os-smazumdar261-IN.sh
 |---|---|
 | `http://<ROUTER_LAN_IP>/` | Opens OpenHome OS automatically |
 | `http://<ROUTER_LAN_IP>/openhomeos/` | Direct OpenHome OS URL (`/jiohomeos/` alias included) |
-| `http://<ROUTER_LAN_IP>/cgi-bin/luci/` | Stock OpenWrt LuCI recovery fallback |
+| `http://<ROUTER_LAN_IP>/luci` | Pure stock OpenWrt LuCI safe-mode diagnosis (`/cgi-bin/luci/admin/status/overview`) |
 
 Sign in as **`root`** with your router password (blank on fresh OpenWrt—set one in **System → Administration**). Hard-refresh with **`Ctrl+Shift+R`** after upgrades.
 

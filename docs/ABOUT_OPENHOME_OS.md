@@ -1,87 +1,71 @@
-# OpenHome OS — AI Social Post Prompt & Project Fact Sheet
+# About OpenHome OS
 
-> Feed this entire file to any AI (ChatGPT, Claude, Gemini, etc.) and ask it to write a post for LinkedIn, X/Twitter, Reddit (`r/openwrt`, `r/homelab`), OpenWrt Forum, Instagram, or YouTube.
-
----
-
-## 1. Quick Identity
-- **Project Name:** OpenHome OS
-- **Author / Maintainer:** `@smazumdar261-IN`
-- **GitHub Repository:** `https://github.com/smazumdar261-IN/openhome-os`
-- **Target Firmware:** OpenWrt (`23.05+`, `24.10`, `25.12-SNAPSHOT` — supports both `apk` and `opkg`, e.g., JioRouter AX6000 `JIDU6801`/`JIDU6J01` and general OpenWrt routers)
-- **Architecture:** 100% local on-router Web UI (`/openhomeos` with automatic root `/` redirect; stock LuCI stays intact at `/cgi-bin/luci/` as fallback). Built with native OpenWrt `uhttpd`, `rpcd`, `ubus`, Lua, and vanilla ES Modules — **no Electron, no cloud dependency, zero telemetry**.
-- **Educational & Non-Affiliation Notice:** Independent, non-commercial OpenWrt UI created for educational and home-network use; not affiliated with Reliance Jio.
+> **Purpose:** Verified feature summary and project fact sheet for **OpenHome OS** (`smazumdar261-IN/openhome-os`). Keep this updated alongside `README.md`.
 
 ---
 
-## 2. One-Line Installers (Cross-Platform)
-- **Windows (PowerShell):**
-  ```powershell
-  irm https://github.com/smazumdar261-IN/openhome-os/raw/main/go.ps1 | iex
-  ```
-- **Linux / macOS / Android Termux / Windows Git Bash:**
-  ```bash
-  curl -4 -sL https://github.com/smazumdar261-IN/openhome-os/raw/main/go | bash
-  ```
-- **Installer highlights:**
-  - Automatically checks and temporarily installs missing helper dependencies (and cleans them up on exit).
-  - Split-pane GUI (features on the left, guided DNS setup on the right) with terminal curses/CLI fallback.
-  - Preserves POSIX `+x` permissions even when launched from Windows NTFS, filters macOS AppleDouble junk, and works cleanly on Android Termux.
-  - Records installed Git commit + `auto_update=1` automatically and verifies both HTTP UI and `ubus` (`jiohome` + `openwrt.services`) backends.
+## 1. Project Identity
+- **Name:** OpenHome OS
+- **Creator:** `@smazumdar261-IN`
+- **Repository:** `https://github.com/smazumdar261-IN/openhome-os`
+- **One-Line Install:**
+  - **Linux / macOS / Android Termux / Git Bash / WSL:** `curl -4 -sL https://github.com/smazumdar261-IN/openhome-os/raw/main/go | bash`
+  - **Windows PowerShell:** `iwr -useb https://github.com/smazumdar261-IN/openhome-os/raw/main/go.ps1 | iex`
+- **Supported OpenWrt:** OpenWrt **23.05 / 24.10 / 25.12+** (`apk` and `opkg` both supported)
+- **License & Notice:** Free to use & enhance with attribution to `@smazumdar261-IN`. Independent, non-commercial OpenWrt Web UI created strictly for educational and personal home-network use. Not affiliated with any ISP or router manufacturer.
 
 ---
 
-## 3. Core Problems OpenHome OS Solves for Everyday Users
-OpenWrt is powerful and reliable, but stock LuCI exposes kernel knobs and Linux networking jargon that intimidate non-technical users. OpenHome OS delivers a consumer-grade router experience (like TP-Link, Asus, or D-Link) while keeping OpenWrt's full power, hardware offloading, and privacy intact.
+## 2. Core Principles
+- **100% Local & Private:** Runs entirely on the router using native `uhttpd`, `rpcd`, `ubus`, Lua, and vanilla ES modules — zero cloud accounts, zero telemetry, zero Electron.
+- **Pure Stock LuCI Safe Mode (`/luci`):** Typing `http://<ROUTER_IP>/` always opens **OpenHome OS** (`/openhomeos/`). Typing `http://<ROUTER_IP>/luci` redirects straight to **100% untouched stock OpenWrt LuCI** (`/cgi-bin/luci/admin/status/overview`) with no legacy Status Overview overrides.
+- **Hardware-Aware (3 Tiers):** Installs and tunes only what fits safely on the router's RAM and flash.
+- **Zero-Knowledge Friendly:** Plain-language labels, guided modals, automatic conflict detection, and safe rollback/undo where applicable.
 
 ---
 
-## 4. What Users Get (Complete Feature List)
-
-### Dashboard, Hardware & Status LEDs
-- **Consumer-Grade UI (Light & Dark Mode + Password-Save Login):** Phone, tablet, and desktop responsive layout with quick jump search (`Ctrl+K`) and mobile-friendly touch controls.
-- **Automatic Internet & DNS Front-Panel Status LEDs (`openhome-led-sync`):**
-  - **Green:** Internet and DNS working normally
-  - **Yellow / Amber:** Internet connected, DNS issue detected
-  - **Red:** WAN / Internet offline
-  - Users can switch to Manual mode, Night Mode (all LEDs off), or custom hardware triggers anytime under **System → LED Indicators**.
-- **Thermal, RAM & Performance Care:** `jiohome-monitor` (30s CPU/temperature watchdog), `jiohome-sysopt` (low-CPU RAM/thermal optimizer), `zram-swap`, and kernel buffer tuning.
-
-### Smart Wi-Fi, Mesh & Repeater Mode
-- **Smart Connect & 6-Hour Auto Channel Optimizer (`wifi-channel-optimizer`):** Combines 2.4 GHz & 5 GHz under one SSID via `usteer`, and scans every 6 hours to switch to cleaner non-DFS channels using 2-pass scans + 25% hysteresis (automatically protects active repeater radios).
-- **2-Tab EasyMesh & Roaming (`Wireless True Mesh` + `LAN True Mesh`):**
-  - Role-first selector (**Main Router** | **Mesh Node**) on both tabs.
-  - **Wireless True Mesh:** `802.11s` SAE encrypted mesh + `802.11k/v/r` fast roaming + `usteer` steering, auto-locking Node LAN DHCP (with backup & clean revert) and guarding against LAN IP collisions.
-  - **LAN True Mesh:** Wired backhaul management, Node LAN auto-announcement into Client Monitor, **Add Wired Node by IP** probe (with copy-paste setup script fallback for stock OpenWrt routers), and a reversible **"Use WAN port as LAN port"** toggle.
-  - **Mesh Node UI Lockdown:** Automatically dims/locks router-wide Network, Security, and Wi-Fi menus on Mesh Nodes with `"Managed by Main Router"` badges and route guard.
-- **Extend Wi-Fi (Wireless Repeater Bridge):** Scans 2.4 GHz / 5 GHz networks, handles WPA2/WPA3/Open security, verifies wrong Wi-Fi passwords with an instant popup modal (instead of silent fail), and syncs 5 GHz channel/country so repeaters survive reboots.
-- **Wi-Fi Sleep Timer & Scheduled Auto-Reboot:** Turns Wi-Fi off/on automatically by schedule.
-- **Channel Analysis:** Interactive RF spectrum view and live neighbor channel scan.
-
-### DNS, Ad Blocking & Automatic Failover
-- **Guided Setup for Every Popular DNS Mode:**
-  - **AdGuard Public DNS** (zero-account ad/tracker blocking via DoH)
-  - **NextDNS** (5 multi-account slots, automatic 10,000-entry `dnsmasq` quota-saver cache to stretch the 300k/month free tier, and Overview analytics)
-  - **Local AdGuard Home on Router** (auto-installs `adguardhome` on port `3000` / DNS `5335` + Overview analytics)
-  - **VPS AdGuard Home over WireGuard** (DNS-only tunnel guard so streaming doesn't waste free VPS bandwidth)
-  - **Quad9 Security**, **Cloudflare Fast**, or **ISP Default**
-- **Per-Device DNS Filter:** Toggle AdGuard / NextDNS filtering per phone, TV, or PC instead of all-or-nothing.
-- **Loop-Free DNS Failover (`wg-watchdog`):** Automatically switches to ISP DNS if DoH/NextDNS/AdGuard stops answering and recovers without flapping.
-
-### Client Control, Bandwidth & Protection
-- **Client Monitor & Pause Internet:** Lists connected devices by brand/name, live speeds, and **Mesh Node** badges; lets you pause/unpause or schedule bedtime internet pauses per device.
-- **Rogue DHCP Boot Guard (`rogue-dhcp-guard`):** Native `nftables` `netdev` port ingress protection on Main Routers so another router/ONT on LAN cannot hijack DHCP during a reboot.
-- **SQM QoS (`CAKE`):** Prevents downloads/updates from causing lag during video calls or gaming.
-- **Traffic Usage History (`nlbwmon`):** Per-device daily & monthly data tracking.
-- **Optional Add-ons:** WireGuard VPN client, Dual-WAN (`mwan3`), DDNS, Wake-on-LAN, UPnP, `banip`, `minidlna`, `ksmbd`, OpenVPN, and built-in Web Terminal (`ttyd`).
-
-### Self-Updating & Safe Persistence
-- **Automatic GitHub OTA Updates & 1-Click Rollback:** Checks GitHub every 6 hours (`git-upload-pack`, zero API rate-limit issues), backs up the previous snapshot, preserves `/etc/config/*` & credentials, and offers **Rollback Previous** under **System → Firmware & Backup**.
-- **Reboot & Sysupgrade Persistence (`restore_luci_mods` + `/etc/sysupgrade.conf`):** Automatically restores UI/RPCD/scripts across reboots and upgrades.
+## 3. Hardware Tiers
+| Tier | Flag | Target Specs | Key Included Capabilities |
+|---|---|---|---|
+| **Full** | `--profile full` | `>= 256 MB RAM / >= 64 MB Flash` | All features unlocked (heavy optional packages opt-in), Speed Test (up to **4 streams**), full adaptive polling, local AdGuard Home, CAKE SQM, WireGuard/OpenVPN, USB sharing, `nlbwmon`, Doctor & Compatibility reports. |
+| **Core-Node (Lite)** | `--profile core-node` | `128 MB RAM / 16 MB Flash` | Core UI, Client Monitor, Smart Connect & True Mesh, Wi-Fi Schedule, DNS filtering (offloaded/LAN/VPS or public DoH), Restore Guard, Doctor & Compatibility reports, lighter adaptive polling, Speed Test capped at **2 streams**. Heavy local packages omitted. |
+| **Micro-Node** | `--profile micro-node` | `64 MB RAM / 8 MB Flash` | Ultra-light AP / Mesh Node build: core UI, Client Monitor, Smart Connect & True Mesh (incl. HTTPS announce fallback & `fix_mac` duplicate-MAC repair), Wi-Fi Schedule, upstream DNS forwarding, lightest adaptive polling, Speed Test capped at **1 stream**. |
 
 ---
 
-## 5. Suggested Prompt to Give Another AI
-Copy and paste this above the fact sheet when prompting another AI:
+## 4. What's New & Fixed (Latest Release)
+- **Pure Stock LuCI at `/luci` + Forced `/` → `/openhomeos/`:** Installer always sets `uhttpd.main.index_page='index.html'` even on fresh OpenWrt images, adds `/www/luci/index.html` → `/cgi-bin/luci/admin/status/overview`, and removes the 6 legacy LuCI Status Overview overrides from both the installer and `restore_luci_mods`.
+- **Google Password Manager Saved-Password Popup:** HTTPS login calls `navigator.credentials.get({ password: true, mediation: 'optional' })` alongside `navigator.credentials.store(...)`, `autocomplete="username"`, and `autocomplete="current-password"`.
+- **Safe LAN IP Changes (`Network → LAN & DHCP`):** Warns when a new IP sits inside the DHCP pool or overlaps the WAN subnet, commits directly (`uciApply(false)`) after confirmation so OpenWrt no longer silently rolls back after 90 seconds from the old origin, and displays a direct link to the new address.
+- **Hardened True Mesh Discovery & Sync:**
+  - `mesh_lan_announce`, `mesh_probe_node`, and `mesh_sync_node` automatically fall back from `http://` to `https://` across `307` redirects and retry with ARP warm-up.
+  - **`Re-probe`** button on non-OpenHome node cards so nodes discovered early via `usteer` can be re-identified in 1 click.
+  - **`stock-openwrt-node.sh` fallback script** auto-substitutes a free same-subnet IP if the probed IP is on a different subnet than the main router.
+  - Auto-applies active `usteer` roaming thresholds for both Wireless and LAN True Mesh.
+- **Automatic Duplicate / Cloned MAC Repair (`fix_mac`):**
+  - Detects when two identical router models share cloned factory MAC addresses across the main router, saved nodes, or ARP table (`Duplicate MAC` warning badge).
+  - During `Sync Wi-Fi`, automatically invokes PIN-authenticated `action: "fix_mac"` on the node to assign unique locally-administered LAN/WAN/Wi-Fi BSSIDs, runs `wifi down; sleep 1; wifi up` (ensuring `mt76`/`mac80211` drivers apply new BSSIDs), restarts `usteer`, flushes stale ARP, and keeps both nodes cleanly separated in Client Monitor and True Mesh.
+- **Remote True Mesh Client Detection:** Client Monitor detects Wi-Fi clients attached to mesh nodes via `usteer` and displays their exact band, signal strength, and node IP.
+- **Built-in Detached Speed Test (`#speedtest` / `#qos`):** Single background job with atomic lock, automatic SQM pause/restore, history, and RAM-tier stream capping (`4` / `2` / `1`).
+- **Adaptive Hardware-Tier Polling (`getPollingProfile()`):** Auto-tunes UI polling cadence by router tier with manual override.
+- **Router Doctor & Compatibility Reports:** Reports OpenWrt version, `apk`/`opkg`, `fw4`/`fw3`, SoC offload/WED support, and configuration health.
+- **Expanded Dedicated LAN AdGuard Home Support:** Seamless LAN host support in `openhome-backend.lua`, `adguard-lan-backend.lua`, and `wg-watchdog.sh`.
 
-> "Using only the verified OpenHome OS fact sheet below, write a [LinkedIn / Reddit r/openwrt / X thread / YouTube description] post announcing OpenHome OS by @smazumdar261-IN. Highlight why everyday OpenWrt users benefit (zero-config consumer UI, automatic Green/Yellow/Red internet/DNS LEDs, 2-tab EasyMesh + wired WAN-as-LAN, wrong-password popup & 5 GHz repeater persistence, AdGuard/NextDNS quota protection + loop-free failover, Rogue DHCP boot guard, and 1-command Windows/macOS/Linux/Android Termux install). Keep the tone helpful, authentic, and free of exaggerated claims."
+---
+
+## 5. Complete Feature Set
+- **Dashboard & Installer:** Split-pane cross-platform desktop installer (`tkinter` + Light/Dark mode) with headless/Android Termux CLI fallback; Light/Dark Web UI, `Ctrl+K` quick navigation, password-manager autofill.
+- **Wi-Fi, Mesh & Repeater:**
+  - Smart Connect + 6-hour **Wi-Fi Channel Optimizer** (`wifi-channel-optimizer`, 2-pass scans + 25% hysteresis, protects active repeater radios).
+  - 2-tab **True Mesh & Roaming** (`Wireless True Mesh` 802.11s SAE + `LAN True Mesh` wired backhaul, 6-digit Pairing PIN Wi-Fi sync, reversible **Use WAN port as LAN port**, `97-openhome-mesh-failover`, Mesh Node read-only UI lockdown).
+  - **Extend Wi-Fi (Repeater Bridge)** with instant wrong-password popup and reboot-persistent 5 GHz channel/country sync.
+  - **Wi-Fi Sleep Timer**, **Channel Analysis** spectrum view, and scheduled auto-reboot.
+- **DNS, Ad Blocking & Failover:** AdGuard Public DNS, **NextDNS** (5 slots + 10,000-entry `dnsmasq` quota cache + analytics), **AdGuard Home** (Local, Dedicated LAN Host, or VPS over WireGuard), **Quad9**, **Cloudflare**, **ISP Default**, **Per-Device DNS Filter**, and loop-free **`wg-watchdog`** failover.
+- **Client Control & Protection:** Client Monitor (brand/name, live speeds, Mesh Node badges, pause/unpause, bedtime schedules), **`rogue-dhcp-guard`** (`nftables` `netdev` boot guard), **`CAKE` SQM** + per-device QoS, **`nlbwmon`** usage history.
+- **Performance, LEDs & Persistence:** `jiohome-monitor` (30s thermal/CPU watchdog), `jiohome-sysoptd` (RAM/governor/thermal card), `openhome-led-sync` (Green/Yellow/Red auto status LEDs + Night Mode), `zram-swap`, `restore_luci_mods` + `/etc/sysupgrade.conf`, and 6-hour GitHub **OTA updates with 1-click rollback**.
+- **Optional Add-ons:** WireGuard VPN client, Dual-WAN (`mwan3`), DDNS, Wake-on-LAN, UPnP, `banip`, `minidlna`, `ksmbd`, OpenVPN, Web Terminal (`ttyd`).
+
+---
+
+## 6. Suggested Prompt to Share With Another AI
+> "Using only the verified OpenHome OS fact sheet above, write a [LinkedIn / Reddit r/openwrt / X thread / YouTube description] post announcing the latest OpenHome OS release by @smazumdar261-IN. Highlight the pure stock LuCI safe mode (`/luci`), automatic duplicate/cloned MAC repair for identical mesh routers, zero-rollback LAN IP changes, hardened HTTPS True Mesh sync, RAM-aware Speed Test & adaptive polling across the 3 hardware tiers, AdGuard/NextDNS quota protection, and 1-command Windows/macOS/Linux/Android Termux install. Keep the tone helpful, authentic, and grounded."
