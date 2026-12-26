@@ -549,6 +549,7 @@ export function registerGeneralPages(register) {
         : (adgWhere === 'Router' ? `http://${location.hostname}:3000` : 'http://adguard.lan');
       const adgPanel = ipanel('shield', 'AdGuard Home', `
         <div class="hint" style="margin:0 0 6px">Last 24h · <a href="${esc(adgAdminUrl)}" target="_blank" rel="noopener">${esc(adgAdminUrl)}</a></div>
+        <div class="hint" style="margin:0 0 6px">Filtering applies only to devices enabled in Device DNS Filters.</div>
         <div class="adg-kpis">
           <div class="adg-kpi"><div class="k">DNS Queries</div><div class="v" style="color:var(--accent-ink)">${adgQ.toLocaleString()}</div>${adgTrendQ ? miniSparkSvg(adgQs, 'var(--accent)') : ''}</div>
           <div class="adg-kpi"><div class="k">Blocked · ${adgPct}%</div><div class="v" style="color:var(--crit-ink)">${adgB.toLocaleString()}</div>${adgTrendB ? miniSparkSvg(adgBs, 'var(--crit)') : ''}</div>
@@ -633,6 +634,7 @@ export function registerGeneralPages(register) {
             ${ndTop.length ? `<div><div class="ov-subh">Top blocked</div>${ndTop.map((d) => bar(d.domain, `${Number(d.queries || 0).toLocaleString()} (${ndBlocked ? (((Number(d.queries) || 0) / ndBlocked) * 100).toFixed(1) : '0.0'}%)`, ndBlocked ? ((Number(d.queries) || 0) / ndBlocked) * 100 : 0, 'var(--crit)')).join('')}</div>` : ''}
             ${ndClients.length ? `<div><div class="ov-subh">Top clients</div>${ndClients.map((c) => bar(c.name || c.id || 'Device', `${Number(c.queries || 0).toLocaleString()} (${((Number(c.queries || 0) / ndCliSum) * 100).toFixed(1)}%)`, (Number(c.queries || 0) / ndCliSum) * 100, '#6366f1')).join('')}</div>` : ''}
           </div>` : ''}
+          <div class="hint" style="margin:6px 0 0">Filtering applies only to devices enabled in Device DNS Filters.</div>
           ${ndWarn}
           ${nodeDnsNotice}
           <div class="acts2" style="margin-top:10px">${isNodeRole

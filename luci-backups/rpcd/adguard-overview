@@ -65,11 +65,8 @@ case "$1" in
                 done
 
                 if [ -z "$status_json" ] || [ -z "$stats_json" ]; then
-                    if [ -f "$CACHE_FILE" ]; then
-                        cat "$CACHE_FILE"
-                    else
-                        echo '{"error":"unreachable","protection_enabled":false}'
-                    fi
+                    rm -f "$CACHE_FILE"
+                    echo '{"error":"unreachable","running":false,"protection_enabled":false}'
                     exit 0
                 fi
 

@@ -205,8 +205,8 @@ dns_works_port() {
         run_to 3 nslookup google.com "$_ip" >/dev/null 2>&1 && return 0
         run_to 3 nslookup cloudflare.com "$_ip" >/dev/null 2>&1
     else
-        run_to 3 nslookup -port="$_port" google.com "$_ip" >/dev/null 2>&1 && return 0
-        run_to 3 nslookup -port="$_port" cloudflare.com "$_ip" >/dev/null 2>&1
+        run_to 3 nslookup google.com "${_ip}:${_port}" >/dev/null 2>&1 && return 0
+        run_to 3 nslookup cloudflare.com "${_ip}:${_port}" >/dev/null 2>&1
     fi
 }
 

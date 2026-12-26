@@ -1172,6 +1172,8 @@ local function adguard_active()
             if srv == target then return true end
         end
     end
+    -- If dnsmasq.servers already lists another active upstream (e.g. failover), AdGuard is not active.
+    if servers:match("%S") and target ~= "" then return false end
     if preset == "adguard-home" then
         if c.mode == "local" and (adguard_is_lan_ip(c.local_host) or adguard_local_installed()) then return true end
         if c.mode == "vps" and c.vps_host ~= "" then return true end
