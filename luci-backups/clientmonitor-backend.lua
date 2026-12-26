@@ -1418,11 +1418,16 @@ end
 -- Kernel IP neighbor table status
 local neigh_online = {}
 local neigh_failed = {}
+local neigh_mac = {}
 local p_neigh = io.popen("ip -4 neigh show dev br-lan 2>/dev/null", "r")
 if p_neigh then
     for line in p_neigh:lines() do
         local nip = line:match("^(%d+%.%d+%.%d+%.%d+)")
+        local nmac = line:match("lladdr%s+([%x:]+)")
         local state = line:match("(%u+)%s*$")
+        if nip and nmac then
+            neigh_mac[nip] = nmac:lower()
+        end
         if nip and state then
             if state == "REACHABLE" or state == "DELAY" or state == "PROBE" then
                 neigh_online[nip] = true
@@ -1800,7 +1805,7 @@ for mac, c in pairs(clients) do
             local ip = c.ip
 
             -- Rule 1: Definitive OFFLINE if kernel ARP resolution failed or is incomplete
-            if ip and ip ~= "" and neigh_failed[ip] then
+            if ip and ip ~= "" and neigh_failed[ip] and (not neigh_mac[ip] or neigh_mac[ip] == mac) then
                 is_online = false
 
             -- Rule 2: Active Wi-Fi client (in station dump with recent traffic < 30 seconds)
@@ -1812,7 +1817,7 @@ for mac, c in pairs(clients) do
                 is_online = true
 
             -- Rule 4: Kernel neighbor entry confirmed REACHABLE, DELAY, or PROBE
-            elseif ip and ip ~= "" and neigh_online[ip] then
+            elseif ip and ip ~= "" and neigh_online[ip] and neigh_mac[ip] == mac then
                 -- Check for inactive Wi-Fi client that hostapd has not dropped yet
                 if wifi_sta[mac] and wifi_sta[mac].inactive_ms >= 35000 then
                     is_online = false
@@ -1831,12 +1836,12 @@ for mac, c in pairs(clients) do
             end
 
             -- Trigger background ARP probe for any unverified or STALE IP so kernel neighbor table stays fresh
-            if ip and ip ~= "" and not is_online and not neigh_failed[ip] then
+            if ip and ip ~= "" and not is_online and not neigh_failed[ip] and (not neigh_mac[ip] or neigh_mac[ip] == mac) then
                 os.execute(string.format("ip neigh change %s dev br-lan lladdr %s nud probe >/dev/null 2>&1 &", ip, mac))
             end
 
             c.online = is_online
-            c.conns = (is_online and ip and ct_counts[ip]) or 0
+            c.conns = (is_online and ip and (not neigh_mac[ip] or neigh_mac[ip] == mac) and ct_counts[ip]) or 0
 
             if is_online then
                 online_count = online_count + 1
