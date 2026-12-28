@@ -162,9 +162,9 @@ All screenshots below were captured live from OpenHome OS with **Screenshot Priv
 |---|---|---|
 | ![Mobile Usage Dark](./screenshots/mobile-dark-usage.png) | ![Mobile Hardware Light](./screenshots/mobile-light-hardware.png) | ![Mobile DNS Light](./screenshots/mobile-light-dns.png) |
 
-| Mesh & Roaming (Night) | | |
+| Mesh & Roaming (Night) | Network Map (Day) | Speed Test (Night) |
 |---|---|---|
-| ![Mobile Mesh Dark](./screenshots/mobile-dark-mesh.png) | | |
+| ![Mobile Mesh Dark](./screenshots/mobile-dark-mesh.png) | ![Mobile Network Map Light](./screenshots/mobile-light-map.png) | ![Mobile Speed Test Dark](./screenshots/mobile-dark-speedtest.png) |
 
 ---
 
