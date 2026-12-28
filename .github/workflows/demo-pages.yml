@@ -1,0 +1,46 @@
+name: Deploy Interactive Live Demo (GitHub Pages)
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build static demo site (_site)
+        run: |
+          rm -rf _site
+          mkdir -p _site
+          cp -r files/www/claudejioidu/* _site/
+          cp demo/demo-mock.js _site/demo-mock.js
+          sed -i 's|<script type="module" src="./app.js|<script src="./demo-mock.js"></script>\n  <script type="module" src="./app.js|' _site/index.html
+          touch _site/.nojekyll
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

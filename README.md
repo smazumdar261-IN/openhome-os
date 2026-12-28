@@ -3,6 +3,7 @@
 <p align="center">
   <b>A modern, consumer-grade Web UI for OpenWrt routers — 100% local, zero telemetry, stock LuCI kept intact.</b><br>
   Developed by <a href="https://github.com/smazumdar261-IN">@smazumdar261-IN</a> ·
+  <a href="https://smazumdar261-IN.github.io/openhome-os/"><b>🚀 Try Live Demo</b></a> ·
   <a href="#quick-install">Quick Install</a> ·
   <a href="#hardware-tiers">Hardware Tiers</a> ·
   <a href="#screenshots">Screenshots</a> ·
