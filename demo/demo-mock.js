@@ -35,6 +35,7 @@
     { mac: '02:00:00:00:01:07', ip: '192.168.1.107', name: 'Smart-Speaker', hostname: 'Smart-Speaker', vendor: 'Sonos', icon: 'iot', conn: 'wifi', band: '2.4g', online: true, blocked: false, quarantined: false, approved: true, down_mbps: 0.3, up_mbps: 0.05, total_bytes: 3400000000, rx_bytes: 3100000000, tx_bytes: 300000000, signal: -69, last_seen: nowS() },
     { mac: '02:00:00:00:01:08', ip: '192.168.1.108', name: 'Kitchen-Camera', hostname: 'Kitchen-Camera', vendor: 'Aqara', icon: 'camera', conn: 'wifi', band: '2.4g', online: true, blocked: false, quarantined: false, approved: true, down_mbps: 0.2, up_mbps: 1.8, total_bytes: 12600000000, rx_bytes: 1200000000, tx_bytes: 11400000000, signal: -73, last_seen: nowS() },
     { mac: '02:00:00:00:01:09', ip: '192.168.1.109', name: 'Unknown-Guest-Phone', hostname: 'android-guest', vendor: 'Unknown', icon: 'phone', conn: 'wifi', band: '2.4g', online: true, blocked: true, quarantined: true, approved: false, down_mbps: 0, up_mbps: 0, total_bytes: 1200000, rx_bytes: 900000, tx_bytes: 300000, signal: -71, last_seen: nowS() },
+    { mac: '02:00:00:00:01:12', ip: '192.168.1.112', name: 'Unknown-Watch', hostname: 'smartwatch-new', vendor: 'Unknown', icon: 'iot', conn: 'wifi', band: '2.4g', online: true, blocked: true, quarantined: true, approved: false, down_mbps: 0, up_mbps: 0, total_bytes: 420000, rx_bytes: 310000, tx_bytes: 110000, signal: -67, last_seen: nowS() },
     { mac: '02:00:00:00:01:10', ip: '192.168.1.110', name: 'Old-Tablet', hostname: 'Old-Tablet', vendor: 'Samsung', icon: 'tablet', conn: 'wifi', band: '2.4g', online: false, blocked: true, quarantined: false, approved: true, down_mbps: 0, up_mbps: 0, total_bytes: 5200000000, rx_bytes: 4900000000, tx_bytes: 300000000, signal: -76, last_seen: nowS() - 3600 },
     { mac: '02:00:00:00:01:11', ip: '192.168.1.111', name: 'Home-NAS', hostname: 'Home-NAS', vendor: 'Synology', icon: 'nas', conn: 'wired', band: 'wired', port: 'lan3', online: false, blocked: false, quarantined: false, approved: true, down_mbps: 0, up_mbps: 0, total_bytes: 118000000000, rx_bytes: 60000000000, tx_bytes: 58000000000, signal: null, last_seen: nowS() - 1800 },
   ];
@@ -259,7 +260,11 @@
       }
       if (method === 'toggleBlock') {
         const c = clients.find((x) => x.mac.toLowerCase() === String(args.mac || '').toLowerCase());
-        if (c) { c.blocked = !!(args.block ?? !c.blocked); if (!c.blocked) { c.quarantined = false; c.approved = true; } }
+        if (c) {
+          c.blocked = !!(args.block ?? !c.blocked);
+          c.quarantined = false;
+          c.approved = !c.blocked;
+        }
         return { ok: true };
       }
       if (method === 'setName') { const c = clients.find((x) => x.mac.toLowerCase() === String(args.mac || '').toLowerCase()); if (c && args.name) c.name = String(args.name); return { ok: true }; }

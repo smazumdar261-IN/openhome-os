@@ -421,22 +421,17 @@ export function registerClientPages(register) {
 
         const tot = liveTotals();
 
-        const quarRows = unapproved.slice(0, 6).map((c) => `<div class="qd-row" data-mac="${esc(c.mac)}">
-              <div class="devicon">${deviceIconSvg(c.icon)}</div>
-              <div class="qd-t"><b>${esc(c.name)}</b><span class="mono">${esc(c.ip || '—')} · ${esc(c.mac)}</span></div>
-              <button type="button" class="btn sm primary" data-appr="${esc(c.mac)}" aria-label="Approve ${esc(c.name)}">${ic('check')} Approve</button>
-            </div>`).join('');
+        const queueBadge = (autoQ || unapproved.length)
+          ? `<button type="button" class="cm-q-badge${unapproved.length ? ' has-wait' : ''}" id="cm-q-btn" aria-label="Open approval queue (${unapproved.length} waiting)">${ic('lock')}<span>${unapproved.length} waiting</span></button>`
+          : '';
         const ctlHtml = `
-          ${unapproved.length ? `<section class="cm-quar" role="alert">
-            <div class="cm-quar-h">${ic('lock')}<div><b>${unapproved.length} new device${unapproved.length > 1 ? 's' : ''} waiting for approval</b><span>Quarantined devices cannot use the internet until you approve them.</span></div>
-              <button type="button" class="btn sm primary" id="cm-app-all">Approve all</button></div>
-            <div class="qd-list">${quarRows}</div>
-            ${unapproved.length > 6 ? `<div class="hint">+${unapproved.length - 6} more: open the Quarantine filter below.</div>` : ''}
-          </section>` : ''}
           <div class="cm-guard">
             <span class="cm-guard-ic">${ic('shield')}</span>
             <div class="cm-guard-t"><b>Approve new devices</b><span>${autoQ ? 'Auto-quarantine is on: devices that join from now on are blocked until you approve them.' : 'Off: every device that joins the network can use the internet. No approval needed.'}</span></div>
-            ${tg(autoQ, autoQ ? 'On' : 'Off', 'Approve new devices (auto-quarantine)', 'id="cm-autoq"')}
+            <div class="cm-guard-r">
+              ${queueBadge}
+              ${tg(autoQ, autoQ ? 'On' : 'Off', 'Approve new devices (auto-quarantine)', 'id="cm-autoq"')}
+            </div>
           </div>`;
 
         const devsInnerHtml = `
@@ -664,7 +659,7 @@ export function registerClientPages(register) {
       if (!isNode || !rootEl) return;
       const tip = `Managed by main router (${mainIp})`;
       rootEl.querySelectorAll(
-        '[data-appr], #cm-app-all, #cm-autoq, [data-act], #dhcp-add, [data-del-dhcp], [data-wol], #cm-reset, #pc-add, [data-pc-edit], [data-pc-tg], [data-pc-del]'
+        '[data-appr], #cm-app-all, #cm-dec-all, #cm-autoq, [data-act], #dhcp-add, [data-del-dhcp], [data-wol], #cm-reset, #pc-add, [data-pc-edit], [data-pc-tg], [data-pc-del]'
       ).forEach((n) => {
         n.disabled = true;
         n.setAttribute('aria-disabled', 'true');
@@ -688,7 +683,66 @@ export function registerClientPages(register) {
       });
     };
 
+    const decline = async (list) => {
+      if (getMeshNodeState().isNode) return;
+      let failed = 0;
+      for (const c of list) {
+        try { await ubusCall('luci.clientmonitor', 'toggleBlock', { mac: c.mac, block: 1 }); } catch { failed++; }
+      }
+      toast(failed ? `${list.length - failed} declined, ${failed} failed` : (list.length > 1 ? `${list.length} devices declined (blocked)` : `${list[0].name} declined (blocked)`));
+      load();
+    };
+    const openApprovalQueue = () => {
+      const queue = visibleClients().filter(isNewDev);
+      const isNode = getMeshNodeState().isNode;
+      const body = queue.length
+        ? `<div class="hint" style="margin-bottom:10px">${queue.length} device${queue.length === 1 ? '' : 's'} waiting for approval. Quarantined devices stay offline until approved.</div>
+           <div class="qd-modal-list">${queue.map((c) => `<div class="qd-row" data-mac="${esc(c.mac)}">
+             <div class="devicon">${deviceIconSvg(c.icon)}</div>
+             <div class="qd-t"><b>${esc(c.name)}</b><span class="mono">${esc(c.ip || '—')} · ${esc(c.mac)}</span></div>
+             <div class="qd-acts">
+               <button type="button" class="btn sm danger" data-decl="${esc(c.mac)}"${isNode ? ' disabled' : ''}>Decline</button>
+               <button type="button" class="btn sm primary" data-appr="${esc(c.mac)}"${isNode ? ' disabled' : ''}>${ic('check')} Approve</button>
+             </div>
+           </div>`).join('')}</div>`
+        : `<div class="hint" style="padding:18px 4px;text-align:center">No devices waiting for approval right now.</div>`;
+      const footer = queue.length && !isNode
+        ? `<button type="button" class="btn danger m-dec-all">Decline all</button><button type="button" class="btn primary m-app-all">Approve all</button><button type="button" class="btn m-cancel">Close</button>`
+        : `<button type="button" class="btn m-cancel">Close</button>`;
+      openModal(
+        `Approval queue (${queue.length})`,
+        body,
+        footer,
+        (host, close) => {
+          host.querySelector('.m-cancel')?.addEventListener('click', close);
+          host.querySelector('.m-app-all')?.addEventListener('click', async () => { close(); await approve(queue); });
+          host.querySelector('.m-dec-all')?.addEventListener('click', () => {
+            confirmModal(`Decline all ${queue.length} devices?`, 'All queued devices will remain blocked from the internet and move to your Blocked list.', 'Decline all', true, async () => { close(); await decline(queue); });
+          });
+          host.querySelectorAll('[data-appr]').forEach((b) => {
+            b.addEventListener('click', async () => {
+              const c = queue.find((x) => x.mac === b.dataset.appr);
+              if (!c) return;
+              b.disabled = true;
+              await approve([c]);
+              close();
+            });
+          });
+          host.querySelectorAll('[data-decl]').forEach((b) => {
+            b.addEventListener('click', async () => {
+              const c = queue.find((x) => x.mac === b.dataset.decl);
+              if (!c) return;
+              b.disabled = true;
+              await decline([c]);
+              close();
+            });
+          });
+        }
+      );
+    };
+
     const bindControlEvents = (root = el) => {
+      root.querySelector('#cm-q-btn')?.addEventListener('click', openApprovalQueue);
       if (getMeshNodeState().isNode) return;
       bindApprove(root);
       root.querySelector('#cm-app-all')?.addEventListener('click', () => {
