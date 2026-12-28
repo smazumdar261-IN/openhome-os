@@ -198,6 +198,31 @@ All screenshots below were captured live from OpenHome OS with **Screenshot Priv
 
 ## Quick Install
 
+### Step-by-Step Beginner Flowchart (Windows, Linux, macOS & Termux)
+
+Never installed OpenWrt software before? Just follow this flowchart from top to bottom:
+
+```mermaid
+flowchart TD
+    A["1. Connect active internet cable to OpenWrt router's WAN port"] --> B["2. Connect LAN cable from router to your PC/laptop<br/>(or join its Wi-Fi on phone / Termux)"]
+    B --> C{"3. Which computer are you using?"}
+    C -->|"Windows 10 / 11"| W["Open PowerShell and paste:<br/>irm https://github.com/smazumdar261-IN/openhome-os/raw/main/go.ps1 | iex"]
+    C -->|"Linux / macOS / Termux / Git Bash / WSL"| L["Open Terminal and paste:<br/>curl -4 -sL https://github.com/smazumdar261-IN/openhome-os/raw/main/go | bash"]
+    W --> D["4. Script checks & auto-installs any missing tools<br/>(Python, SSH, GUI dependencies)"]
+    L --> D
+    D --> E["5. Installer Window opens:<br/>Enter router IP (default 192.168.1.1) & choose Hardware Tier"]
+    E --> F{"6. Step 3 — Packages:<br/>Did you choose Full tier?"}
+    F -->|"Full (>= 256MB RAM / 64MB Flash)"| G["Click 'Select All' if you want every feature<br/>(or keep only what you need)"]
+    F -->|"Core-Node / Micro-Node (low-end)"| H["Skip manual selection!<br/>Safe required packages are already pre-selected"]
+    G --> I["7. Step 4 — DNS & Ad Blocking:<br/>Keep default 'AdGuard Basic' or pick any DNS option"]
+    H --> I
+    I --> J["8. Click 'Install OpenHome OS Now'<br/>Wait for the confirmation popup"]
+    J --> K["9. Open http://192.168.1.1 in your browser<br/>No password yet? Leave blank & click 'Sign In'"]
+    K --> M["10. Set your router password in:<br/>System → Password & Access<br/>(Stock LuCI stays safe at /luci)"]
+```
+
+> **Phone still opens old LuCI at `192.168.1.1`?** Mobile browsers aggressively cache the old stock OpenWrt redirect. Open `http://192.168.1.1` **once in an Incognito/Private tab** or clear cached site data for `192.168.1.1` — or go directly to `http://192.168.1.1/openhomeos/`. Fresh installs also now strictly set `uhttpd.main.index_page='index.html'` so `/` never falls back to `cgi-bin/luci`.
+
 ### Before You Start
 1. **Connect LAN:** Plug your computer into a **LAN** port on your OpenWrt router (or join via Wi-Fi / Android Termux).
 2. **Connect WAN:** Make sure active internet is plugged into the router's **WAN** port so required OpenWrt packages (`rpcd`, `uhttpd`, `usteer`, `https-dns-proxy`, `sqm-scripts`, `nlbwmon`, `zram-swap`, etc.) install via `apk` or `opkg`.

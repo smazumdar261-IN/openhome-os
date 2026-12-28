@@ -1391,11 +1391,15 @@ else
             _uh_dirty=1
         fi
         _uh_idx=$(uci -q get uhttpd.main.index_page 2>/dev/null || echo "")
-        case " $_uh_idx " in
-            *" index.html "*) ;;
-            *)
-                uci delete uhttpd.main.index_page 2>/dev/null || true
-                uci add_list uhttpd.main.index_page='index.html' 2>/dev/null || true
+        if [ "$_uh_idx" != "index.html" ]; then
+            uci delete uhttpd.main.index_page 2>/dev/null || true
+            uci add_list uhttpd.main.index_page='index.html' 2>/dev/null || true
+            _uh_dirty=1
+        fi
+        _uh_err=$(uci -q get uhttpd.main.error_page 2>/dev/null || echo "")
+        case "$_uh_err" in
+            *cgi-bin/luci*)
+                uci delete uhttpd.main.error_page 2>/dev/null || true
                 _uh_dirty=1
                 ;;
         esac
