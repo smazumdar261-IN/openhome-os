@@ -1340,7 +1340,7 @@ export function registerWifiPages(registerRoute) {
       if (!ctx.alive()) return;
       const list = scanResults[band] || [];
       const curInfo = radioByBand[band] || {};
-      const cur = curInfo.channel || (band === '2.4 GHz' ? '6' : '36');
+      const cur = curInfo.channel || 'auto';
       const bk = band === '2.4 GHz' ? '2.4' : '5';
       const neigh = [...list].sort((a, b) => (Number(b.signal) || -95) - (Number(a.signal) || -95));
       const ownCh = cur === 'auto' ? 0 : Number(cur);
