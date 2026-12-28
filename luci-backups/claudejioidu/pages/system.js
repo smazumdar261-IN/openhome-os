@@ -1114,13 +1114,13 @@ export function registerSystemPages(register) {
       const mtuHost = state.mtuHost || '1.1.1.1';
       const cidrIn = state.cidrIn || '192.168.1.0/24';
 
-      const tabsHtml = seg('data-tk-tab', [
-        ['probe', 'Ping & Traceroute'],
-        ['dns', 'DNS Lookup'],
-        ['mtu', 'MTU Test'],
-        ['conns', 'Connections'],
-        ['calc', 'Subnet Calc'],
-      ], tab);
+      const tabsHtml = `<div class="seg oh-itab" role="tablist" aria-label="Network Toolkit tools">${[
+        ['probe', 'pulse', 'Ping & Traceroute'],
+        ['dns', 'globe', 'DNS Lookup'],
+        ['mtu', 'sliders', 'MTU Test'],
+        ['conns', 'users', 'Connections'],
+        ['calc', 'grid', 'Subnet Calc'],
+      ].map(([id, icon, lbl]) => `<button type="button" role="tab" data-tk-tab="${id}" aria-pressed="${tab === id}" aria-selected="${tab === id}" aria-label="${esc(lbl)}" title="${esc(lbl)}">${ic(icon)}<span>${esc(lbl)}</span></button>`).join('')}</div>`;
 
       let bodyHtml = '';
       if (tab === 'probe') {

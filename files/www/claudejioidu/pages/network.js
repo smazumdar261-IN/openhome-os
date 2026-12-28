@@ -2,7 +2,7 @@
 // v14 — every page is wrapped in .nw (vertical rhythm 18px desktop / 14px mobile, see styles.css v36),
 //        DDNS Sync/Delete with feedback, QoS icon remove + custom priority select, offload warnings.
 import { ubusCall, uciGet, uciSet, uciAdd, uciDelete, uciCommit, uciApply, uciConfirm, uciRevert, fileExec, fileRead } from '../ubus.js?v=11';
-import { esc, ic, head, panel, row, inp, sel, tg, acts, tiles, kv, adv, seg, tbl, btn, bd, fmtDur, fmtSpeed, toast, openModal, openKeep } from '../ui.js?v=9';
+import { esc, ic, head, panel, row, inp, sel, tg, acts, tiles, kv, adv, seg, tbl, btn, bd, fmtBytes, fmtDur, fmtSpeed, toast, openModal, openKeep } from '../ui.js?v=9';
 import { safeCall, safeUci, findWanInterface, confirmModal } from './shared.js?v=19';
 import {
   speedtestStart, speedtestStatus, speedtestCancel, speedtestHistory, speedtestClearHistory,
@@ -19,6 +19,45 @@ const note = (kind, html) => `<div class="nw-note ${kind}" role="${kind === 'cri
 const maskToPrefix = (m) => { const p = String(m || '').split('.').map(Number); if (p.length !== 4 || p.some((n) => !(n >= 0 && n <= 255))) return null; const b = p.map((n) => n.toString(2).padStart(8, '0')).join(''); return /^1*0*$/.test(b) ? b.indexOf('0') < 0 ? 32 : b.indexOf('0') : null; };
 const prefixToMask = (n) => { n = Number(n); if (!(n >= 0 && n <= 32)) return null; const b = '1'.repeat(n).padEnd(32, '0'); return [0, 8, 16, 24].map((i) => parseInt(b.slice(i, i + 8), 2)).join('.'); };
 const isIPv4 = (s) => /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/.test(s);
+const normalizeMac = (s) => {
+  const hex = String(s || '').trim().toLowerCase().replace(/[^0-9a-f]/g, '');
+  return hex.length === 12 ? hex.match(/.{2}/g).join(':') : '';
+};
+const isValidUnicastMac = (s) => {
+  const m = /^([0-9a-f]{2}):([0-9a-f]{2}):([0-9a-f]{2}):([0-9a-f]{2}):([0-9a-f]{2}):([0-9a-f]{2})$/i.exec(String(s || '').trim());
+  if (!m) return false;
+  const norm = m[0].toLowerCase();
+  if (norm === '00:00:00:00:00:00' || norm === 'ff:ff:ff:ff:ff:ff') return false;
+  return (parseInt(m[1], 16) & 1) === 0;
+};
+const randomLocalMac = () => {
+  const b = new Uint8Array(6);
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) crypto.getRandomValues(b);
+  else for (let i = 0; i < 6; i++) b[i] = Math.floor(Math.random() * 256);
+  b[0] = (b[0] & 0xfe) | 0x02;
+  return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join(':');
+};
+const getCloneCandidates = async (wanDevName) => {
+  const [leases, arpRaw] = await Promise.all([
+    getLeases().catch(() => []),
+    fileRead('/proc/net/arp').then((r) => String(r?.data || '')).catch(() => ''),
+  ]);
+  const byMac = new Map();
+  for (const l of leases) {
+    const m = normalizeMac(l.mac);
+    if (m && isValidUnicastMac(m)) byMac.set(m, { mac: m, ip: l.ip || '', host: l.host || '' });
+  }
+  for (const ln of arpRaw.split('\n').slice(1)) {
+    const cols = ln.trim().split(/\s+/);
+    if (cols.length < 6 || cols[2] === '0x0' || (wanDevName && cols[5] === wanDevName)) continue;
+    const m = normalizeMac(cols[3]);
+    if (!m || !isValidUnicastMac(m)) continue;
+    const prev = byMac.get(m);
+    if (prev) { if (!prev.ip && cols[0]) prev.ip = cols[0]; }
+    else byMac.set(m, { mac: m, ip: cols[0] || '', host: '' });
+  }
+  return Array.from(byMac.values()).sort((a, b) => (b.host ? 1 : 0) - (a.host ? 1 : 0) || a.ip.localeCompare(b.ip));
+};
 const fmtLeft = (sec) => { sec = Number(sec); if (!Number.isFinite(sec)) return '—'; if (sec <= 0) return 'expired'; const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60); return h ? `${h}h ${m}m` : `${m}m`; };
 const getLeases = async () => {
   const r = await safeCall('luci-rpc', 'getDHCPLeases');
@@ -41,15 +80,61 @@ export function registerNetworkPages(register) {
   // 1. INTERNET (WAN)
   register('wan', async (el, ctx) => {
     const load = async () => {
-      const [netCfg, dump] = await Promise.all([safeUci('network'), safeCall('network.interface', 'dump')]);
+      const [netCfg, dump, devSt] = await Promise.all([
+        safeUci('network'),
+        safeCall('network.interface', 'dump'),
+        safeCall('network.device', 'status'),
+      ]);
       if (!ctx.alive()) return;
       const w = netCfg.wan || {};
       const live = findWanInterface(dump);
+      const wanDevName = w.device || (live?.device && !String(live.device).startsWith('pppoe-') ? live.device : '') || w.ifname || '';
+      const wanDevEntry = wanDevName ? Object.entries(netCfg).find(([, v]) => v?.['.type'] === 'device' && v.name === wanDevName) : null;
+      const wanDevSecId = wanDevEntry?.[0] || null;
+      const savedMac = normalizeMac(wanDevEntry?.[1]?.macaddr || w.macaddr || '');
+      const liveMac = normalizeMac(devSt?.[wanDevName]?.macaddr || devSt?.[live?.device]?.macaddr || '');
+      const cloneDevices = await getCloneCandidates(wanDevName);
+      if (!ctx.alive()) return;
+
       let proto = w.proto || 'dhcp';
+      let macMode = savedMac ? (cloneDevices.some((d) => d.mac === savedMac) ? 'clone' : 'custom') : 'default';
+      let customMacVal = savedMac;
+      let cloneMacVal = cloneDevices.some((d) => d.mac === savedMac) ? savedMac : (cloneDevices[0]?.mac || '');
       const customDns = String(w.peerdns ?? '1') === '0';
       const dnsVal = asArr(w.dns).join(', ') || '1.1.1.1, 8.8.8.8';
       const liveDns = (live?.['dns-server'] || []).join(', ');
       const privWan = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(live?.['ipv4-address']?.[0]?.address || '');
+
+      const paintMacBody = () => {
+        if (macMode === 'clone') {
+          if (!cloneDevices.length) return `<div class="hint nw-pad">No LAN devices found in DHCP leases or ARP table yet. Switch to <b>Custom MAC</b> to enter one manually.</div>`;
+          const opts = cloneDevices.map((d) => [d.mac, `${d.host || d.ip || 'Device'} — ${d.mac.toUpperCase()}${d.host && d.ip ? ` (${d.ip})` : ''}`]);
+          return `${row('Clone from device', `<div class="pwrow">${sel(opts, cloneMacVal, 'id="w-mac-clone"')}<button type="button" class="btn sm" id="w-mac-refresh" title="Refresh device list">${ic('refresh')}</button></div>`, 'Copies the selected LAN device\'s MAC onto your WAN port')}
+            ${row('MAC to apply', inp(cloneMacVal ? cloneMacVal.toUpperCase() : '', '00:11:22:33:44:55', 'text', 'id="w-mac-preview" style="font-family:var(--font-mono)" readonly'))}`;
+        }
+        if (macMode === 'custom') {
+          return `${row('Custom MAC address', `<div class="pwrow">${inp(customMacVal ? customMacVal.toUpperCase() : '', '02:11:22:33:44:55', 'text', 'id="w-mac" autocapitalize="off" autocomplete="off" spellcheck="false"')}<button type="button" class="btn sm" id="w-mac-rand">Random</button><button type="button" class="btn sm" id="w-mac-clear">Clear</button></div>`, 'Unicast MAC (12 hex digits). Accepts colons, hyphens, or raw hex.')}`;
+        }
+        return `<div class="hint nw-pad">Using the router\'s built-in factory hardware MAC address${liveMac ? ` (<span class="mono">${esc(liveMac.toUpperCase())}</span>)` : ''}. No override is saved.</div>`;
+      };
+
+      const bindMacInputs = () => {
+        const cloneSel = el.querySelector('#w-mac-clone');
+        if (cloneSel) cloneSel.onchange = () => { cloneMacVal = cloneSel.value; const p = el.querySelector('#w-mac-preview'); if (p) p.value = cloneMacVal.toUpperCase(); };
+        el.querySelector('#w-mac-refresh')?.addEventListener('click', async (ev) => {
+          await run(ev.currentTarget, '…', async () => {
+            const fresh = await getCloneCandidates(wanDevName);
+            cloneDevices.length = 0; cloneDevices.push(...fresh);
+            if (cloneDevices.length && !cloneDevices.some((d) => d.mac === cloneMacVal)) cloneMacVal = cloneDevices[0].mac;
+            const body = el.querySelector('#w-mac-body');
+            if (body) { body.innerHTML = paintMacBody(); bindMacInputs(); }
+            toast(`Found ${cloneDevices.length} LAN device${cloneDevices.length === 1 ? '' : 's'}`);
+          });
+        });
+        el.querySelector('#w-mac')?.addEventListener('input', (ev) => { customMacVal = ev.currentTarget.value.trim(); });
+        el.querySelector('#w-mac-rand')?.addEventListener('click', () => { customMacVal = randomLocalMac(); const i = el.querySelector('#w-mac'); if (i) i.value = customMacVal.toUpperCase(); toast('Generated random locally-administered MAC'); });
+        el.querySelector('#w-mac-clear')?.addEventListener('click', () => { customMacVal = ''; const i = el.querySelector('#w-mac'); if (i) { i.value = ''; i.focus(); } });
+      };
 
       const paintForm = () => {
         const dyn = proto === 'pppoe'
@@ -61,7 +146,7 @@ export function registerNetworkPages(register) {
                ${row('Gateway', inp(w.gateway || '', '203.0.113.1', 'text', 'id="w-gw" inputmode="decimal"'))}`
             : `<div class="hint nw-pad">IP address, gateway and routes are acquired automatically from your ISP via DHCP.</div>`;
 
-        el.innerHTML = wrap(`${head('Internet (WAN)', 'Configure your upstream fiber/cable connection and custom DNS.', 'Network',
+        el.innerHTML = wrap(`${head('Internet (WAN)', 'Configure your upstream fiber/cable connection, custom DNS, and WAN MAC address.', 'Network',
           `<button type="button" class="btn sm" id="w-renew">${ic('refresh')} Reconnect WAN</button>`)}
           ${tiles([
             ['WAN status', live?.up ? 'Connected' : 'Disconnected', esc(live?.l3_device || live?.device || 'wan')],
@@ -75,11 +160,13 @@ export function registerNetworkPages(register) {
             <div id="w-dyn">${dyn}</div>
             ${row('Use custom DNS servers', tg(customDns, customDns ? 'Override ISP DNS' : 'Use ISP DNS', 'Custom DNS', 'id="w-cdns"'))}
             ${row('DNS servers', inp(dnsVal, '1.1.1.1, 8.8.8.8', 'text', `id="w-dns" ${customDns ? '' : 'disabled'}`), 'Comma or space separated IPs')}
-            ${adv('Advanced WAN options', `
-              ${row('MTU', inp(w.mtu || '', '1500 (1492 for PPPoE)', 'number', 'id="w-mtu" min="576" max="9000" inputmode="numeric"'))}
-              ${row('Clone MAC address', inp(w.macaddr || '', 'Factory default', 'text', 'id="w-mac" autocapitalize="off"'))}
-            `)}
+            ${adv('Advanced WAN options', `${row('MTU', inp(w.mtu || '', '1500 (1492 for PPPoE)', 'number', 'id="w-mtu" min="576" max="9000" inputmode="numeric"'))}`)}
           `)}
+          ${panel('WAN MAC Address (Clone / Custom)', `
+            ${row('Current active MAC', `<span class="mono">${esc(liveMac ? liveMac.toUpperCase() : '—')}</span> ${savedMac ? bd('Custom override', 'acc') : bd('Factory default')}`, wanDevName ? `Interface device: ${esc(wanDevName)}${wanDevSecId ? ' (DSA device)' : ''}` : 'Auto-detected on apply')}
+            ${row('MAC mode', seg('data-wmac', [['default', 'Default'], ['clone', 'Clone MAC'], ['custom', 'Custom MAC']], macMode), 'Some ISPs bind DHCP leases to a specific router or PC MAC')}
+            <div id="w-mac-body">${paintMacBody()}</div>
+          `, savedMac ? bd(savedMac.toUpperCase(), 'acc') : bd('Default'))}
           ${acts('js-save', 'Save & Apply WAN')}`);
 
         el.querySelector('#w-proto').onchange = (e) => { proto = e.target.value; paintForm(); };
@@ -89,7 +176,18 @@ export function registerNetworkPages(register) {
           i.type = i.type === 'password' ? 'text' : 'password';
           b.querySelector('span').textContent = i.type === 'text' ? 'Hide' : 'Show';
         });
-        el.querySelector('#w-renew').onclick = (e) => confirmModal('Reconnect WAN?', 'The internet connection drops for a few seconds while the WAN interface restarts.', 'Reconnect', false, async () => {
+        el.querySelectorAll('[data-wmac]').forEach((b) => {
+          b.onclick = () => {
+            if (macMode === 'custom') { const v = el.querySelector('#w-mac')?.value; if (v != null) customMacVal = v.trim(); }
+            else if (macMode === 'clone') { const v = el.querySelector('#w-mac-clone')?.value; if (v != null) cloneMacVal = v; }
+            macMode = b.dataset.wmac;
+            el.querySelectorAll('[data-wmac]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+            const body = el.querySelector('#w-mac-body');
+            if (body) { body.innerHTML = paintMacBody(); bindMacInputs(); }
+          };
+        });
+        bindMacInputs();
+        el.querySelector('#w-renew').onclick = () => confirmModal('Reconnect WAN?', 'The internet connection drops for a few seconds while the WAN interface restarts.', 'Reconnect', false, async () => {
           await ubusCall('network.interface.wan', 'down').catch(() => null);
           await ubusCall('network.interface.wan', 'up');
           toast('WAN interface restarted');
@@ -118,19 +216,41 @@ export function registerNetworkPages(register) {
             if (!vals.dns.length) { toast('Enter at least one DNS server or turn custom DNS off'); return; }
           } else del.push('dns');
           const mtu = el.querySelector('#w-mtu').value.trim();
-          const mac = el.querySelector('#w-mac').value.trim();
           if (mtu) vals.mtu = mtu; else del.push('mtu');
-          if (mac && !/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(mac)) { toast('MAC address must look like 00:11:22:33:44:55'); return; }
-          if (mac) vals.macaddr = mac; else del.push('macaddr');
+
+          let mac = '';
+          if (macMode === 'clone') {
+            mac = normalizeMac(el.querySelector('#w-mac-clone')?.value || cloneMacVal);
+            if (!mac) { toast('Select a device to clone its MAC, or switch to Default / Custom MAC'); return; }
+          } else if (macMode === 'custom') {
+            const rawMac = (el.querySelector('#w-mac')?.value ?? customMacVal).trim();
+            mac = normalizeMac(rawMac);
+            if (!rawMac || !mac) { toast('Custom MAC must contain 12 hex digits (e.g. 02:11:22:33:44:55)'); return; }
+          }
+          if (mac && !isValidUnicastMac(mac)) { toast('Enter a valid unicast MAC address (first byte must be even, not 00:… or ff:…)'); return; }
+
           await run(e.currentTarget, 'Applying…', async () => {
             try {
               for (const o of del) if (w[o] !== undefined) await uciDelete('network', 'wan', o).catch(() => null);
+              const useDsaDevice = Boolean(wanDevName && (wanDevSecId || w.device));
+              if (useDsaDevice) {
+                if (w.macaddr !== undefined) await uciDelete('network', 'wan', 'macaddr').catch(() => null);
+                if (mac) {
+                  if (wanDevSecId) await uciSet('network', wanDevSecId, { macaddr: mac });
+                  else await uciAdd('network', 'device', undefined, { name: wanDevName, macaddr: mac });
+                } else if (wanDevSecId && wanDevEntry?.[1]?.macaddr !== undefined) {
+                  await uciDelete('network', wanDevSecId, 'macaddr').catch(() => null);
+                }
+              } else {
+                if (mac) vals.macaddr = mac;
+                else if (w.macaddr !== undefined) await uciDelete('network', 'wan', 'macaddr').catch(() => null);
+              }
               await uciSet('network', 'wan', vals);
               await uciApply(true, 90);
             } catch (err) { toast(`Could not apply WAN: ${err.message}`); return; }
             openKeep({
               seconds: 90,
-              onKeep: async () => { await uciConfirm(); toast('WAN settings saved'); load(); },
+              onKeep: async () => { await uciConfirm(); toast(mac ? `WAN saved (MAC ${mac.toUpperCase()})` : 'WAN settings saved'); load(); },
               onRevert: async () => { await uciRevert().catch(() => null); toast('Reverted WAN settings'); load(); },
             });
           });
@@ -579,14 +699,51 @@ apk add ddns-scripts</pre></div>`)
     const load = async (keepScroll = false) => {
       stopPoll();
       const y = keepScroll ? window.scrollY : null;
-      const [st, dump, qosDevs, netCfg, stStat] = await Promise.all([
+      const [st, dump, qosDevs, netCfg, stStat, diagRes] = await Promise.all([
         safeCall('jiohome', 'sqm_status'),
         safeCall('network.interface', 'dump'),
         safeCall('jiohome', 'qos_devices'),
         safeUci('network'),
         speedtestStatus(),
+        safeCall('jiohome', 'net_diag'),
       ]);
       if (!ctx.alive()) return;
+      const tcText = diagRes?.ok ? String(diagRes.tc || '') : String((await fileExec('tc', ['-s', 'qdisc', 'show']).catch(() => null))?.stdout || '');
+      const tcGroups = new Map();
+      const parseBacklogBytes = (txt) => {
+        const m = /^(\d+(?:\.\d+)?)(K|M|G)?b$/i.exec(String(txt || '').trim());
+        if (!m) return 0;
+        const mult = m[2] ? ({ k: 1024, m: 1048576, g: 1073741824 }[m[2].toLowerCase()] || 1) : 1;
+        return Math.round(Number(m[1]) * mult);
+      };
+      let tcCur = null;
+      const flushTc = () => {
+        if (!tcCur) return;
+        const key = `${tcCur.dev}|${tcCur.kind}`;
+        const prev = tcGroups.get(key) || { kind: tcCur.kind, dev: tcCur.dev, sent: 0, drops: 0, ecn: 0, backlogB: 0, lanes: 0 };
+        prev.sent += tcCur.sent;
+        prev.drops += tcCur.drops;
+        prev.ecn += tcCur.ecn;
+        prev.backlogB += tcCur.backlogB;
+        prev.lanes += 1;
+        tcGroups.set(key, prev);
+      };
+      for (const ln of tcText.split('\n')) {
+        const mh = /^qdisc\s+(cake|fq_codel)\s+\S+\s+dev\s+(\S+)/.exec(ln);
+        if (mh) { flushTc(); tcCur = { kind: mh[1], dev: mh[2], sent: 0, drops: 0, ecn: 0, backlogB: 0 }; continue; }
+        if (/^qdisc\s+/.test(ln)) { flushTc(); tcCur = null; continue; }
+        if (!tcCur) continue;
+        const ms = /Sent\s+(\d+)\s+bytes\s+\d+\s+pkt\s+\(dropped\s+(\d+)/.exec(ln);
+        if (ms) { tcCur.sent = Number(ms[1]); tcCur.drops = Number(ms[2]); }
+        const mb = /backlog\s+(\S+)/.exec(ln); if (mb) tcCur.backlogB = parseBacklogBytes(mb[1]);
+        const me = /ecn_mark\s+(\d+)/.exec(ln); if (me) tcCur.ecn = Number(me[1]);
+      }
+      flushTc();
+      const cakeStats = [...tcGroups.values()].filter((q) => q.kind === 'cake' || q.sent > 0);
+      const qLabel = (dev) => (dev === 'wan' ? 'Internet (wan)' : dev.startsWith('ifb') ? `Download (${dev})` : dev);
+      const cakePanel = cakeStats.length
+        ? panel('Live Queue Stats (CAKE / fq_codel)', `<div class="oh-cake-grid">${cakeStats.map((q) => `<div class="oh-cake-card"><div class="oh-cake-h"><span>${esc(qLabel(q.dev))}${q.lanes > 1 ? ` <small class="hint" style="font-weight:500">· ${q.lanes} lanes</small>` : ''}</span>${bd(q.kind === 'cake' ? 'CAKE' : 'fq_codel', q.kind === 'cake' ? 'good' : 'acc')}</div><div class="oh-cake-kpis"><div><span>Sent</span><b>${fmtBytes(q.sent)}</b></div><div><span>Drops</span><b class="${q.drops > 0 ? 'warn' : ''}">${q.drops.toLocaleString()}</b></div><div><span>ECN</span><b>${q.ecn.toLocaleString()}</b></div><div><span>Backlog</span><b>${q.backlogB > 0 ? fmtBytes(q.backlogB) : '0b'}</b></div></div></div>`).join('')}</div>`, bd(`${cakeStats.length} active`))
+        : '';
 
       const devs = [];
       for (const it of dump?.interface || []) {
@@ -629,21 +786,31 @@ apk add ddns-scripts</pre></div>`)
       const hiddenRuleCount = allQosDevs.filter((d) => d.configured && !d.active).length;
       const ruleCount = allQosDevs.filter((d) => d.configured && ((Number(d.down) || 0) > 0 || (Number(d.up) || 0) > 0 || String(d.prio || 'medium').toLowerCase() !== 'medium')).length;
 
-      // Offload ↔ SQM/CAKE explanation. The backend turns flow offloading off while any shaping
-      // is needed and restores the previous values when shaping is switched off again.
+      // Offload ↔ SQM/CAKE explanation (plain consumer copy upfront; raw flags stay in Advanced).
       let offloadNote = '';
-      if (sqmActive && ftActive) offloadNote = note('crit', '<b>Offloading is still active while SQM is running.</b> Offloaded flows bypass the CAKE queue, so shaping will not work properly. Press <b>Save &amp; Apply QoS</b> again; the router turns offloading off for you.');
-      else if (offloadOn && !en && !ruleCount) offloadNote = note('info', `<b>Flow offloading is on (flow_offloading=${esc(st?.flow_offloading ?? '?')}${hwOff ? ', hardware' : ''}) and the queue engine is ${esc(algo)}.</b> Offloading gives the best routing speed, but offloaded traffic skips the queue. Turning on SQM or a per-device limit switches offloading off automatically and restores it when QoS is turned off.`);
-      else if (offloadOn && (en || ruleCount)) offloadNote = note('warn', `<b>Flow offloading is on (flow_offloading=${esc(st?.flow_offloading ?? '?')}${hwOff ? ', hardware' : ''}) and will be switched off when you apply.</b> ${esc(algo)} must see every packet, but offloaded flows skip the queue, so offloading (software and hardware) is disabled while QoS is active. Expect higher CPU use on very fast lines.`);
+      if (sqmActive && ftActive) offloadNote = note('crit', '<b>Fast Path is still on while SQM is running.</b> Press <b>Save &amp; Apply QoS</b> again — the router turns offloading off automatically so queues can shape traffic.');
+      else if (offloadOn && !en && !ruleCount) offloadNote = note('info', `<b>Fast Path offloading is currently on.</b> Turning on SQM or any per-device limit disables it automatically and restores it when QoS is turned off.`);
+      else if (offloadOn && (en || ruleCount)) offloadNote = note('warn', `<b>Fast Path offloading will be turned off when you apply.</b> ${esc(algo)} needs to inspect packets directly to prevent lag (may raise CPU load on gigabit+ lines).`);
 
       const devCards = shownQosDevs.map((d) => {
         const prio = String(d.prio || 'medium').toLowerCase();
+        const downV = Number(d.down) || 0;
+        const upV = Number(d.up) || 0;
         const dispName = (d.name && d.name !== '*') ? d.name : (d.hostname && d.hostname !== '*' ? d.hostname : (d.ip || d.mac));
         const mac = esc(d.mac);
-        return `<div class="qd" data-qd="${mac}">
-          <div class="qd-id"><b title="MAC ${esc(d.mac || '—')}">${esc(dispName)}</b><small>${esc(d.ip || '—')} · ${esc(d.mac || '')}</small><small class="qd-live">↓ ${esc(fmtSpeed(d.rx))} · ↑ ${esc(fmtSpeed(d.tx))}</small></div>
-          <label class="qd-f qd-dn"><span class="qd-l">Download (Mbps)</span><input class="ctl" type="number" min="0" step="1" inputmode="numeric" value="${Number(d.down) || 0}" data-qd-down placeholder="0" aria-label="Download limit in Mbps for ${esc(dispName)}, 0 = unlimited"></label>
-          <label class="qd-f qd-up"><span class="qd-l">Upload (Mbps)</span><input class="ctl" type="number" min="0" step="1" inputmode="numeric" value="${Number(d.up) || 0}" data-qd-up placeholder="0" aria-label="Upload limit in Mbps for ${esc(dispName)}, 0 = unlimited"></label>
+        return `<div class="qd oh-qd" data-qd="${mac}">
+          <div class="qd-id">
+            <b title="MAC ${esc(d.mac || '—')}">${esc(dispName)}</b>
+            <small>${esc(d.ip || '—')} · ${esc(d.mac || '')}</small>
+            <small class="qd-live">↓ ${esc(fmtSpeed(d.rx))} · ↑ ${esc(fmtSpeed(d.tx))}</small>
+            <div class="oh-qd-presets" role="group" aria-label="Quick presets for ${esc(dispName)}">
+              <button type="button" class="oh-qd-chip${prio === 'high' ? ' on' : ''}" data-qd-preset="high" title="High priority for calls and gaming">Game / Call</button>
+              <button type="button" class="oh-qd-chip${prio === 'medium' && downV === 0 && upV === 0 ? ' on' : ''}" data-qd-preset="std" title="Unlimited speed, normal priority">Normal</button>
+              <button type="button" class="oh-qd-chip${prio === 'low' ? ' on' : ''}" data-qd-preset="low" title="Low priority for downloads and backups">Background</button>
+            </div>
+          </div>
+          <label class="qd-f qd-dn"><span class="qd-l">Download (Mbps)</span><input class="ctl" type="number" min="0" step="1" inputmode="numeric" value="${downV}" data-qd-down placeholder="0" aria-label="Download limit in Mbps for ${esc(dispName)}, 0 = unlimited"></label>
+          <label class="qd-f qd-up"><span class="qd-l">Upload (Mbps)</span><input class="ctl" type="number" min="0" step="1" inputmode="numeric" value="${upV}" data-qd-up placeholder="0" aria-label="Upload limit in Mbps for ${esc(dispName)}, 0 = unlimited"></label>
           <label class="qd-f qd-pr"><span class="qd-l">Priority</span>
             <span class="selx" data-prio="${esc(prio)}"><i class="pdot" aria-hidden="true"></i><select class="ctl" data-qd-prio aria-label="Priority for ${esc(dispName)}">${PRIOS.map(([v, l]) => `<option value="${v}"${prio === v ? ' selected' : ''}>${l}</option>`).join('')}</select></span>
           </label>
@@ -651,40 +818,41 @@ apk add ddns-scripts</pre></div>`)
         </div>`;
       }).join('');
 
-      el.innerHTML = wrap(`${head('QoS (Smart Queue Management)', 'Stop lag in calls and games while the family downloads. One switch and two speed numbers.', 'Network')}
+      const heroBadge = sqmActive
+        ? `<span class="badge good"><i class="dot"></i>${esc(algo)} active</span>`
+        : en ? bd('Not active', 'crit') : bd('Off', '');
+
+      el.innerHTML = wrap(`${head('QoS (Smart Queue)', 'Stop lag in calls and games while others download. Full OpenWrt CAKE control when you need it.', 'Network')}
         ${!st?.installed ? panel('SQM not installed', `<p class="nw-p">The <code>sqm-scripts</code> package was not found. Install it over SSH (this firmware uses <code>apk</code>):</p><div class="codeblock"><pre>apk update
 apk add sqm-scripts</pre></div><p class="hint">Reload this page afterwards.</p>`)
-          : `${panel('Smart Queue', `
-              ${row('Enable SQM QoS', tg(en, en ? 'On' : 'Off', 'SQM', 'id="q-en"'), sqmActive ? `${esc(algo)} is shaping your WAN link.` : en ? 'SQM is enabled but not active. Press Save &amp; Apply QoS to apply it.' : 'Turn this on to stop lag during busy periods.')}
-              ${row('WAN interface', sel(devs, curDev, 'id="q-if"'), 'Usually detected for you. Change it only if you use a second uplink.')}
-            `)}
-            ${panel('Your Line Speed', `
-              <div class="speedrow">
-                <label class="sp"><span>Download speed (Mbps)</span><input class="ctl" type="number" min="0" step="1" inputmode="numeric" id="q-dl" value="${dl || ''}" placeholder="200"></label>
-                <label class="sp"><span>Upload speed (Mbps)</span><input class="ctl" type="number" min="0" step="1" inputmode="numeric" id="q-ul" value="${ul || ''}" placeholder="200"></label>
+          : `${panel('Smart Queue (Anti-Lag)', `
+              ${row('Enable SQM QoS', tg(en, en ? 'On' : 'Off', 'SQM', 'id="q-en"'), sqmActive ? `${esc(algo)} is actively shaping your internet link.` : en ? 'Enabled, press Save & Apply QoS to activate.' : 'One switch to keep calls and games responsive under heavy downloads.')}
+              <div class="oh-qos-speeds">
+                <label class="sp"><span>Download limit (Mbps)</span><input class="ctl" type="number" min="0" step="1" inputmode="numeric" id="q-dl" value="${dl || ''}" placeholder="200"></label>
+                <label class="sp"><span>Upload limit (Mbps)</span><input class="ctl" type="number" min="0" step="1" inputmode="numeric" id="q-ul" value="${ul || ''}" placeholder="200"></label>
                 <div class="oh-qos-st-btns">
-                  <button type="button" class="btn primary sp-btn" id="q-test"${stRunning ? ' disabled' : ''}>${stRunning ? 'Testing…' : 'Run Speedtest &amp; Auto-Fill'}</button>
+                  <button type="button" class="btn sp-btn" id="q-test"${stRunning ? ' disabled' : ''}>${stRunning ? 'Testing…' : 'Auto-fill via Speedtest'}</button>
                   <button type="button" class="btn danger sp-btn" id="q-test-cancel"${stRunning ? '' : ' hidden'}>Cancel</button>
                 </div>
               </div>
-              <div class="hint nw-pad" id="q-test-note">${stRunning ? 'A speed test is running on the router. SQM shaping is paused temporarily and will restore automatically.' : 'Tests QoS\'s selected WAN interface with shaping paused temporarily, then suggests ~89% values without auto-saving.'}</div>
+              <div class="hint nw-pad" id="q-test-note">${stRunning ? 'Speed test running on the router. SQM shaping is paused temporarily and will restore automatically.' : 'Tests your line with shaping paused temporarily, then suggests ~89% values without auto-saving.'}</div>
               <div id="q-st-inline">${renderInlineSpeedBox(stJob, stLast, stRunning)}</div>
               ${offloadNote}
-            `)}
-            ${panel('Advanced & Page Actions', `
-              ${kv([['Queue engine', esc(algo)], ['Offloading', esc(offload)], ['Bufferbloat', bufferbloat]])}
-              ${adv('Advanced', `
-                ${row('Algorithm', sel([['', `Automatic (${algo})`], ['cake', 'CAKE'], ['fq_codel', 'fq_codel']], '', 'id="q-qdisc"'), 'Automatic picks the best engine for this router.')}
+              ${adv('Advanced (OpenWrt SQM & Offload)', `
+                ${kv([['Offloading', esc(`${offload} (flow_offloading=${st?.flow_offloading ?? '?'}${hwOff ? ', hardware' : ''})`)], ['Bufferbloat', bufferbloat]])}
+                ${row('WAN interface', sel(devs, curDev, 'id="q-if"'), 'Usually detected automatically. Change only for a second uplink.')}
+                ${row('Algorithm', sel([['', `Automatic (${algo})`], ['cake', 'CAKE'], ['fq_codel', 'fq_codel']], '', 'id="q-qdisc"'), 'Automatic picks the best queue engine for this router.')}
                 ${row('Queue script', sel([['', `Automatic (${st?.recommended_script || 'layer_cake.qos'})`], ['layer_cake.qos', 'layer_cake.qos (per-host fairness)'], ['piece_of_cake.qos', 'piece_of_cake.qos (simple)'], ['simple.qos', 'simple.qos (fq_codel)']], '', 'id="q-sc"'))}
-                ${row('Link layer', `<b>Ethernet</b>`, 'Set automatically. Overhead is 44 bytes per packet, which suits a Jio fibre ONT.')}
+                ${row('Link layer', `<b>Ethernet</b>`, 'Overhead is set automatically for Ethernet/fiber WAN links (44 bytes default).')}
               `)}
               ${acts('js-save', 'Save & Apply QoS')}
-            `)}`}
-        ${panel('Per-device limits', `
-          <p class="hint nw-pad">Limits are in Mbps (0 = unlimited). Priority decides who gets bandwidth first when the line is busy. Changes save as soon as you edit a field.</p>
-          ${devCards ? `<div class="qd-head" aria-hidden="true"><span>Device</span><span>Download (Mbps)</span><span>Upload (Mbps)</span><span>Priority</span><span></span></div><div class="qd-list">${devCards}</div>` : '<p class="hint nw-pad">No devices found yet. Devices appear here automatically from DHCP leases and live traffic.</p>'}
+            `, heroBadge)}`}
+        ${cakePanel}
+        ${panel('Device Limits & Priority', `
+          <p class="hint nw-pad" style="margin-top:0">Shape any connected device individually. Tap a preset (<b>Game / Call</b>, <b>Normal</b>, <b>Background</b>) or set exact Mbps limits (<b>0</b> = unlimited). Changes save instantly.</p>
+          ${devCards ? `<div class="qd-head" aria-hidden="true"><span>Device &amp; quick preset</span><span>Download (Mbps)</span><span>Upload (Mbps)</span><span>Priority</span><span></span></div><div class="qd-list">${devCards}</div>` : '<p class="hint nw-pad">No devices found yet. Devices appear here automatically from DHCP leases and live traffic.</p>'}
           ${hiddenRuleCount ? `<p class="hint nw-pad">${hiddenRuleCount} saved rule(s) for offline devices are kept and will reappear when they reconnect.</p>` : ''}
-        `)}`);
+        `, ruleCount ? bd(`${ruleCount} shaped`, 'good') : '')}`);
 
       // Per-device: save on change, no full reload (keeps focus & scroll), clear feedback.
       el.querySelectorAll('.qd').forEach((card) => {
@@ -707,6 +875,17 @@ apk add sqm-scripts</pre></div><p class="hint">Reload this page afterwards.</p>`
           card.querySelectorAll('input,select,button').forEach((x) => { x.disabled = false; });
         };
         [dn, up, pr].forEach((c) => c.addEventListener('change', save));
+        card.querySelectorAll('[data-qd-preset]').forEach((chip) => {
+          chip.addEventListener('click', () => {
+            const p = chip.dataset.qdPreset;
+            if (p === 'high') { pr.value = 'high'; }
+            else if (p === 'low') { pr.value = 'low'; }
+            else { pr.value = 'medium'; dn.value = '0'; up.value = '0'; }
+            selx.dataset.prio = pr.value;
+            card.querySelectorAll('[data-qd-preset]').forEach((b) => b.classList.toggle('on', b === chip));
+            save();
+          });
+        });
       });
       el.querySelectorAll('[data-qos-rm],[data-qd-rm]').forEach((b) => {
         b.onclick = () => {
@@ -738,7 +917,7 @@ apk add sqm-scripts</pre></div><p class="hint">Reload this page afterwards.</p>`
         if (lastRes !== undefined) stLast = lastRes;
         if (testBtn) {
           testBtn.disabled = running;
-          testBtn.textContent = running ? 'Testing…' : 'Run Speedtest & Auto-Fill';
+          testBtn.textContent = running ? 'Testing…' : 'Auto-fill via Speedtest';
         }
         if (cancelBtn) cancelBtn.hidden = !running;
         if (inlineEl) inlineEl.innerHTML = renderInlineSpeedBox(stJob, stLast, running);
@@ -985,48 +1164,62 @@ apk add sqm-scripts</pre></div><p class="hint">Reload this page afterwards.</p>`
       const rec = r ? safeRecommendedMbps(r) : { down: null, up: null };
       el.innerHTML = wrap(`${head('Speed Test', 'Multi-interface diagnostics, jitter, packet loss, and /tmp RAM history — shares the same engine as QoS.', 'Network',
         `<a class="btn sm" href="#qos">${ic('sliders')} QoS Settings</a>`)}
-        ${panel('Run Test', `
-          <div class="oh-st-controls">
-            ${row('Interface', sel(devs, selIface, `id="st-if" ${busy ? 'disabled' : ''}`), 'Choose WAN, backup uplink, or WireGuard tunnel.')}
-            ${row('Parallel streams', sel([['1', '1 stream (Light)'], ['2', '2 streams'], ['4', '4 streams (Recommended)']], selStreams, `id="st-str" ${busy ? 'disabled' : ''}`), 'Multi-stream saturates fast fiber links more accurately.')}
+        <div class="oh-st-page">
+        ${panel('', `
+          <div class="oh-st-stage">
+            <button type="button" class="oh-st-go ${busy ? 'running' : ''}" id="st-run" ${busy ? 'disabled' : ''}>
+              <b>${busy ? `${pct}%` : 'GO'}</b>
+              <span>${busy ? 'Testing…' : 'Start test'}</span>
+            </button>
+            <div class="oh-st-meta">
+              <label>Interface ${sel(devs, selIface, `id="st-if" ${busy ? 'disabled' : ''}`)}</label>
+              <label>Streams ${sel([['1', '1 stream'], ['2', '2 streams'], ['4', '4 streams']], selStreams, `id="st-str" ${busy ? 'disabled' : ''}`)}</label>
+              ${busy ? `<button type="button" class="btn sm danger" id="st-cancel">${ic('x')} Cancel</button>` : ''}
+            </div>
+            ${busy ? `<div class="oh-st-bar" style="width:100%;max-width:420px"><i style="width:${pct}%"></i></div>` : ''}
+            ${statusMsg ? `<div class="hint">${esc(statusMsg)}</div>` : ''}
           </div>
-          <div class="form-actions" style="justify-content:flex-start">
-            <button type="button" class="btn primary" id="st-run" ${busy ? 'disabled' : ''}>${busy ? 'Testing…' : `${ic('play')} Run Speed Test`}</button>
-            ${busy ? `<button type="button" class="btn danger" id="st-cancel">${ic('x')} Cancel</button>` : ''}
-          </div>
-          ${busy ? `<div class="oh-st-bar" style="margin-top:10px"><i style="width:${pct}%"></i></div>` : ''}
-          ${statusMsg ? `<div class="hint" style="margin-top:8px">${esc(statusMsg)}</div>` : ''}
           ${activeJob?.phase === 'cancelled' && !busy ? note('warn', esc(activeJob.message || 'Last run was cancelled. Existing saved speed results were kept.')) : ''}
           ${activeJob?.phase === 'error' && !busy ? note('crit', esc(activeJob.error || activeJob.message || 'Last run failed. Check WAN and DNS.')) : ''}
           ${r?.status === 'partial' ? note('warn', '<b>Partial result:</b> Download completed, but the upload test returned 0 Mbps.') : ''}
           ${r?.warning ? note('warn', esc(r.warning)) : ''}
         `)}
-        ${tiles([
-          ['Download', fmtMbps(r?.down_mbps), r?.server ? `${esc(r.server)} · ${esc(r.streams || 4)} streams` : 'No test yet'],
-          ['Upload', fmtMbps(r?.up_mbps), rec.down ? `QoS ~89%: ${rec.down} / ${rec.up ?? '—'} Mbps` : 'Run a test'],
-          ['Ping / Jitter', fmtMs(r?.ping_ms), r?.jitter_ms != null ? `Jitter ${esc(fmtMs(r.jitter_ms))} · ${esc(r.ping_target || '1.1.1.1')}` : 'ICMP latency'],
-          ['Packet Loss', r?.loss_pct != null ? `${esc(r.loss_pct)}<small>%</small>` : '—', r?.iface ? `Interface: ${esc(r.iface)}` : 'Measured via ping'],
-        ])}
-        ${xCheck ? `<div class="hint nw-pad">${xCheck}${r?.sqm_paused ? ' · SQM was temporarily paused &amp; restored.' : ''}</div>` : ''}
-        ${panel('Speed History', `
-          ${speedChartSvg(history)}
-          <div style="margin-top:12px">
-            ${tbl(
-              [['Time', '1.4fr'], ['Iface', '0.8fr'], ['Down', '0.8fr'], ['Up', '0.8fr'], ['Ping', '0.7fr'], ['Jitter', '0.7fr'], ['Loss', '0.6fr'], ['Server', '0.8fr']],
-              history.map((h) => [
-                esc(fmtAt(h.at)),
-                `<span class="mono">${esc(h.iface || 'auto')}</span>`,
-                `<b>${esc(h.down_mbps || '—')}</b> Mbps`,
-                `${esc(h.up_mbps || '—')} Mbps`,
-                `${esc(h.ping_ms ?? '—')} ms`,
-                `${esc(h.jitter_ms ?? '—')} ms`,
-                `${esc(h.loss_pct ?? 0)}%`,
-                esc(h.server || '—'),
-              ]),
-              'No tests recorded yet. History is kept in RAM (/tmp) for up to 20 runs to avoid flash wear.'
-            )}
+        <div class="oh-st-kpis">
+          ${[
+            ['Download', fmtMbps(r?.down_mbps), r?.server ? `${esc(r.server)} · ${esc(r.streams || 4)} streams` : 'No test yet'],
+            ['Upload', fmtMbps(r?.up_mbps), rec.down ? `QoS ~89%: ${rec.down} / ${rec.up ?? '—'} Mbps` : 'Run a test'],
+            ['Ping / Jitter', fmtMs(r?.ping_ms), r?.jitter_ms != null ? `Jitter ${esc(fmtMs(r.jitter_ms))} · ${esc(r.ping_target || '1.1.1.1')}` : 'ICMP latency'],
+            ['Packet Loss', r?.loss_pct != null ? `${esc(r.loss_pct)}<small>%</small>` : '—', r?.iface ? `Interface: ${esc(r.iface)}` : 'Measured via ping'],
+          ].map(([k, v, sub]) => `<div class="oh-st-kpi"><div class="k">${esc(k)}</div><div class="v">${v}</div><div class="hint">${sub}</div></div>`).join('')}
+        </div>
+        ${xCheck ? `<div class="hint nw-pad" style="margin:0">${xCheck}${r?.sqm_paused ? ' · SQM was temporarily paused &amp; restored.' : ''}</div>` : ''}
+        <details class="oh-st-hist-det"${history.length <= 3 ? ' open' : ''}>
+          <summary>
+            <span>${ic('clock')} Speed test history (${history.length})</span>
+            <span class="mono hint" style="margin:0">${history.length ? 'In RAM (/tmp)' : 'No history yet'}</span>
+          </summary>
+          <div class="oh-st-hist-body">
+            <div style="display:flex;justify-content:flex-end;margin-bottom:8px">${history.length ? `<button type="button" class="btn sm" id="st-clr">Clear History</button>` : ''}</div>
+            ${speedChartSvg(history)}
+            <div style="margin-top:12px">
+              ${tbl(
+                [['Time', '1.4fr'], ['Iface', '0.8fr'], ['Down', '0.8fr'], ['Up', '0.8fr'], ['Ping', '0.7fr'], ['Jitter', '0.7fr'], ['Loss', '0.6fr'], ['Server', '0.8fr']],
+                history.map((h) => [
+                  esc(fmtAt(h.at)),
+                  `<span class="mono">${esc(h.iface || 'auto')}</span>`,
+                  `<b>${esc(h.down_mbps || '—')}</b> Mbps`,
+                  `${esc(h.up_mbps || '—')} Mbps`,
+                  `${esc(h.ping_ms ?? '—')} ms`,
+                  `${esc(h.jitter_ms ?? '—')} ms`,
+                  `${esc(h.loss_pct ?? 0)}%`,
+                  esc(h.server || '—'),
+                ]),
+                'No tests recorded yet. History is kept in RAM (/tmp) for up to 20 runs to avoid flash wear.'
+              )}
+            </div>
           </div>
-        `, history.length ? `<button type="button" class="btn sm" id="st-clr">Clear History</button>` : '')}`);
+        </details>
+        </div>`);
 
       el.querySelector('#st-if')?.addEventListener('change', (e) => { selIface = e.target.value; });
       el.querySelector('#st-str')?.addEventListener('change', (e) => { selStreams = e.target.value; });

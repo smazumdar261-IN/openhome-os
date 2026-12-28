@@ -44,55 +44,30 @@ export const iconBtn = (name, label, attrs = '', cls = '') =>
 export const statusDot = (kind, text) =>
   `<span class="st-ind ${kind}" role="status"><i class="st-dot" aria-hidden="true"></i>${text}</span>`;
 
-// ---- Device category icons (22 kinds) -------------------------------------------------------
-// Used by Client Monitor for auto-detected and manually chosen device icons.
-// Every shape stays readable at 18px (table row) and 24px (picker tile) with one 1.8 stroke.
-// Keys never change: a saved key such as "iot" keeps working.
+// Modern duotone device category icons (22 kinds — all saved keys preserved).
 const DEV = {
-  // Tall phone: top speaker notch + bottom home bar.
-  mobile: '<rect x="7" y="2" width="10" height="20" rx="2.6"/><path d="M10.7 4.9h2.6"/><path d="M10.2 19.1h3.6"/>',
-  // Wider slate: camera dot, no keyboard base.
-  tablet: '<rect x="4.5" y="3" width="15" height="18" rx="2.2"/><path d="M11.9 5.6h.01"/>',
-  // Clamshell lid over a wider keyboard base with a trackpad notch.
-  laptop: '<rect x="5" y="4" width="14" height="11" rx="1.4"/><path d="M2 15.8h20l-1.4 2.6H3.4z"/><path d="M10.3 17.2h3.4"/>',
-  // Monitor on a centre stand, with a slim PC tower beside it.
-  desktop: '<rect x="2" y="3.5" width="12.6" height="9" rx="1.4"/><path d="M8.3 12.5v3.2"/><path d="M5.6 15.7h5.4"/><rect x="17.2" y="5" width="4.8" height="15.5" rx="1.2"/><path d="M18.4 8h2.4"/><path d="M18.4 10.2h2.4"/><path d="M19.6 18.2h.01"/>',
-  // Wide slim-bezel screen on two wide-set angled feet.
-  tv: '<rect x="2" y="3.5" width="20" height="11.6" rx="1.4"/><path d="M8.6 15.1 6 20.8"/><path d="M15.4 15.1 18 20.8"/>',
-  // Compact HDMI dongle: body, plug tip, and a small cast wave accent.
-  tv_stick: '<rect x="2.4" y="9" width="11.8" height="6.6" rx="1.8"/><rect x="14.2" y="10.9" width="5.6" height="3.2" rx="0.9"/><path d="M16.2 10.9v3.2"/><path d="M5.4 13.8a3.4 3.4 0 0 1 3.4-3.4"/>',
-  // Controller: D-pad left, two action buttons right.
-  console: '<path d="M8 7.5h8a5 5 0 0 1 4.9 6.1l-.5 2.6a2.7 2.7 0 0 1-4.6 1.3L14.4 16H9.6L8.2 17.5a2.7 2.7 0 0 1-4.6-1.3l-.5-2.6A5 5 0 0 1 8 7.5z"/><path d="M7.6 10.6v3.2"/><path d="M6 12.2h3.2"/><circle cx="16.2" cy="11.4" r=".9"/><circle cx="18.1" cy="13.3" r=".9"/>',
-  // Tall smart speaker: tweeter dot over a woofer ring.
-  speaker: '<rect x="7" y="2.5" width="10" height="19" rx="3"/><circle cx="12" cy="14.6" r="3.1"/><path d="M12 6.6h.01"/>',
-  // Security camera: lens housing on a mounting bracket, barrel facing out.
-  camera: '<path d="M3 4.2v5.4"/><path d="M3 9.6h3.4"/><rect x="6.4" y="5.6" width="9.6" height="8" rx="2.4"/><circle cx="11.2" cy="9.6" r="2.2"/><path d="M16 9.6h4.4"/>',
-  // Printer: top paper tray, body, bottom output sheet.
-  printer: '<path d="M7 8.4V3.6h10v4.8"/><rect x="3" y="8.4" width="18" height="7.6" rx="1.8"/><path d="M7 16v4.4h10V16"/><path d="M9.4 18.8h5.2"/><path d="M17.6 11.4h.01"/>',
-  // Multi-bay enclosure: vertical drive slots over status LEDs.
-  nas: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7.5 6.5v9"/><path d="M12 6.5v9"/><path d="M16.5 6.5v9"/><path d="M7.5 18h.01"/><path d="M12 18h.01"/><path d="M16.5 18h.01"/>',
-  // Gateway box: dual upright antennas on top, front status LEDs.
-  router: '<rect x="2" y="13" width="20" height="7.4" rx="1.6"/><path d="M8 13V5.5"/><path d="M16 13V5.5"/><path d="M7.2 5.5h1.6"/><path d="M15.2 5.5h1.6"/><path d="M6 16.8h.01"/><path d="M9.6 16.8h.01"/><path d="M13.2 16.8h.01"/>',
-  // Access point: dome disc on a mount line, with signal arcs above.
-  ap: '<path d="M5.2 15.6h13.6"/><path d="M6.8 15.6a5.2 5.2 0 0 1 10.4 0"/><path d="M9.6 9.4a6 6 0 0 1 4.8 0"/><path d="M7.2 6.8a9.6 9.6 0 0 1 9.6 0"/>',
-  // Smart bulb outline with soft glow rays.
-  iot: '<path d="M9 14.4a5 5 0 1 1 6 0v2.4H9z"/><path d="M9.8 19.7h4.4"/><path d="M12 2.2v1.5"/><path d="M4.4 9.8h1.5"/><path d="M18.1 9.8h1.5"/><path d="M6.7 4.5l1 1"/><path d="M17.3 4.5l-1 1"/>',
-  // Smartwatch: case with top and bottom straps, crown and hands.
-  watch: '<rect x="6.3" y="6.3" width="11.4" height="11.4" rx="3"/><path d="M9.4 6.3V2.8h5.2v3.5"/><path d="M9.4 17.7v3.5h5.2v-3.5"/><path d="M17.7 10.2h1.5"/><path d="M12 10.4v2.2l1.6 1"/>',
-// Wall-mounted split AC: long body, lower vent slot, cool-air waves.
-  ac: '<rect x="2.6" y="5.4" width="18.8" height="7" rx="2.2"/><path d="M6.2 15.4h11.6"/><path d="M7.6 15.4c-.9 1.2-1.3 2.2-1.4 3.4"/><path d="M12 15.4c-.9 1.2-1.3 2.2-1.4 3.4"/><path d="M16.4 15.4c-.9 1.2-1.3 2.2-1.4 3.4"/>',
-  // Tall fridge: freezer line, two door handles, feet.
-  fridge: '<rect x="6" y="3" width="12" height="18" rx="2"/><path d="M6 10h12"/><path d="M15.4 7.6v1.4"/><path d="M15.4 12v2.4"/><path d="M8.4 21v1.4"/><path d="M15.6 21v1.4"/>',
-  // Compact plug block: two pin slots over a power dot.
-  smart_plug: '<rect x="5.4" y="5" width="13.2" height="13.2" rx="3.2"/><path d="M9.6 9.6h.01"/><path d="M14.4 9.6h.01"/><path d="M12 12.8v2.2a1 1 0 0 1-1 1"/>',
-  // Bulb with wireless arcs, distinct from the generic bulb outline.
-  smart_light: '<path d="M9.2 15.2a4.6 4.6 0 1 1 5.6 0v1.9H9.2z"/><path d="M9.8 19.5h4.4"/><path d="M10.2 21.5h3.6"/><path d="M8.8 7.4a4.6 4.6 0 0 1 6.4 0"/>',
-  // Front-load washer: control bar, round drum, feet.
-  washing_machine: '<rect x="4" y="3.4" width="16" height="17.2" rx="2"/><path d="M4 7.8h16"/><path d="M6.6 5.6h.01"/><path d="M9.4 5.6h2"/><circle cx="12" cy="14.4" r="4.2"/><circle cx="12" cy="14.4" r="1"/>',
-  // Three-blade fan in a circle on a stand.
-  smart_fan: '<circle cx="12" cy="10.6" r="7.4"/><path d="M12 10.6V5a2.4 2.4 0 0 1 4.6.8"/><path d="M12 10.6l4 3a2.4 2.4 0 0 1-3.4 3.4"/><path d="M12 10.6 7.9 13a2.4 2.4 0 1 0 4 3"/><path d="M12 18v3"/><path d="M8.6 21h6.8"/>',
-  // Connected chip: pins around a centre node.
-  generic: '<rect x="6.6" y="6.6" width="10.8" height="10.8" rx="2.4"/><circle cx="12" cy="12" r="2"/><path d="M9.8 3.2v3.4"/><path d="M14.2 3.2v3.4"/><path d="M9.8 17.4v3.4"/><path d="M14.2 17.4v3.4"/><path d="M3.2 9.8h3.4"/><path d="M3.2 14.2h3.4"/><path d="M17.4 9.8h3.4"/><path d="M17.4 14.2h3.4"/>',
+  mobile: '<rect x="6.5" y="2" width="11" height="20" rx="3" fill="currentColor" fill-opacity=".16"/><rect x="6.5" y="2" width="11" height="20" rx="3"/><path d="M10.5 4.8h3"/><path d="M10 19h4"/>',
+  tablet: '<rect x="4" y="2.8" width="16" height="18.4" rx="2.6" fill="currentColor" fill-opacity=".16"/><rect x="4" y="2.8" width="16" height="18.4" rx="2.6"/><circle cx="12" cy="18.2" r=".7" fill="currentColor" stroke="none"/>',
+  laptop: '<rect x="4.5" y="4" width="15" height="11" rx="2" fill="currentColor" fill-opacity=".16"/><rect x="4.5" y="4" width="15" height="11" rx="2"/><path d="M2 16h20l-1.5 2.8H3.5z" fill="currentColor" fill-opacity=".22"/><path d="M10 17.4h4"/>',
+  desktop: '<rect x="2" y="3.5" width="13" height="9.2" rx="1.8" fill="currentColor" fill-opacity=".16"/><rect x="2" y="3.5" width="13" height="9.2" rx="1.8"/><path d="M8.5 12.7v3.2M5.5 15.9h6"/><rect x="17.2" y="4.8" width="4.8" height="15.7" rx="1.4" fill="currentColor" fill-opacity=".22"/><rect x="17.2" y="4.8" width="4.8" height="15.7" rx="1.4"/><circle cx="19.6" cy="17.6" r=".8" fill="currentColor" stroke="none"/>',
+  tv: '<rect x="2" y="3.5" width="20" height="12" rx="2" fill="currentColor" fill-opacity=".16"/><rect x="2" y="3.5" width="20" height="12" rx="2"/><path d="M8.5 15.5 6 20.5M15.5 15.5 18 20.5M7 20.5h10"/>',
+  tv_stick: '<rect x="2.5" y="8.6" width="12.2" height="7" rx="2.2" fill="currentColor" fill-opacity=".18"/><rect x="2.5" y="8.6" width="12.2" height="7" rx="2.2"/><rect x="14.7" y="10.4" width="5.8" height="3.4" rx="1"/><path d="M5.8 13.8a3.2 3.2 0 0 1 3.2-3.2"/>',
+  console: '<path d="M7.8 7.5h8.4a5 5 0 0 1 4.9 6.1l-.5 2.7a2.8 2.8 0 0 1-4.7 1.3L14.4 16H9.6l-1.5 1.6a2.8 2.8 0 0 1-4.7-1.3l-.5-2.7A5 5 0 0 1 7.8 7.5z" fill="currentColor" fill-opacity=".16"/><path d="M7.8 10.6v3.2M6.2 12.2h3.2"/><circle cx="16.2" cy="11.3" r="1" fill="currentColor" stroke="none"/><circle cx="18.2" cy="13.2" r="1" fill="currentColor" stroke="none"/>',
+  speaker: '<rect x="6.5" y="2.5" width="11" height="19" rx="3.4" fill="currentColor" fill-opacity=".16"/><rect x="6.5" y="2.5" width="11" height="19" rx="3.4"/><circle cx="12" cy="14.6" r="3.4" fill="currentColor" fill-opacity=".22"/><circle cx="12" cy="14.6" r="3.4"/><circle cx="12" cy="6.9" r="1.2" fill="currentColor" stroke="none"/>',
+  camera: '<path d="M3 4.2v5.4M3 9.6h3.4"/><rect x="6.4" y="5.6" width="9.8" height="8.2" rx="2.6" fill="currentColor" fill-opacity=".16"/><rect x="6.4" y="5.6" width="9.8" height="8.2" rx="2.6"/><circle cx="11.3" cy="9.7" r="2.3" fill="currentColor" fill-opacity=".24"/><circle cx="11.3" cy="9.7" r="2.3"/><path d="M16.2 9.7h4.6"/>',
+  printer: '<path d="M7 8.4V3.6h10v4.8"/><rect x="3" y="8.4" width="18" height="7.8" rx="2" fill="currentColor" fill-opacity=".16"/><rect x="3" y="8.4" width="18" height="7.8" rx="2"/><path d="M7 15.8v4.6h10v-4.6" fill="currentColor" fill-opacity=".22"/><path d="M9.4 18.4h5.2"/><circle cx="17.5" cy="11.4" r=".9" fill="currentColor" stroke="none"/>',
+  nas: '<rect x="3" y="3" width="18" height="18" rx="2.6" fill="currentColor" fill-opacity=".16"/><rect x="3" y="3" width="18" height="18" rx="2.6"/><path d="M7.5 6.8v8.4M12 6.8v8.4M16.5 6.8v8.4"/><circle cx="7.5" cy="18" r=".9" fill="currentColor" stroke="none"/><circle cx="12" cy="18" r=".9" fill="currentColor" stroke="none"/><circle cx="16.5" cy="18" r=".9" fill="currentColor" stroke="none"/>',
+  router: '<rect x="2" y="13" width="20" height="7.4" rx="2" fill="currentColor" fill-opacity=".18"/><rect x="2" y="13" width="20" height="7.4" rx="2"/><path d="M8 13V5.5M16 13V5.5M5.5 3.6a9.2 9.2 0 0 1 13 0"/><circle cx="6.2" cy="16.7" r=".9" fill="currentColor" stroke="none"/><circle cx="9.8" cy="16.7" r=".9" fill="currentColor" stroke="none"/><circle cx="13.4" cy="16.7" r=".9" fill="currentColor" stroke="none"/>',
+  ap: '<rect x="4.5" y="15.2" width="15" height="3.2" rx="1.6" fill="currentColor" fill-opacity=".2"/><path d="M5 15.2a7 7 0 0 1 14 0M8.2 11.8a5.4 5.4 0 0 1 7.6 0M6.2 7.5a8.6 8.6 0 0 1 11.6 0"/><circle cx="12" cy="13.5" r=".9" fill="currentColor" stroke="none"/>',
+  iot: '<path d="M9 14.4a5 5 0 1 1 6 0v2.4H9z" fill="currentColor" fill-opacity=".18"/><path d="M9 14.4a5 5 0 1 1 6 0v2.4H9z"/><path d="M9.8 19.7h4.4M12 2.2v1.5M4.4 9.8h1.5M18.1 9.8h1.5M6.7 4.5l1 1M17.3 4.5l-1 1"/>',
+  watch: '<path d="M9.2 6.3V2.8h5.6v3.5M9.2 17.7v3.5h5.6v-3.5"/><rect x="6" y="6.3" width="12" height="11.4" rx="3.4" fill="currentColor" fill-opacity=".18"/><rect x="6" y="6.3" width="12" height="11.4" rx="3.4"/><path d="M18 10.2h1.4M12 10.4v2.3l1.7 1"/>',
+  ac: '<rect x="2.5" y="5" width="19" height="7.4" rx="2.4" fill="currentColor" fill-opacity=".16"/><rect x="2.5" y="5" width="19" height="7.4" rx="2.4"/><path d="M6.2 15.2h11.6M7.8 15.6c-.9 1.2-1.3 2.1-1.4 3.4M12 15.6c-.9 1.2-1.3 2.1-1.4 3.4M16.2 15.6c-.9 1.2-1.3 2.1-1.4 3.4"/>',
+  fridge: '<rect x="6" y="2.8" width="12" height="18.4" rx="2.4" fill="currentColor" fill-opacity=".16"/><rect x="6" y="2.8" width="12" height="18.4" rx="2.4"/><path d="M6 10h12M15.4 7.4v1.4M15.4 12v2.6M8.4 21.2v1M15.6 21.2v1"/>',
+  smart_plug: '<rect x="5" y="5" width="14" height="14" rx="3.6" fill="currentColor" fill-opacity=".18"/><rect x="5" y="5" width="14" height="14" rx="3.6"/><circle cx="9.6" cy="10" r="1" fill="currentColor" stroke="none"/><circle cx="14.4" cy="10" r="1" fill="currentColor" stroke="none"/><path d="M12 13v2.3a1 1 0 0 1-1 1"/>',
+  smart_light: '<path d="M9.2 15.2a4.6 4.6 0 1 1 5.6 0v1.9H9.2z" fill="currentColor" fill-opacity=".18"/><path d="M9.2 15.2a4.6 4.6 0 1 1 5.6 0v1.9H9.2z"/><path d="M9.8 19.5h4.4M10.4 21.4h3.2M8.4 6.8a5 5 0 0 1 7.2 0"/>',
+  washing_machine: '<rect x="4" y="3.2" width="16" height="17.6" rx="2.4" fill="currentColor" fill-opacity=".16"/><rect x="4" y="3.2" width="16" height="17.6" rx="2.4"/><path d="M4 7.8h16M9.4 5.5h2"/><circle cx="6.6" cy="5.5" r=".7" fill="currentColor" stroke="none"/><circle cx="12" cy="14.4" r="4.2" fill="currentColor" fill-opacity=".22"/><circle cx="12" cy="14.4" r="4.2"/>',
+  smart_fan: '<circle cx="12" cy="10.6" r="7.4" fill="currentColor" fill-opacity=".14"/><circle cx="12" cy="10.6" r="7.4"/><path d="M12 10.6V5a2.4 2.4 0 0 1 4.6.8M12 10.6l4 3a2.4 2.4 0 0 1-3.4 3.4M12 10.6 7.9 13a2.4 2.4 0 1 0 4 3M12 18v3M8.6 21h6.8"/>',
+  generic: '<rect x="6.5" y="6.5" width="11" height="11" rx="2.6" fill="currentColor" fill-opacity=".16"/><rect x="6.5" y="6.5" width="11" height="11" rx="2.6"/><circle cx="12" cy="12" r="2.2" fill="currentColor" fill-opacity=".3"/><path d="M9.8 3.2v3.3M14.2 3.2v3.3M9.8 17.5v3.3M14.2 17.5v3.3M3.2 9.8h3.3M3.2 14.2h3.3M17.5 9.8h3.3M17.5 14.2h3.3"/>',
 };
 
 export const DEVICE_ICONS = ['mobile', 'tablet', 'laptop', 'desktop', 'tv', 'tv_stick', 'console', 'speaker', 'camera', 'printer', 'nas', 'router', 'ap', 'iot', 'watch', 'generic', 'ac', 'fridge', 'smart_plug', 'smart_light', 'washing_machine', 'smart_fan'];

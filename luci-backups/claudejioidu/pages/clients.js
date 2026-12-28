@@ -3,8 +3,8 @@
 import { ubusCall, uciGet, uciSet, uciAdd, uciDelete, uciCommit, fileExec } from '../ubus.js?v=11';
 import { esc, ic, head, panel, row, inp, sel, tg, seg, tbl, bd, sigHtml, deviceIcon, fmtBytes, toast, openModal } from '../ui.js?v=9';
 import { safeCall, safeUci, fetchSnapshot, confirmModal, promptModal, getMeshNodeState, meshNodeLockCard, getPollingProfile } from './shared.js?v=19';
-import { createLiveChart } from './livechart.js?v=1';
-import { ico, iconBtn, statusDot, deviceIconSvg, DEVICE_ICONS, DEVICE_ICON_LABELS } from './icons.js?v=5';
+import { createLiveChart } from './livechart.js?v=4';
+import { ico, iconBtn, statusDot, deviceIconSvg, DEVICE_ICONS, DEVICE_ICON_LABELS } from './icons.js?v=6';
 
 const PARENTAL_PREFIX = 'JIO_PC_';
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -14,7 +14,15 @@ const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 // survive route changes (#client-monitor -> #usage -> elsewhere -> back) and reloads of the tab.
 // ---------------------------------------------------------------------------------------------
 const STATE_KEY = 'jio-cm-state-v2';
-const FILTERS = [['all', 'All', 'Every known device'], ['online', 'Online', 'Devices connected now'], ['wifi', 'Wi-Fi', 'Online devices on Wi-Fi'], ['wired', 'Wired', 'Online devices on Ethernet'], ['quarantine', 'Quarantine', 'New devices waiting for approval (auto-quarantine)'], ['blocked', 'Blocked', 'Devices you blocked']];
+const FILTERS = [
+  ['online', 'Online', 'Devices connected now'],
+  ['5g', '5G', 'Online on 5 GHz Wi-Fi'],
+  ['24g', '2.4G', 'Online on 2.4 GHz Wi-Fi'],
+  ['wired', 'Wired', 'Online devices on Ethernet'],
+  ['quarantine', 'Quarantine', 'New devices waiting for approval (auto-quarantine)'],
+  ['blocked', 'Blocked', 'Devices you blocked'],
+  ['all', 'All', 'Every known device'],
+];
 const PERIODS = [['current', 'Live session'], ['7d', '7 Days'], ['15d', '15 Days'], ['1m', '1 Month'], ['6m', '6 Months']];
 const DEFAULT_STATE = { filter: 'all', search: '', sortBy: 'status', period: 'current', usageSort: 'online', usageOnline: false };
 function loadState() {
@@ -39,8 +47,33 @@ const LIVE_RETRY_MS = 600;
 const FULL_POLL_MS = 8000;
 const RATE_CACHE_KEY = 'jio-cm-live-v2';
 const RATE_CACHE_MS = 45000;
-const MEASURING = 'Measuring…';
+const MEASURING = '—';
 const USAGE_ROWS = 50;
+const SPARK_MAX = 20;
+const sparkHist = new Map(); // mac -> [{rx, tx}]
+
+function pushSpark(mac, rx, tx) {
+  let arr = sparkHist.get(mac);
+  if (!arr) { arr = []; sparkHist.set(mac, arr); }
+  arr.push({ rx: Math.max(0, Number(rx) || 0), tx: Math.max(0, Number(tx) || 0) });
+  if (arr.length > SPARK_MAX) arr.shift();
+}
+
+function miniClientSpark(mac) {
+  const arr = sparkHist.get(mac) || [];
+  const w = 52, h = 22, mid = 11, pitch = 2.5;
+  const maxV = Math.max(1024, ...arr.map((p) => Math.max(p.rx, p.tx)));
+  const startX = w - 2 - (Math.max(1, arr.length) - 1) * pitch;
+  let upD = '', dnD = '';
+  for (let i = 0; i < arr.length; i++) {
+    const x = Math.round(startX + i * pitch);
+    const uh = arr[i].tx > 0 ? Math.max(2, Math.sqrt(arr[i].tx / maxV) * (mid - 2)) : 0;
+    const dh = arr[i].rx > 0 ? Math.max(2, Math.sqrt(arr[i].rx / maxV) * (mid - 2)) : 0;
+    if (uh > 0) upD += `M${x} ${mid - 1}v${(-uh).toFixed(1)}`;
+    if (dh > 0) dnD += `M${x} ${mid + 1}v${dh.toFixed(1)}`;
+  }
+  return `<svg class="oh-cm-spark" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true"><line x1="0" x2="${w}" y1="${mid}" y2="${mid}" stroke="var(--line-soft)" stroke-width="1"/>${upD ? `<path d="${upD}" stroke="var(--good)" stroke-width="2" shape-rendering="crispEdges"/>` : ''}${dnD ? `<path d="${dnD}" stroke="var(--accent)" stroke-width="2" shape-rendering="crispEdges"/>` : ''}</svg>`;
+}
 
 function loadRateCache() {
   try {
@@ -64,23 +97,50 @@ function fmtRate(bytesPerSec) {
   return `${(bits / 1e9).toFixed(2)} Gbps`;
 }
 
+function shortDevLabel(c) {
+  const n = String(c.name || '').trim();
+  const m = /^Client\s*\(([^)]+)\)$/i.exec(n);
+  if (m) {
+    const parts = m[1].split('.');
+    return parts.length === 4 ? `.${parts[3]}` : m[1].slice(0, 10);
+  }
+  return n.length > 12 ? `${n.slice(0, 11)}…` : n;
+}
+
 function usageBarsSvg(list) {
   const top = [...list].sort((a, b) => b.totalBytes - a.totalBytes).slice(0, 8);
-  const w = 680, h = 175, pad = 24;
   const maxB = Math.max(1024, ...top.map((c) => c.totalBytes));
-  const colW = Math.max(20, Math.floor((w - pad * 2) / Math.max(1, top.length)));
-  return `<svg class="chart" viewBox="0 0 ${w} ${h}" role="img" aria-label="Top bandwidth consumers">
-    ${top.map((c, i) => {
-    const x = pad + i * colW + colW * 0.18;
-    const bw = Math.max(12, colW * 0.64);
-    const rxH = Math.round((c.rxBytes / maxB) * 115);
-    const txH = Math.round((c.txBytes / maxB) * 115);
-    const base = h - 28;
-    return `<rect x="${x.toFixed(1)}" y="${base - rxH - txH}" width="${bw.toFixed(1)}" height="${Math.max(2, txH)}" rx="3" fill="var(--muted)"/>
-        <rect x="${x.toFixed(1)}" y="${base - rxH}" width="${bw.toFixed(1)}" height="${Math.max(2, rxH)}" rx="3" fill="var(--accent)"/>
-        <text x="${(x + bw / 2).toFixed(1)}" y="${h - 10}" text-anchor="middle" font-size="11" fill="var(--muted)">${esc(c.name.slice(0, 9))}</text>`;
-  }).join('')}
-  </svg>`;
+  if (!top.length) return '<div class="empty">No usage recorded yet.</div>';
+  return `<div class="oh-us-legend"><span><i class="dl"></i>Download</span><span><i class="ul"></i>Upload</span></div>
+    <div class="oh-us-chart" role="img" aria-label="Top bandwidth consumers">
+      ${top.map((c, i) => {
+        const totPct = Math.max(6, Math.round((c.totalBytes / maxB) * 100));
+        const txPct = c.totalBytes > 0 ? Math.round((c.txBytes / c.totalBytes) * 100) : 0;
+        const rxPct = Math.max(0, 100 - txPct);
+        const title = `${c.name}: ↓ ${fmtBytes(c.rxBytes)} · ↑ ${fmtBytes(c.txBytes)} (${fmtBytes(c.totalBytes)})`;
+        return `<div class="oh-us-col" title="${esc(title)}" style="--i:${i}">
+          <span class="oh-us-val">${esc(fmtBytes(c.totalBytes).replace(/\s+/g, ' '))}</span>
+          <div class="oh-us-rail">
+            <div class="oh-us-bar" style="height:${totPct}%">
+              <i class="ul" style="height:${txPct}%"></i>
+              <i class="dl" style="height:${rxPct}%"></i>
+            </div>
+          </div>
+          <span class="oh-us-lbl">${esc(shortDevLabel(c))}</span>
+        </div>`;
+      }).join('')}
+    </div>`;
+}
+
+function isRuleActiveNow(r) {
+  if (!r.enabled) return false;
+  const now = new Date();
+  const dayName = DAYS[(now.getDay() + 6) % 7]; // JS Sun=0 -> DAYS Mon=0
+  if (!r.days.includes(dayName)) return false;
+  const cur = now.getHours() * 60 + now.getMinutes();
+  const s = toMin(r.start), e = toMin(r.stop);
+  if (s === e) return true;
+  return s < e ? (cur >= s && cur < e) : (cur >= s || cur < e);
 }
 
 function connCell(c) {
@@ -129,12 +189,14 @@ function durationText(start, stop) {
 }
 function trackHtml(start, stop) {
   const s = toMin(start), e = toMin(stop);
+  const now = new Date();
+  const nowPct = ((now.getHours() * 60 + now.getMinutes()) / 14.4).toFixed(2);
   const seg = (a, b) => `<i style="left:${(a / 14.4).toFixed(2)}%;width:${(Math.max(0, b - a) / 14.4).toFixed(2)}%"></i>`;
   let bars;
   if (s === e) bars = seg(0, 1440);
   else if (s < e) bars = seg(s, e);
   else bars = seg(s, 1440) + seg(0, e); // overnight window wraps past midnight
-  return `<div class="sch-track" role="img" aria-label="Internet paused ${start} to ${stop}">${bars}</div>
+  return `<div class="sch-track oh-sch-track" role="img" aria-label="Internet paused ${start} to ${stop}">${bars}<em class="oh-sch-now" style="left:${nowPct}%" title="Current time"></em></div>
     <div class="sch-ticks" aria-hidden="true"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>`;
 }
 
@@ -153,6 +215,28 @@ export function registerClientPages(register) {
     const st = loadState();
     let usageLimit = USAGE_ROWS;
     let snap = null;
+    const meshMacs = new Set();
+    const meshIps = new Set();
+    const updateMeshNodes = (ms) => {
+      if (!ms || typeof ms !== 'object' || !Array.isArray(ms.nodes)) return;
+      meshMacs.clear();
+      meshIps.clear();
+      for (const n of ms.nodes) {
+        if (!n || typeof n !== 'object') continue;
+        const m = String(n.mac || '').trim().toUpperCase();
+        const ip = String(n.ip || '').trim();
+        if (m) meshMacs.add(m);
+        if (ip) meshIps.add(ip);
+      }
+    };
+    const isMeshNodeClient = (c) => {
+      if (!c) return false;
+      if (c.meshNode) return true;
+      const m = String(c.mac || '').trim().toUpperCase();
+      const ip = String(c.ip || '').trim();
+      return Boolean((m && meshMacs.has(m)) || (ip && meshIps.has(ip)));
+    };
+    const visibleClients = () => (snap?.clients || []).filter((c) => !isMeshNodeClient(c));
     const cachedRate = loadRateCache();
     let live = cachedRate?.live && typeof cachedRate.live === 'object' ? cachedRate.live : {};
     let liveOk = false;
@@ -164,7 +248,7 @@ export function registerClientPages(register) {
 
     const liveTotals = () => {
       let rx = 0, tx = 0;
-      for (const c of snap?.clients || []) {
+      for (const c of visibleClients()) {
         if (!c.online) continue;
         const v = live[c.mac];
         if (v) { rx += v.rx; tx += v.tx; }
@@ -176,7 +260,7 @@ export function registerClientPages(register) {
       if (liveOk) return; // getLive is fresher than the speeds riding along with getClients
       const next = {};
       let any = false;
-      for (const c of snap.clients) {
+      for (const c of visibleClients()) {
         const rx = Number(c.rxBps) || 0;
         const tx = Number(c.txBps) || 0;
         next[c.mac] = { rx, tx };
@@ -195,6 +279,7 @@ export function registerClientPages(register) {
       set('#cm-live-ul', liveSeen ? fmtRate(t.tx) : MEASURING);
       el.querySelectorAll('.js-dl').forEach((n) => { n.textContent = liveSeen ? fmtRate(live[n.dataset.mac]?.rx) : MEASURING; });
       el.querySelectorAll('.js-ul').forEach((n) => { n.textContent = liveSeen ? fmtRate(live[n.dataset.mac]?.tx) : MEASURING; });
+      el.querySelectorAll('.js-spark').forEach((n) => { n.innerHTML = miniClientSpark(n.dataset.mac); });
     };
 
     let liveBusy = false;
@@ -216,7 +301,12 @@ export function registerClientPages(register) {
         liveOk = true;
         liveSeen = true;
         live = {};
-        for (const [mac, v] of Object.entries(res.speeds)) live[mac.toUpperCase()] = { rx: Number(v?.rx) || 0, tx: Number(v?.tx) || 0 };
+        for (const [mac, v] of Object.entries(res.speeds)) {
+          const m = mac.toUpperCase();
+          const rx = Number(v?.rx) || 0, tx = Number(v?.tx) || 0;
+          live[m] = { rx, tx };
+          pushSpark(m, rx, tx);
+        }
         pushSample(tMid);
         saveRateCache(live);
         paintLive();
@@ -224,13 +314,15 @@ export function registerClientPages(register) {
     };
 
     const load = async (doPoll = false) => {
-      const [nextSnap, dhcpCfg, fwCfg] = await Promise.all([
+      const [nextSnap, meshSt, dhcpCfg, fwCfg] = await Promise.all([
         fetchSnapshot({ period: st.period, includePeriod: tab === 'usage' }),
+        safeCall('openwrt.services', 'mesh_status'),
         tab === 'dhcp' ? safeUci('dhcp') : Promise.resolve(null),
         tab === 'schedule' ? safeUci('firewall') : Promise.resolve(null),
       ]);
       if (!ctx.alive()) return;
       snap = nextSnap;
+      updateMeshNodes(meshSt);
       ingestSnapshotSpeeds();
       render({ dhcpCfg, fwCfg, preserveLive: doPoll });
     };
@@ -245,7 +337,17 @@ export function registerClientPages(register) {
     // after it was enabled (blocked + quarantined) until it is approved. Those are NOT user blocks.
     const autoQOn = () => Boolean(snap?.cmRaw?.auto_quarantine);
     const isNewDev = (c) => c.quarantined || (autoQOn() && !c.approved && !c.blocked);
-    const matchFilter = (c, f) => f === 'all' || (f === 'online' && c.online) || (f === 'wifi' && c.conn === 'wifi') || (f === 'wired' && c.conn === 'wired') || (f === 'quarantine' && isNewDev(c)) || (f === 'blocked' && c.blocked && !c.quarantined);
+    const matchFilter = (c, f) => {
+      if (f === 'all') return true;
+      if (f === 'online') return c.online;
+      if (f === '5g') return c.online && c.conn === 'wifi' && /5/.test(String(c.band || ''));
+      if (f === '24g') return c.online && c.conn === 'wifi' && /2\.?4|2g/i.test(String(c.band || ''));
+      if (f === 'wifi') return c.conn === 'wifi';
+      if (f === 'wired') return c.online && c.conn === 'wired';
+      if (f === 'quarantine') return isNewDev(c);
+      if (f === 'blocked') return c.blocked && !c.quarantined;
+      return true;
+    };
 
     // Keeps the filter buttons, counts, search box and sort select in sync with state.
     // (The old code skipped this when it patched the device list in place, so the highlighted
@@ -256,7 +358,7 @@ export function registerClientPages(register) {
         const on = b.dataset.f === st.filter;
         b.setAttribute('aria-pressed', String(on));
         const n = b.querySelector('.n');
-        const cnt = snap.clients.filter((c) => matchFilter(c, b.dataset.f)).length;
+        const cnt = visibleClients().filter((c) => matchFilter(c, b.dataset.f)).length;
         if (n) n.textContent = String(cnt);
         if (b.dataset.f === 'quarantine') b.hidden = !autoQOn() && cnt === 0; // only relevant when the feature is in use
       });
@@ -270,7 +372,7 @@ export function registerClientPages(register) {
 
     const render = ({ dhcpCfg, fwCfg, preserveLive = false } = {}) => {
       if (!snap || !ctx.alive()) return;
-      const clients = snap.clients;
+      const clients = visibleClients();
       const online = clients.filter((c) => c.online);
       const autoQ = Boolean(snap.cmRaw?.auto_quarantine);
       const unapproved = clients.filter(isNewDev); // quarantined (blocked by the router) + not-yet-quarantined new devices
@@ -287,11 +389,17 @@ export function registerClientPages(register) {
         return;
       }
       const nodeBanner = '';
+      const cmTabs = `<div class="seg oh-itab" role="tablist" aria-label="Client Monitor views">${[
+        ['list', 'shield', 'Devices & Protection'],
+        ['dhcp', 'gear', 'Fixed IP'],
+        ['usage', 'pulse', 'Usage History'],
+        ['schedule', 'clock', 'Time Limits'],
+      ].map(([id, icon, lbl]) => `<button type="button" role="tab" data-tab="${id}" aria-selected="${tab === id}" aria-pressed="${tab === id}" aria-label="${esc(lbl)}" title="${esc(lbl)}">${ic(icon)}<span>${esc(lbl)}</span></button>`).join('')}</div>`;
       const header = head(
         'Client Monitor',
         'Inspect connected devices, set fixed LAN IPs, track bandwidth usage, and pause internet access.',
         'General',
-        seg('data-tab', [['list', 'Devices & Protection'], ['dhcp', 'Fixed IP & Wake'], ['usage', 'Usage History'], ['schedule', 'Blocked Days & Hours']], tab)
+        cmTabs
       ).replace('class="page-head"', 'class="page-head cm-head"');
 
       let body = '';
@@ -312,18 +420,6 @@ export function registerClientPages(register) {
           });
 
         const tot = liveTotals();
-        const wifiN = online.filter((c) => c.conn === 'wifi').length;
-        const wiredN = online.filter((c) => c.conn === 'wired').length;
-
-        // `Fallback · DHCP` comes from shared.js (`cmFallback: !backendOk`) when the
-        // authoritative luci.clientmonitor backend is unavailable (e.g. a non-authoritative
-        // Mesh Node with DHCP disabled falling back to local ARP/neighbor/lease tables).
-        // Main router DHCP handling is unaffected.
-        const tilesHtml = `
-            <div class="cm-tile"><div class="k">${ic('users')}Total known</div><div class="cm-v">${clients.length}</div><div class="cm-m">Seen by router</div></div>
-            <div class="cm-tile"><div class="k">${ic('pulse')}Online now</div><div class="cm-v">${online.length}</div><div class="cm-m">${snap.cmFallback ? `${bd('Fallback · DHCP', 'warn')} ` : ''}${ic('wifi')}${nw(`${wifiN} Wi-Fi`)} · ${nw(`${wiredN} Wired`)}</div></div>
-            <div class="cm-tile"><div class="k">${ic('lock')}New / Quarantine</div><div class="cm-v">${unapproved.length}</div><div class="cm-m">${autoQ ? (unapproved.length ? 'Awaiting your approval' : 'All devices approved') : 'Approval off'}</div></div>
-            <div class="cm-tile"><div class="k">${ic('block')}Blocked</div><div class="cm-v">${blocked.length}</div><div class="cm-m">Blocked by you</div></div>`;
 
         const quarRows = unapproved.slice(0, 6).map((c) => `<div class="qd-row" data-mac="${esc(c.mac)}">
               <div class="devicon">${deviceIconSvg(c.icon)}</div>
@@ -351,7 +447,7 @@ export function registerClientPages(register) {
               <div class="d-name"><div class="cname">${devIconBtn(c)}<div class="cn-t"><b>${esc(c.name)}${c.meshNode ? ` ${bd('Mesh Node', 'good')}` : ''}</b><span class="mono">${esc(c.ip || '—')}</span><span class="hint mono">${esc(c.mac)}</span>${c.ouiVendor ? `<span class="hint">${esc(c.ouiVendor)}</span>` : ''}</div></div></div>
               <div class="d-conn"><div class="cm-cap">Connection</div>${connCell(c)}</div>
               <div class="d-live"><div class="cm-cap">Live speed</div>${c.online
-    ? `<div class="cm-spd dl"><i>↓</i><b class="js-dl" data-mac="${esc(c.mac)}">${liveSeen ? fmtRate(sp.rx) : MEASURING}</b></div><div class="cm-spd ul"><i>↑</i><b class="js-ul" data-mac="${esc(c.mac)}">${liveSeen ? fmtRate(sp.tx) : MEASURING}</b></div>`
+    ? `<div class="oh-cm-spark-wrap"><span class="js-spark" data-mac="${esc(c.mac)}">${miniClientSpark(c.mac)}</span><div class="oh-cm-rates"><div class="cm-spd dl"><i>↓</i><b class="js-dl" data-mac="${esc(c.mac)}">${liveSeen ? fmtRate(sp.rx) : MEASURING}</b></div><div class="cm-spd ul"><i>↑</i><b class="js-ul" data-mac="${esc(c.mac)}">${liveSeen ? fmtRate(sp.tx) : MEASURING}</b></div></div></div>`
     : '<div class="hint">—</div>'}</div>
               <div class="d-used"><div class="cm-cap">Data used</div><div class="cm-spd dl"><i>↓</i><span>${fmtBytes(c.rxBytes)}</span></div><div class="cm-spd ul"><i>↑</i><span>${fmtBytes(c.txBytes)}</span></div></div>
               <div class="d-status">${statusOf(c, autoQ)}</div>
@@ -367,11 +463,9 @@ export function registerClientPages(register) {
   }).join('') : '<div class="empty">No matching devices.</div>'}`;
 
         const existingChart = preserveLive && el.querySelector('#cm-live-chart');
-        const tilesHost = existingChart && el.querySelector('.cm-tiles');
         const ctlHost = existingChart && el.querySelector('.cm-ctl');
         const devsHost = existingChart && el.querySelector('.cm-devs');
-        if (tilesHost && ctlHost && devsHost) {
-          tilesHost.innerHTML = tilesHtml;
+        if (ctlHost && devsHost) {
           ctlHost.innerHTML = ctlHtml;
           devsHost.innerHTML = devsInnerHtml;
           bindControlEvents(ctlHost);
@@ -383,9 +477,8 @@ export function registerClientPages(register) {
         }
 
         body = `
-          <div class="cm-tiles">${tilesHtml}</div>
           <section class="panel cm-live">
-            <div class="panel-h"><h2>Live traffic</h2><span class="badge good"><i class="dot"></i>Live · last 60 s</span></div>
+            <div class="panel-h"><h2>Live traffic</h2><div class="oh-lc-head-r">${snap.cmFallback ? `${bd('Fallback · DHCP', 'warn')} ` : ''}<div class="oh-lc-toggle" role="group" aria-label="Chart style"><button type="button" data-cmode="line" class="${chart.getMode() === 'line' ? 'on' : ''}">Line</button><button type="button" data-cmode="bars" class="${chart.getMode() === 'bars' ? 'on' : ''}">Bars</button></div><span class="badge good"><i class="dot"></i>Live</span></div></div>
             <div class="panel-b">
               <div class="cm-live-head">
                 <div><div class="cm-live-k"><i class="lg dl"></i>${ic('down')}Download</div><div class="cm-live-v dl" id="cm-live-dl">${liveSeen ? fmtRate(tot.rx) : MEASURING}</div></div>
@@ -393,13 +486,25 @@ export function registerClientPages(register) {
                 <div class="cm-live-note">All online devices combined</div>
               </div>
               <div class="cm-live-chart lc-host" id="cm-live-chart"></div>
-              <div class="cm-live-axis"><span>60 s ago</span><span>Now</span></div>
             </div>
           </section>
           <div class="cm-ctl">${ctlHtml}</div>
           <div class="cm-bar">
             <div class="cm-grp">
-              <div class="seg cm-filters" role="group" aria-label="Filter devices">${FILTERS.map(([id, label, tip]) => `<button type="button" data-f="${id}" title="${esc(tip)}" aria-pressed="${st.filter === id}">${label} <span class="n">${clients.filter((c) => matchFilter(c, id)).length}</span></button>`).join('')}</div>
+              <div class="seg cm-filters oh-cm-filters" role="group" aria-label="Filter devices">${FILTERS.map(([id, label, tip]) => {
+                const ethSvg = '<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 18v3M12 18v3M16 18v3M7 9v2M10.5 9v2M14 9v2M17 9v2"/></svg>';
+                const iconMap = {
+                  online: '<i class="oh-led up" style="margin:0" aria-hidden="true"></i>',
+                  '5g': `<span class="oh-fi-desk">${ic('wifi')}</span><span class="oh-mbadge oh-fi-mob">5G</span>`,
+                  '24g': `<span class="oh-fi-desk">${ic('wifi')}</span><span class="oh-mbadge oh-fi-mob">2.4G</span>`,
+                  wired: ethSvg,
+                  quarantine: ic('lock'),
+                  blocked: ic('block'),
+                  all: ic('grid'),
+                };
+                const hideQ = id === 'quarantine' && !autoQ && !unapproved.length;
+                return `<button type="button" data-f="${id}" title="${esc(tip)}" aria-label="${esc(label)}" aria-pressed="${st.filter === id}"${hideQ ? ' hidden' : ''}>${iconMap[id] || ''}<span class="lbl">${label}</span><span class="n">${clients.filter((c) => matchFilter(c, id)).length}</span></button>`;
+              }).join('')}</div>
             </div>
             <div class="cm-grp cm-grp-find">
               <input type="search" class="cm-search" id="cm-q" placeholder="Filter name, IP, MAC…" aria-label="Filter devices by name, IP or MAC" value="${esc(st.search)}">
@@ -434,9 +539,19 @@ export function registerClientPages(register) {
           : ((Number(b.online) - Number(a.online)) || (b.totalBytes - a.totalBytes))));
         const periodLabel = st.period === 'current' ? 'Live session · since last reset' : (snap.cmRaw?.period_label || 'Usage');
         const visibleRows = sorted.slice(0, usageLimit);
-        body = `
+        const maxRowBytes = Math.max(1024, ...sorted.map((c) => c.totalBytes));
+        body = `<div class="oh-us-wrap">
           <div class="us-bar">
-            <div class="seg us-periods" role="group" aria-label="Time window">${PERIODS.map(([id, label]) => `<button type="button" data-per="${id}" aria-pressed="${st.period === id}">${label}</button>`).join('')}</div>
+            <div class="seg us-periods oh-us-periods" role="group" aria-label="Time window">${PERIODS.map(([id, label]) => {
+              const pMeta = {
+                current: [ic('pulse'), 'Live'],
+                '7d': [ic('clock'), '7D'],
+                '15d': [ic('clock'), '15D'],
+                '1m': [ic('clock'), '1M'],
+                '6m': [ic('clock'), '6M'],
+              }[id] || [ic('clock'), label];
+              return `<button type="button" data-per="${id}" title="${esc(label)}" aria-label="${esc(label)}" aria-pressed="${st.period === id}">${pMeta[0]}<span class="lbl-desk">${label}</span><span class="lbl-mob">${pMeta[1]}</span></button>`;
+            }).join('')}</div>
             <div class="us-opts">
               ${tg(st.usageOnline, 'Online only', 'Show online devices only', 'id="us-online"')}
               ${tg(st.usageSort === 'usage', 'Most usage', 'Sort by highest data usage (off: online devices first)', 'id="us-usage"')}
@@ -444,19 +559,41 @@ export function registerClientPages(register) {
             </div>
           </div>
           ${panel('Top bandwidth consumers', usageBarsSvg(sorted), `<span class="badge">${esc(periodLabel)} · ${sorted.length} host${sorted.length === 1 ? '' : 's'}</span>`)}
-          ${tbl(
-    [['Device', 'minmax(130px,2fr)'], ['Connection', 'minmax(90px,1.2fr)'], ['Download', '90px'], ['Upload', '90px'], ['Total', '90px'], ['', '52px']],
-    visibleRows.map((c) => [
-      `<div class="cname"><div class="devicon">${deviceIconSvg(c.icon)}</div><div class="cn-t"><b>${esc(c.name)}${c.meshNode ? ` ${bd('Mesh Node', 'good')}` : ''}</b><span class="mono">${c.ip ? `${esc(c.ip)} · ` : ''}${esc(c.mac)}</span>${c.ouiVendor ? `<span class="hint">${esc(c.ouiVendor)}</span>` : ''}</div></div>`,
-      c.online ? (c.conn === 'wifi' ? `${esc(c.ssid || 'Wi-Fi')} · ${esc(c.band && c.band !== 'Wi-Fi' ? c.band : 'Wireless')}` : 'Wired') : statusDot('off', 'Offline'),
-      fmtBytes(c.rxBytes),
-      fmtBytes(c.txBytes),
-      `<b>${fmtBytes(c.totalBytes)}</b>`,
-      iconBtn('reset', `Reset usage of ${esc(c.name)}`, `data-act="rst" data-mac="${esc(c.mac)}"`),
-    ]),
+          <div class="oh-us-desk">${tbl(
+    [['Device', 'minmax(150px,2fr)'], ['Connection', 'minmax(100px,1.1fr)'], ['Download', '96px'], ['Upload', '90px'], ['Total', 'minmax(110px,130px)'], ['', '52px']],
+    visibleRows.map((c) => {
+      const pct = Math.min(100, Math.max(c.totalBytes > 0 ? 3 : 0, Math.round((c.totalBytes / maxRowBytes) * 100)));
+      return [
+        `<div class="cname"><div class="devicon">${deviceIconSvg(c.icon)}</div><div class="cn-t"><b>${esc(c.name)}${c.meshNode ? ` ${bd('Mesh Node', 'good')}` : ''}</b><span class="mono">${c.ip ? `${esc(c.ip)} · ` : ''}${esc(c.mac)}</span>${c.ouiVendor ? `<span class="hint">${esc(c.ouiVendor)}</span>` : ''}</div></div>`,
+        c.online ? (c.conn === 'wifi' ? `${esc(c.ssid || 'Wi-Fi')} · ${esc(c.band && c.band !== 'Wi-Fi' ? c.band : 'Wireless')}` : 'Wired') : statusDot('off', 'Offline'),
+        `<span class="mono">${fmtBytes(c.rxBytes)}</span>`,
+        `<span class="mono">${fmtBytes(c.txBytes)}</span>`,
+        `<div class="oh-us-tot"><b>${fmtBytes(c.totalBytes)}</b><div class="oh-us-mini"><i style="width:${pct}%"></i></div></div>`,
+        iconBtn('reset', `Reset usage of ${esc(c.name)}`, `data-act="rst" data-mac="${esc(c.mac)}"`),
+      ];
+    }),
     'No recorded usage in this period.'
-  )}
-          ${sorted.length > usageLimit ? `<div class="us-more"><button type="button" class="btn sm" id="us-more">Show all ${sorted.length} devices</button><span class="hint">Showing ${usageLimit} of ${sorted.length}</span></div>` : ''}`;
+  )}</div>
+          <div class="oh-us-mob">${visibleRows.length ? visibleRows.map((c) => {
+      const pct = Math.min(100, Math.max(c.totalBytes > 0 ? 3 : 0, Math.round((c.totalBytes / maxRowBytes) * 100)));
+      const connTxt = c.online ? (c.conn === 'wifi' ? (c.band && c.band !== 'Wi-Fi' ? c.band : 'Wi-Fi') : 'Wired') : 'Offline';
+      return `<div class="oh-us-mcard">
+        <div class="oh-us-mh">
+          <div class="devicon">${deviceIconSvg(c.icon)}</div>
+          <div class="oh-us-mt"><b>${esc(c.name)}</b><span class="mono">${c.ip ? `${esc(c.ip)} · ` : ''}${esc(c.mac)}</span></div>
+          ${iconBtn('reset', `Reset usage of ${esc(c.name)}`, `data-act="rst" data-mac="${esc(c.mac)}"`)}
+        </div>
+        <div class="oh-us-mstats">
+          <div><span class="k">${c.online ? (c.conn === 'wifi' ? ic('wifi') : ic('router')) : '<i class="oh-led off"></i>'} ${esc(connTxt)}</span></div>
+          <div><span class="k dl">↓</span><b>${fmtBytes(c.rxBytes)}</b></div>
+          <div><span class="k ul">↑</span><b>${fmtBytes(c.txBytes)}</b></div>
+          <div><span class="k">Total</span><b>${fmtBytes(c.totalBytes)}</b></div>
+        </div>
+        <div class="oh-us-mini"><i style="width:${pct}%"></i></div>
+      </div>`;
+    }).join('') : '<div class="empty">No recorded usage in this period.</div>'}</div>
+          ${sorted.length > usageLimit ? `<div class="us-more"><button type="button" class="btn sm" id="us-more">Show all ${sorted.length} devices</button><span class="hint">Showing ${usageLimit} of ${sorted.length}</span></div>` : ''}
+        </div>`;
       } else {
         const rules = Object.entries(fwCfg || {})
           .filter(([, v]) => v?.['.type'] === 'rule' && String(v.name || '').startsWith(PARENTAL_PREFIX))
@@ -472,19 +609,25 @@ export function registerClientPages(register) {
         const card = (r) => {
           const dev = clients.find((c) => c.mac === r.mac);
           const nm = dev?.name || 'Unknown device';
-          return `<article class="sch-card ${r.enabled ? '' : 'off'}" data-rule="${esc(r.id)}">
+          const activeNow = isRuleActiveNow(r);
+          const stateHtml = !r.enabled
+            ? bd('Off')
+            : activeNow
+              ? `<span class="badge crit"><i class="oh-led crit" style="margin-right:4px"></i>Paused now</span>`
+              : `<span class="badge good"><i class="oh-led up" style="margin-right:4px"></i>Scheduled</span>`;
+          return `<article class="sch-card oh-sch-card ${r.enabled ? '' : 'off'}${activeNow ? ' is-paused' : ''}" data-rule="${esc(r.id)}">
             <header>
-              <div class="devicon">${ic(deviceIcon(nm))}</div>
+              <div class="devicon">${deviceIconSvg(dev?.icon || deviceIcon(nm))}</div>
               <div class="sch-t"><b>${esc(nm)}</b><span class="mono">${esc(r.mac)}</span></div>
               ${tg(r.enabled, '', `Schedule ${r.label} ${r.enabled ? 'on' : 'off'}`, `data-pc-tg="${esc(r.id)}"`)}
             </header>
-            <div class="sch-when"><b>${esc(r.label)}</b><span>${r.start} – ${r.stop} · ${durationText(r.start, r.stop)}</span></div>
+            <div class="sch-when"><div><b>${esc(r.label)}</b> ${stateHtml}</div><span>${r.start} – ${r.stop} · ${durationText(r.start, r.stop)}</span></div>
             ${trackHtml(r.start, r.stop)}
             <div class="day-row" role="list" aria-label="Active days">${DAYS.map((d) => `<span role="listitem" class="day ${r.days.includes(d) ? 'on' : ''}" ${r.days.includes(d) ? '' : 'aria-label="' + d + ' not blocked"'}>${d}</span>`).join('')}</div>
             <footer>${iconBtn('edit', `Edit schedule ${esc(r.label)}`, `data-pc-edit="${esc(r.id)}"`)}${iconBtn('trash', `Delete schedule ${esc(r.label)}`, `data-pc-del="${esc(r.id)}"`, 'danger')}</footer>
           </article>`;
         };
-        body = `${panel('Blocked Days & Hours', `<div class="tab-intro">
+        body = `${panel('Time Limits', `<div class="tab-intro">
             <span class="hint">Pause internet access for a device during chosen hours and days (firewall rules). A permanent block is set from Devices &amp; Protection.</span>
             <button type="button" class="btn sm primary" id="pc-add">${ic('plus')} Add schedule</button>
           </div>
@@ -500,6 +643,12 @@ export function registerClientPages(register) {
       lockClientControls(el);
       if (tab === 'list') {
         chart.attach(el.querySelector('#cm-live-chart'));
+        el.querySelectorAll('[data-cmode]').forEach((btn) => {
+          btn.onclick = () => {
+            chart.setMode(btn.dataset.cmode);
+            el.querySelectorAll('[data-cmode]').forEach((b) => b.classList.toggle('on', b.dataset.cmode === chart.getMode()));
+          };
+        });
         syncToolbar();
       }
       if (keepSearch) {
@@ -543,7 +692,7 @@ export function registerClientPages(register) {
       if (getMeshNodeState().isNode) return;
       bindApprove(root);
       root.querySelector('#cm-app-all')?.addEventListener('click', () => {
-        const list = snap.clients.filter(isNewDev);
+        const list = visibleClients().filter(isNewDev);
         if (list.length) approve(list);
       });
       root.querySelector('#cm-autoq')?.addEventListener('change', (e) => {
@@ -559,10 +708,10 @@ export function registerClientPages(register) {
           load();
         };
         if (on) {
-          const n = snap.clients.filter((c) => c.online).length;
+          const n = visibleClients().filter((c) => c.online).length;
           confirmModal('Approve new devices?', `Turning this on keeps the ${n} device${n === 1 ? '' : 's'} connected right now approved. Only devices that join afterwards are quarantined (blocked) until you approve them here.`, 'Turn on', false, () => apply('1'));
         } else {
-          const q = snap.clients.filter((c) => c.quarantined);
+          const q = visibleClients().filter((c) => c.quarantined);
           if (q.length) {
             confirmModal('Turn off approval?', `${q.length} quarantined device${q.length === 1 ? ' is' : 's are'} still blocked. They will be approved and allowed online as approval is turned off.`, 'Approve & turn off', false, async () => {
               for (const c of q) { try { await ubusCall('luci.clientmonitor', 'approveClient', { mac: c.mac, name: c.name, ip: c.ip }); } catch { /* keep going */ } }
@@ -648,7 +797,7 @@ export function registerClientPages(register) {
 
     // ---- Add / edit schedule modal -----------------------------------------------------------
     const openSchedModal = (rule, existing) => {
-      const clients = snap.clients;
+      const clients = visibleClients();
       const opts = clients.map((c) => [c.mac, `${c.name} (${c.mac})`]);
       const days = new Set(rule ? rule.days : DAYS);
       openModal(
@@ -719,7 +868,7 @@ export function registerClientPages(register) {
       el.querySelector('#dhcp-add')?.addEventListener('click', async () => {
         const lan = lanInfo();
         const prefix = lan.addr ? `${lan.addr.split('.').slice(0, 3).join('.')}.` : '192.168.1.';
-        const opts = snap.clients.map((c) => [c.mac, `${c.name} (${c.mac})`]);
+        const opts = visibleClients().map((c) => [c.mac, `${c.name} (${c.mac})`]);
         const existing = Object.values(await safeUci('dhcp')).filter((v) => v?.['.type'] === 'host');
         openModal(
           'Add Static IP Reservation',

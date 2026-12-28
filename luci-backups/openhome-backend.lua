@@ -4165,9 +4165,148 @@ local function net_history()
     reply({ ok = true, samples = samples, outages = rev })
 end
 
+local function latency_probes()
+    local cache_path = "/tmp/openhome-latency.json"
+    local now = os.time()
+    local raw_c = read_file(cache_path)
+    if raw_c and raw_c ~= "" then
+        local cached = parse_json and parse_json(raw_c) or nil
+        if not cached then
+            local okj, cj = pcall(require, "luci.jsonc")
+            if okj and cj then cached = cj.parse(raw_c) end
+        end
+        if cached and type(cached.at) == "number" and (now - cached.at) < 25 and type(cached.probes) == "table" then
+            reply({ ok = true, at = cached.at, cached = true, probes = cached.probes })
+            return
+        end
+    end
+    local gw = trim(cmd_out("ip -4 route show default 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i==\"via\"){print $(i+1); exit}}'") or "")
+    local targets, seen = {}, {}
+    local function add_t(id, label, host)
+        if #targets >= 5 or not id or not host or host == "" or seen[id] then return end
+        seen[id] = true
+        targets[#targets + 1] = { id = id, label = label, host = host }
+    end
+    local function map_dns_ip(ip)
+        if ip == "1.1.1.1" or ip == "1.0.0.1" then return "cloudflare", "Cloudflare", ip end
+        if ip == "8.8.8.8" or ip == "8.8.4.4" then return "google", "Google", ip end
+        if ip == "9.9.9.9" or ip == "149.112.112.112" then return "quad9", "Quad9", ip end
+        if ip == "94.140.14.14" or ip == "94.140.15.15" then return "adguard", "AdGuard", ip end
+        if ip:match("^192%.168%.") or ip:match("^10%.") or ip:match("^172%.1[6-9]%.") or ip:match("^172%.2%d%.") or ip:match("^172%.3[01]%.") then
+            return "adguard", "AdGuard", ip
+        end
+        return nil
+    end
+    local function map_flow_ip(ip)
+        if ip:match("^57%.144%.") or ip:match("^157%.240%.") or ip:match("^31%.13%.") or ip:match("^129%.134%.") then return "meta", "Meta", ip end
+        if ip:match("^149%.154%.") or ip:match("^91%.108%.") then return "telegram", "Telegram", ip end
+        if ip:match("^142%.250%.") or ip:match("^142%.251%.") or ip:match("^172%.217%.") or ip:match("^216%.58%.") then return "google", "Google", ip end
+        if ip:match("^104%.1[6-9]%.") or ip:match("^104%.2%d%.") or ip:match("^104%.3[01]%.") or ip:match("^172%.6[4-9]%.") then return "cloudflare", "Cloudflare", ip end
+        if ip:match("^140%.82%.") or ip:match("^192%.30%.25[2-5]%.") then return "github", "GitHub", ip end
+        if ip:match("^17%.") then return "apple", "Apple", ip end
+        if ip:match("^13%.107%.") or ip:match("^20%.") or ip:match("^40%.") then return "microsoft", "Microsoft", ip end
+        return nil
+    end
+    -- 1. ISP Gateway
+    add_t("gw", "Gateway", (gw ~= "" and gw or "192.168.1.1"))
+    -- 2. User's active/configured DNS servers (dnsmasq + resolv.conf.auto)
+    local dns_list = trim(cmd_out("uci -q get dhcp.@dnsmasq[0].server; grep -h '^nameserver ' /tmp/resolv.conf.d/resolv.conf.auto /tmp/resolv.conf.auto 2>/dev/null | awk '{print $2}'") or "")
+    for line in dns_list:gmatch("[^\r\n%s]+") do
+        local ip = line:match("(%d+%.%d+%.%d+%.%d+)")
+        if ip and ip ~= "127.0.0.1" then
+            local id, lbl, host = map_dns_ip(ip)
+            if id then add_t(id, lbl, host) end
+        end
+    end
+    if (cmd_out("uci -q get jiohome_dns.main.preset 2>/dev/null") or ""):match("nextdns") then
+        add_t("nextdns", "NextDNS", "dns.nextdns.io")
+    end
+    -- 3. Top external providers actually reached by user's devices (from live conntrack)
+    local ct_counts, ct_sample = {}, {}
+    local ct_raw = read_file("/proc/net/nf_conntrack") or ""
+    for line in ct_raw:gmatch("[^\r\n]+") do
+        local dst = line:match("dst=(%d+%.%d+%.%d+%.%d+)")
+        if dst then
+            local id, lbl, host = map_flow_ip(dst)
+            if id and not seen[id] then
+                ct_counts[id] = (ct_counts[id] or 0) + 1
+                if not ct_sample[id] then ct_sample[id] = { lbl = lbl, host = host } end
+            end
+        end
+    end
+    local sorted_ids = {}
+    for id in pairs(ct_counts) do sorted_ids[#sorted_ids + 1] = id end
+    table.sort(sorted_ids, function(a, b) return ct_counts[a] > ct_counts[b] end)
+    for _, id in ipairs(sorted_ids) do
+        add_t(id, ct_sample[id].lbl, ct_sample[id].host)
+    end
+    -- 4. Neutral DNS fallbacks only if fewer than 5 targets found
+    add_t("cloudflare", "Cloudflare", "1.1.1.1")
+    add_t("google", "Google", "8.8.8.8")
+    add_t("quad9", "Quad9", "9.9.9.9")
+    add_t("adguard", "AdGuard", "94.140.14.14")
+    -- Run all 5 single-packet probes in parallel via sh background jobs (max ~1.2s total)
+    local tmpd = "/tmp/openhome-lp.$$"
+    cmd_out("mkdir -p " .. shq(tmpd))
+    for _, t in ipairs(targets) do
+        local outf = tmpd .. "/" .. t.id
+        cmd_out("(ping -c 1 -W 1 " .. shq(t.host) .. " 2>/dev/null | sed -n 's/.*time=\\([0-9.]*\\).*/\\1/p' | head -n 1 > " .. shq(outf) .. ") &")
+    end
+    cmd_out("wait")
+    local probes = {}
+    for _, t in ipairs(targets) do
+        local v = trim(read_file(tmpd .. "/" .. t.id) or "")
+        local ms = tonumber(v)
+        probes[#probes + 1] = {
+            id = t.id,
+            label = t.label,
+            host = t.host,
+            latency_ms = ms,
+            lost = (ms == nil),
+        }
+    end
+    cmd_out("rm -rf " .. shq(tmpd))
+    local res = { ok = true, at = now, probes = probes }
+    local okj, cj = pcall(require, "luci.jsonc")
+    if okj and cj then write_file(cache_path, cj.stringify(res)) end
+    reply(res)
+end
+
+local function net_diag()
+    local tc = cmd_out("tc -s qdisc show 2>/dev/null") or ""
+    local br = cmd_out("brctl showmacs br-lan 2>/dev/null") or ""
+    local fdb = ""
+    if trim(br) == "" then fdb = cmd_out("bridge fdb show br br-lan 2>/dev/null") or "" end
+    local r4 = cmd_out("ip -4 route show 2>/dev/null") or ""
+    local r6 = cmd_out("ip -6 route show 2>/dev/null") or ""
+    local rules = cmd_out("ip rule show 2>/dev/null") or ""
+    local therm = cmd_out("for z in /sys/class/thermal/thermal_zone*; do [ -r \"$z/temp\" ] && echo \"$(cat \"$z/type\" 2>/dev/null || basename \"$z\")=$(cat \"$z/temp\")\"; done") or ""
+    local ct_cur = tonumber(trim(cmd_out("wc -l < /proc/net/nf_conntrack 2>/dev/null") or "")) or 0
+    local ct_max = tonumber(trim(read_file("/proc/sys/net/netfilter/nf_conntrack_max") or "")) or 16384
+    local has_docker = trim(cmd_out("command -v docker 2>/dev/null || true") or "") ~= ""
+    reply({
+        ok = true,
+        tc = tc,
+        brctl = br,
+        fdb = fdb,
+        route4 = r4,
+        route6 = r6,
+        rules = rules,
+        thermal = therm,
+        conntrack = { count = ct_cur, max = ct_max },
+        caps = {
+            docker = has_docker,
+            pkg_mgr = trim(cmd_out("command -v apk >/dev/null 2>&1 && echo apk || (command -v opkg >/dev/null 2>&1 && echo opkg || echo none)") or ""),
+            fw = trim(cmd_out("command -v fw4 >/dev/null 2>&1 && echo fw4 || (command -v fw3 >/dev/null 2>&1 && echo fw3 || echo none)") or ""),
+        },
+    })
+end
+
 local dispatch = {
     net_status = net_status,
     net_history = net_history,
+    latency_probes = latency_probes,
+    net_diag = net_diag,
     hw_status = hw_status,
     hw_set_irqbalance = hw_set_irqbalance,
     hw_set_steering = hw_set_steering,

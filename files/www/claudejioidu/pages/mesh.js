@@ -282,26 +282,26 @@ export function registerMeshPage(register) {
       }
       if (!nodeTargetIp) nodeTargetIp = curGw || '192.168.1.1';
 
-      // ---- Top status tiles ----
+      // ---- Top status tiles (consumer-friendly plain labels) ----
       const kvrTxt = rs.total ? [rs.k ? 'k' : '', rs.v ? 'v' : '', rs.r ? 'r' : ''].filter(Boolean).join(' · ') || 'Off' : '—';
       const top = `<div class="ov-top4">
-        ${topTile('mesh', 'Role & Mode', esc(role === 'node' ? 'Mesh Node' : 'Main Router'), esc(wm.enabled ? 'Wireless 802.11s + LAN' : nodes.length ? `Wired AP group (${nodes.length} peer${nodes.length === 1 ? '' : 's'})` : 'Ready to link'))}
-        ${topTile('pulse', 'Fast roaming', esc(kvrTxt), `On ${rs.k} / ${rs.v} / ${rs.r} of ${rs.total} main SSIDs (k / v / r)`)}
-        ${topTile('shield', 'Steering (usteer)', esc(uRow?.state === 'active' ? 'Running' : uRow?.state === 'limited' ? 'Installed' : uRow?.state === 'unknown' ? 'Unknown' : 'Not installed'), esc(uRow?.detail || ''))}
-        ${topTile('chip', 'LAN DHCP & Port', esc(dhcp.disabled ? 'DHCP Locked Off' : 'DHCP Active'), esc(meshSt?.wan_as_lan ? `WAN (${meshSt.wan_device || 'wan'}) bridged to LAN` : 'Standard LAN ports'))}
+        ${topTile('mesh', 'Router role', esc(role === 'node' ? 'Mesh Node' : 'Main Router'), esc(wm.enabled ? 'Wireless + wired mesh' : nodes.length ? `${nodes.length} linked node${nodes.length === 1 ? '' : 's'}` : 'Ready to link'))}
+        ${topTile('pulse', 'Fast roaming', esc(rs.k || rs.v || rs.r ? 'On' : 'Off'), rs.total ? `Seamless handoff (${esc(kvrTxt)})` : 'No main Wi-Fi found')}
+        ${topTile('shield', 'Auto steering', uRow?.state === 'active' ? `<i class="oh-led up" aria-hidden="true"></i>Active` : esc(uRow?.state === 'limited' ? 'Installed' : uRow?.state === 'unknown' ? 'Unknown' : 'Off'), 'Moves devices to stronger AP')}
+        ${topTile('chip', 'DHCP & WAN port', esc(dhcp.disabled ? 'DHCP Off (Node)' : 'DHCP Active'), esc(meshSt?.wan_as_lan ? 'WAN port acts as LAN' : 'Normal WAN + LAN ports'))}
       </div>`;
 
       const banner = !raw ? `<section class="ms-note warn" role="alert">${ic('alert')}<div><b>${esc(problem?.title || 'Backend update needed')}</b><span>${esc(problem ? `${problem.body} ${problem.fix}` : 'Capability check did not answer.')}</span></div></section>` : '';
 
-      // ---- Role-first & 2-tab selector bar ----
-      const roleBar = `<div class="panel"><div class="panel-b" style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between">
-        <div>
-          <div style="font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin-bottom:6px">1. This Router's Role</div>
+      // ---- Balanced Role + Transport selector bar ----
+      const roleBar = `<div class="panel"><div class="panel-b oh-mesh-bar">
+        <div class="oh-mesh-grp">
+          <div class="oh-mesh-k">1. This router's role</div>
           ${seg('data-role', [['main', 'Main Router'], ['node', 'Mesh Node']], role)}
         </div>
-        <div>
-          <div style="font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin-bottom:6px">2. Mesh Transport</div>
-          ${seg('data-mtab', [['wireless', 'Wireless True Mesh'], ['lan', 'LAN True Mesh']], meshTab)}
+        <div class="oh-mesh-grp">
+          <div class="oh-mesh-k">2. Connection type</div>
+          ${seg('data-mtab', [['lan', 'Wired LAN Mesh'], ['wireless', 'Wireless Mesh']], meshTab)}
         </div>
       </div></div>`;
 
@@ -320,45 +320,63 @@ export function registerMeshPage(register) {
           ${row('Main Router Gateway', inp(wmDraft.gateway, '192.168.1.1', 'text', 'id="wm-gw" spellcheck="false"'))}
         </div>` : '';
 
-      const wirelessTab = ipanel('wifi', `Wireless True Mesh · ${role === 'node' ? 'Mesh Node' : 'Main Router'}`, `
-        <p class="lead">Configures <b>802.11s</b> wireless backhaul (SAE encrypted) together with <b>802.11k/v/r</b> fast roaming and <b>usteer</b> peer steering.</p>
-        ${!wpadOk ? `<section class="ms-note warn" role="alert">${ic('alert')}<div><b>wpad mesh support not detected</b><span>Installed wpad (${esc(raw?.wpad?.name || 'unknown')}) may lack 802.11s SAE mesh support. Install <code>wpad-mesh-mbedtls</code> or <code>wpad-openssl</code>.</span></div></section>` : ''}
-        ${row('Mesh ID (802.11s)', inp(wmDraft.meshId, 'OpenHomeMesh', 'text', 'id="wm-id" maxlength="32" spellcheck="false"'), 'Identical on Main Router and every Wireless Mesh Node.')}
-        ${row('Mesh Backhaul Password', `<div class="pwrow">${inp(wmDraft.key, 'Min 8 characters (SAE)', 'password', 'id="wm-key" autocomplete="new-password"')}<button type="button" class="btn sm" id="wm-eye">${ic('eye')}<span>Show</span></button></div>`, 'Required when enabling 802.11s SAE mesh — must match identically on all mesh routers.')}
-        ${row('Backhaul Band', seg('data-wmband', [['5g', '5 GHz (Faster)'], ['2g', '2.4 GHz (Longer range)']], wmDraft.band))}
+      const wirelessTab = ipanel('wifi', `Wireless Mesh · ${role === 'node' ? 'Mesh Node' : 'Main Router'}`, `
+        <p class="lead">Connect mesh routers wirelessly with encrypted backhaul and seamless whole-home roaming.</p>
+        ${!wpadOk ? `<section class="ms-note warn" role="alert">${ic('alert')}<div><b>Wireless mesh support missing</b><span>Installed wpad (${esc(raw?.wpad?.name || 'unknown')}) may lack 802.11s support. Install <code>wpad-mesh-mbedtls</code> or <code>wpad-openssl</code>.</span></div></section>` : ''}
+        ${row('Mesh network name', inp(wmDraft.meshId, 'OpenHomeMesh', 'text', 'id="wm-id" maxlength="32" spellcheck="false"'), 'Use the exact same name on every mesh router.')}
+        ${row('Mesh password', `<div class="pwrow">${inp(wmDraft.key, 'Min 8 characters', 'password', 'id="wm-key" autocomplete="new-password"')}<button type="button" class="btn sm" id="wm-eye">${ic('eye')}<span>Show</span></button></div>`, 'Must match identically on Main Router and every node.')}
+        ${row('Backhaul band', seg('data-wmband', [['5g', '5 GHz (Faster)'], ['2g', '2.4 GHz (Longer range)']], wmDraft.band))}
         ${dhcpLockRow}
         ${nodeReachRows}
         <div class="form-actions">
-          <button type="button" class="btn primary" id="wm-enable">${ic('check')} ${wm.enabled ? 'Update Wireless True Mesh' : 'Enable Wireless True Mesh'}</button>
+          <button type="button" class="btn primary" id="wm-enable">${ic('check')} ${wm.enabled ? 'Update Wireless Mesh' : 'Enable Wireless Mesh'}</button>
           ${wm.enabled || dhcp.backup_saved ? `<button type="button" class="btn" id="wm-disable">${ic('x')} Disable &amp; Revert DHCP</button>` : ''}
         </div>
-      `, wm.enabled ? bd('802.11s Active', 'good') : bd('AP Mode', ''));
+      `, wm.enabled ? bd('Active', 'good') : bd('Off', ''));
 
       // ---- Tab 2: LAN True Mesh ----
-      const wanLabel = meshSt?.wan_device ? `<code>${esc(meshSt.wan_device)}</code>` : '<code>wan</code>';
-      const wanTogglePanel = ipanel('repeat', 'WAN Port Mode (Reversible)', `
-        ${row('Use WAN port as LAN port', tg(Boolean(meshSt?.wan_as_lan), meshSt?.wan_as_lan ? 'Bridged to br-lan' : 'Separate WAN port', 'Use WAN port as LAN port', 'id="lan-wan-tg"'), `Moves ${wanLabel} into <code>br-lan</code> (saving a backup key in <code>jiohome_mesh.wan</code>) so your main-router cable can stay in the WAN port—and cleanly restores <code>wan</code>/<code>wan6</code> when turned off.`)}
-        <p class="hint" style="margin:6px 0 0">Current <code>br-lan</code> ports: <code>${esc((meshSt?.br_lan_ports || []).join(', ') || 'lan1..lan4')}</code>${meshSt?.wan_backup ? ' · WAN backup saved' : ''}</p>
+      const wanTogglePanel = ipanel('repeat', 'WAN Port Mode', `
+        ${row('Use WAN port as an extra LAN port', tg(Boolean(meshSt?.wan_as_lan), meshSt?.wan_as_lan ? 'WAN acts as LAN' : 'Normal WAN port', 'Use WAN port as LAN port', 'id="lan-wan-tg"'), 'Helpful when connecting this router to your main router by cable via the WAN port. Safe &amp; reversible — turns back to normal WAN anytime.')}
       `, meshSt?.wan_as_lan ? bd('WAN → LAN', 'good') : bd('Normal WAN', ''));
 
-      const cmPickerOpts = [['', 'Select a device from Client Monitor…'], ...cmClients.map((c) => [c.ip, `${c.name || c.hostname || 'Device'} (${c.ip} · ${c.mac})${c.meshNode ? ' [Mesh Node]' : ''}`])];
-      const nodesListHtml = nodes.length ? `<div class="ms-nodes" style="margin-top:12px">${nodes.map((n) => {
-        const metaParts = [n.ip, n.mac, n.model, n.backhaul || (n.usteer_peer ? 'connected' : ''), typeof n.clients === 'number' && (n.online || n.clients > 0) ? `${n.clients} Wi-Fi device${n.clients === 1 ? '' : 's'}` : ''].filter(Boolean);
+      const cmPickerOpts = [['', 'Choose a device from your LAN…'], ...cmClients.map((c) => [c.ip, `${c.name || c.hostname || 'Device'} (${c.ip})${c.meshNode ? ' [Mesh Node]' : ''}`])];
+      const liveStripHtml = nodes.length ? `<div class="oh-mesh-strip" role="list" aria-label="Live mesh links">
+        <div class="oh-ms-hub" role="listitem"><span class="oh-ms-ic">${ic('chip')}</span><b>Main Router</b><small class="mono">${esc(curIp || '192.168.1.1')}</small></div>
+        <div class="oh-ms-spokes">
+          ${nodes.map((n) => {
+            const on = Boolean(n.online);
+            const cls = on ? (n.usteer_peer ? 'wifi' : 'lan') : 'off';
+            return `<div class="oh-ms-spoke ${cls}" role="listitem">
+              <div class="oh-ms-line" aria-hidden="true"></div>
+              <div class="oh-ms-node">
+                <i class="oh-led ${on ? 'up' : 'off'}" aria-hidden="true"></i>
+                <div><b>${esc(n.hostname || 'Mesh Node')}</b><small>${esc(n.ip || '')}${typeof n.clients === 'number' && on ? ` · ${n.clients} dev` : on ? ' · Online' : ' · Offline'}</small></div>
+              </div>
+            </div>`;
+          }).join('')}
+        </div>
+      </div>` : '';
+
+      const nodesListHtml = nodes.length ? `<div class="oh-mesh-nodes">${nodes.map((n) => {
+        const on = Boolean(n.online);
+        const subBits = [n.ip, n.model, on && typeof n.clients === 'number' ? `${n.clients} Wi-Fi device${n.clients === 1 ? '' : 's'}` : (on ? 'Connected' : 'Offline')].filter(Boolean);
         return `
-        <div class="ms-node ${n.online ? 'here' : ''}">
-          <div class="devicon">${ic(n.usteer_peer ? 'wifi' : 'chip')}</div>
-          <div class="dn">
-            <b>${esc(n.hostname || 'Mesh Node')} ${n.kind === 'openhome' ? bd('OpenHome OS', 'good') : n.kind === 'stock_openwrt' ? bd('Stock OpenWrt', 'warn') : bd('Mesh Node', '')} ${n.paired ? bd('Paired', 'good') : ''} ${n.mac_conflict ? bd('Duplicate MAC', 'warn') : ''}</b>
-            <small class="mono">${esc(metaParts.join(' · '))}</small>
-            ${n.mac_conflict ? `<small style="color:var(--warn,#d97706);display:block;margin-top:2px">Cloned MAC matches ${esc(n.conflict_with || 'another router')} — click <b>Sync Wi-Fi</b> to auto-assign a unique MAC.</small>` : ''}
+        <div class="oh-mn-row${on ? ' is-on' : ''}">
+          <div class="oh-mn-l">
+            <div class="devicon">${ic(n.usteer_peer ? 'wifi' : 'chip')}</div>
+            <div class="oh-mn-info">
+              <div class="oh-mn-t"><i class="oh-led ${on ? 'up' : 'off'}" style="margin-right:2px" aria-hidden="true"></i><b>${esc(n.hostname || 'Mesh Node')}</b>${n.kind === 'openhome' ? bd('OpenHome OS', 'good') : n.kind === 'stock_openwrt' ? bd('Stock OpenWrt', 'warn') : ''}${n.paired ? bd('Paired', 'good') : ''}${n.mac_conflict ? bd('Duplicate MAC', 'warn') : ''}</div>
+              <div class="oh-mn-sub">${esc(subBits.join(' · '))}${n.mac ? ` <span class="mono sub">· ${esc(n.mac)}</span>` : ''}</div>
+              ${n.mac_conflict ? `<div class="oh-mn-warn">Duplicate MAC matches ${esc(n.conflict_with || 'another router')} — click <b>Sync Wi-Fi</b> to fix automatically.</div>` : ''}
+            </div>
           </div>
-          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <div class="oh-mn-acts">
             ${n.kind === 'openhome' || n.paired ? `<button type="button" class="btn sm primary" data-syncnode="${esc(n.ip)}" data-paired="${n.paired ? '1' : '0'}">${ic('refresh')} Sync Wi-Fi</button>` : `<button type="button" class="btn sm" data-reprobe="${esc(n.ip)}">${ic('search')} Re-probe</button>`}
             <a class="btn sm" href="http://${esc(n.ip)}/" target="_blank" rel="noopener">Open UI</a>
             ${n.source === 'saved' ? `<button type="button" class="btn sm" data-rmnode="${esc(n.ip)}">Remove</button>` : ''}
           </div>
         </div>`;
-      }).join('')}</div>` : '<div class="empty" style="margin-top:10px">No wired mesh nodes added or discovered yet.</div>';
+      }).join('')}</div>` : '<div class="empty" style="margin-top:8px">No wired mesh nodes added yet. Add one below to sync Wi-Fi automatically.</div>';
 
       const mainLanIp = d.lanV4?.address || curIp || '192.168.1.1';
       const sameSubnet = (a, b) => Boolean(a && b) && a.split('.').slice(0, 3).join('.') === b.split('.').slice(0, 3).join('.');
@@ -379,48 +397,53 @@ export function registerMeshPage(register) {
 
       const syncInfo = meshSt?.sync || {};
       const hasPairedNodes = nodes.some((n) => n.paired);
+      const nodesPanel = role === 'main'
+        ? ipanel('mesh', 'Connected Mesh Nodes', `${liveStripHtml}${nodesListHtml}`, hasPairedNodes ? `<button type="button" class="btn sm primary" id="lan-sync-all">${ic('refresh')} Sync All Nodes</button>` : (nodes.length ? bd(`${nodes.length} Node${nodes.length === 1 ? '' : 's'}`, 'good') : ''))
+        : '';
+
       const lanRolePanel = role === 'node'
-        ? ipanel('mesh', 'LAN True Mesh · Mesh Node & Wi-Fi Sync', `
-            <p class="lead">Enables <code>usteer</code> peer communication (<code>local_mode=0</code>) and announces this node's <b>IP, MAC, hostname, and role</b> to the Main Router so Client Monitor tags it as a <b>Mesh Node</b>.</p>
+        ? ipanel('mesh', 'Mesh Node & Wi-Fi Sync', `
+            <p class="lead">Links this node to your Main Router so Wi-Fi name, password, and roaming stay synced automatically.</p>
             <div class="qs-vals" style="margin-bottom:14px">
               <div><small>Node IP</small><b class="mono">${esc(curIp || '—')}</b></div>
-              <div><small>Node MAC (br-lan)</small><b class="mono">${esc(lanInfo.mac || '—')}</b></div>
-              <div><small>6-Digit Sync PIN</small><b class="mono" style="letter-spacing:.12em;font-size:16px">${esc(syncInfo.pin || '—')}</b></div>
+              <div><small>Node MAC</small><b class="mono">${esc(lanInfo.mac || '—')}</b></div>
+              <div><small>6-Digit Pairing PIN</small><b class="mono" style="letter-spacing:.12em;font-size:16px">${esc(syncInfo.pin || '—')}</b></div>
               <div><small>Main Router IP</small><b class="mono">${esc(nodeTargetIp || '192.168.1.1')}</b></div>
             </div>
-            ${row('Allow Main Router Wi-Fi Sync', tg(syncInfo.allow !== false, syncInfo.allow !== false ? 'Allowed' : 'Blocked', 'Allow Main Router Wi-Fi Sync', 'id="node-sync-allow"'), 'Lets the Main Router push SSID, password, and 802.11k/v/r roaming updates cleanly by band (2.4 / 5 GHz).')}
+            ${row('Allow Main Router Wi-Fi Sync', tg(syncInfo.allow !== false, syncInfo.allow !== false ? 'Allowed' : 'Blocked', 'Allow Main Router Wi-Fi Sync', 'id="node-sync-allow"'), 'Lets your Main Router keep Wi-Fi &amp; roaming updated automatically.')}
             <div class="form-actions" style="margin-bottom:14px">
               <button type="button" class="btn sm" id="node-pin-copy">${ic('file')} Copy 6-Digit PIN</button>
               <button type="button" class="btn sm" id="node-pin-regen">${ic('refresh')} New PIN</button>
             </div>
-            ${row('Main Router IP', inp(nodeTargetIp, '192.168.1.1', 'text', 'id="lan-main-ip" spellcheck="false"'), 'Target router running Client Monitor.')}
+            ${row('Main Router IP', inp(nodeTargetIp, '192.168.1.1', 'text', 'id="lan-main-ip" spellcheck="false"'))}
             <div class="form-actions">
-              <button type="button" class="btn primary" id="lan-announce">${ic('check')} Enable LAN True Mesh &amp; Announce Node</button>
+              <button type="button" class="btn primary" id="lan-announce">${ic('check')} Enable &amp; Announce Node</button>
             </div>
           `, meshSt?.lan_mesh?.enabled ? bd('Announced', 'good') : bd('Node Ready', ''))
-        : ipanel('mesh', 'LAN True Mesh · Multi-Router Manager (Main Router)', `
-            <p class="lead">Add wired mesh nodes from Client Monitor by IP and sync your Main Router Wi-Fi name, password, and roaming automatically using the Node's 6-digit Pairing PIN.</p>
-            ${row('Pick from Client Monitor', sel(cmPickerOpts, probeIp, 'id="lan-cm-pick"'), 'Devices detected on your LAN (IP + MAC).')}
-            ${row('Wired Node IP', `<div style="display:flex;gap:8px;flex-wrap:wrap">${inp(probeIp, '192.168.1.2', 'text', 'id="lan-probe-ip" spellcheck="false" style="flex:1;min-width:140px"')}<button type="button" class="btn primary" id="lan-probe-btn">${ic('search')} Probe &amp; Add</button></div>`, 'Probes usteer, ARP, DHCP leases, and HTTP to identify the node.')}
-            ${probeFallbackHtml}
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:16px">
-              <h3 class="disc-h" style="margin:0">Connected &amp; Saved Mesh Nodes</h3>
-              ${hasPairedNodes ? `<button type="button" class="btn sm primary" id="lan-sync-all">${ic('refresh')} Sync Wi-Fi to All Paired Nodes</button>` : ''}
+        : ipanel('plus', 'Add a Wired Mesh Node', `
+            <p class="hint" style="margin:0">Select a connected router or enter its IP address, then pair using its 6-digit PIN.</p>
+            <div class="oh-add-form">
+              <label class="dx-field"><span>Pick from your LAN</span>${sel(cmPickerOpts, probeIp, 'id="lan-cm-pick" style="max-width:none"')}</label>
+              <div class="oh-or"><span>or enter IP manually</span></div>
+              <label class="dx-field"><span>Wired Node IP</span>
+                <div style="display:flex;gap:8px;flex-wrap:wrap"><input class="ctl mono" id="lan-probe-ip" type="text" value="${esc(probeIp)}" placeholder="192.168.1.2" spellcheck="false" style="flex:1;min-width:140px;max-width:none"><button type="button" class="btn primary" id="lan-probe-btn">${ic('search')} Probe &amp; Add</button></div>
+              </label>
             </div>
-            ${nodesListHtml}
-          `, nodes.length ? bd(`${nodes.length} Node${nodes.length === 1 ? '' : 's'}`, 'good') : bd('No Nodes Yet', ''));
+            ${probeFallbackHtml}
+            <p class="hint oh-card-foot">Works automatically with OpenHome OS nodes. For stock OpenWrt, use the setup script on the right.</p>
+          `);
 
-      const secondRouterPanel = ipanel('repeat', 'Add another OpenWrt router by cable (Script Generator)', `
-        ${seg('data-wmode', [['lan', 'Connect cable to LAN port'], ['wan2lan', 'Make WAN port to LAN']], wanAsLan ? 'wan2lan' : 'lan')}
+      const secondRouterPanel = ipanel('repeat', 'Add another OpenWrt router by cable', `
+        ${seg('data-wmode', [['lan', 'Cable to LAN port'], ['wan2lan', 'Use WAN port as LAN']], wanAsLan ? 'wan2lan' : 'lan')}
         <ol class="qs">
-          <li><span class="ms-n">1</span><div><b>Connect your computer to the second router</b><p>Use only the second router for now if it is still on <code>192.168.1.1</code>. Open SSH: <code>ssh root@192.168.1.1</code></p></div></li>
-          <li><span class="ms-n">2</span><div><b>Copy the script, set <code>WIFI_PASS</code>, paste it</b><p>Configures static IP (<code>${esc(apIp || '192.168.1.2')}</code>), channels, <code>802.11k/v</code>, <code>usteer</code>${wanAsLan ? ', bridges WAN port into LAN,' : ''} and disables DHCP/firewall.</p>
+          <li><span class="ms-n">1</span><div><b>Connect to the second router</b><p>Open SSH: <code>ssh root@192.168.1.1</code></p></div></li>
+          <li><span class="ms-n">2</span><div><b>Copy &amp; run the setup script</b><p>Sets IP <code>${esc(apIp || '192.168.1.2')}</code>, roaming${wanAsLan ? ', WAN→LAN,' : ''} and disables duplicate DHCP.</p>
             <button type="button" class="btn sm primary" id="qs-copy">${ic('file')} Copy script</button></div></li>
-          <li><span class="ms-n">3</span><div><b>Plug into the Main Router</b><p>${wanAsLan ? 'Leave the main router cable in the second router\'s WAN port (now bridged to LAN).' : 'Cable from a LAN port on the second router to a LAN port here (not WAN).'}</p></div></li>
+          <li><span class="ms-n">3</span><div><b>Plug into your Main Router</b><p>${wanAsLan ? 'Keep the cable in the second router’s WAN port.' : 'Connect a LAN port on the second router to a LAN port here.'}</p></div></li>
         </ol>
       `);
 
-      const lanTab = `${wanTogglePanel}<div class="grid12 eq"><div class="s6">${lanRolePanel}</div><div class="s6">${secondRouterPanel}</div></div>`;
+      const lanTab = `${role === 'main' ? `${nodesPanel}` : ''}<div class="oh-mesh-pair">${lanRolePanel}${secondRouterPanel}</div>${wanTogglePanel}`;
 
       // ---- Collapsed: Advanced & Developer Diagnostics ----
       const sName = rs.live.map((a) => `${esc(a.ssid)} <span class="nw">(${esc(a.band)})</span>`).join(', ');
@@ -453,10 +476,10 @@ export function registerMeshPage(register) {
       const rawJson = esc(JSON.stringify({ mesh_status: meshSt, pkg_manager: raw?.pkg_manager, wpad: raw?.wpad, usteer: U, easymesh: raw?.easymesh }, null, 2));
       const diagBody = `${manual}<hr class="disc-hr">${scriptsBlock}<hr class="disc-hr"><h3 class="disc-h">Firmware capabilities &amp; LAN ports</h3>${capsTable(rows)}${portsHtml}<hr class="disc-hr"><h3 class="disc-h">Raw Mesh / usteer JSON</h3><pre class="codeblock-raw">${rawJson}</pre>`;
 
-      el.innerHTML = `${head('True Mesh & Roaming', 'Role-first Wireless True Mesh (802.11s) and LAN True Mesh (wired backhaul & multi-router sync).', 'Wi-Fi & Mesh', `<button type="button" class="btn sm" id="ms-ref">${ic('refresh')} Refresh</button>`)}
+      el.innerHTML = `<div class="oh-hw-page">${head('True Mesh & Roaming', 'Link multiple routers into one seamless home Wi-Fi network.', 'Wi-Fi & Mesh', `<button type="button" class="btn sm" id="ms-ref">${ic('refresh')} Refresh</button>`)}
         ${banner}${top}${roleBar}
         ${meshTab === 'wireless' ? wirelessTab : lanTab}
-        ${disc('diag', 'sliders', 'Advanced & Developer Diagnostics', 'Manual 802.11k/v/r switches, scripts, firmware capabilities, LAN ports, raw JSON', diagBody)}`;
+        ${disc('diag', 'sliders', 'Advanced & Developer Diagnostics', 'Manual 802.11k/v/r switches, scripts, firmware capabilities, LAN ports, raw JSON', diagBody)}</div>`;
       bind(d, pkText);
     };
 
@@ -762,5 +785,32 @@ export function registerMeshPage(register) {
 
     await fetchAll(true);
     if (ctx.alive()) paint();
+
+    // Auto-refresh live mesh node status every 6s while visible (never interrupts active typing)
+    let pollTimer = null;
+    const pollMesh = () => {
+      if (!ctx.alive()) return;
+      pollTimer = setTimeout(async () => {
+        try {
+          if (!document.hidden && ctx.alive()) {
+            const ae = document.activeElement;
+            const typing = ae && el.contains(ae) && /^(INPUT|SELECT|TEXTAREA)$/.test(ae.tagName);
+            if (!typing) {
+              const nextMs = await safeCall('openwrt.services', 'mesh_status');
+              if (ctx.alive() && nextMs && S) {
+                const prevSig = JSON.stringify((S.meshSt?.nodes || []).map((n) => [n.ip, Boolean(n.online), n.clients || 0, Boolean(n.usteer_peer)]));
+                const nextSig = JSON.stringify((nextMs.nodes || []).map((n) => [n.ip, Boolean(n.online), n.clients || 0, Boolean(n.usteer_peer)]));
+                if (prevSig !== nextSig) {
+                  S.meshSt = nextMs;
+                  paint();
+                }
+              }
+            }
+          }
+        } catch { /* keep last */ } finally { pollMesh(); }
+      }, 6000);
+    };
+    pollMesh();
+    ctx.onCleanup(() => clearTimeout(pollTimer));
   });
 }

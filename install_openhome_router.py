@@ -1864,18 +1864,18 @@ def run_tkinter_wizard(features: List[Feature], bundle_dir: Path, prefill_host: 
     TIER_MODAL_COPY: Dict[str, Tuple[str, str, str]] = {
         "full": (
             "Full Tier  —  >= 256 MB RAM / >= 64 MB Flash",
-            "Best for modern routers with plenty of memory and storage for every dashboard feature and optional package.",
-            "Optional extras stay unchecked until you choose them in Step 3.",
+            "Best for modern routers with plenty of memory and storage for the full OpenHome OS experience: 3D metallic RJ45 Ports & Hardware, Live Connections, Timeline, Routing & Policy, Floor Plan, simplified QoS & CAKE, Client Monitor with dynamic Mesh Node hiding, DNS & Ad Blocking (3x2 presets), and full Day/Night desktop & mobile UI.",
+            "Optional heavy packages (local AdGuard Home, USB sharing, VPN, SQM) stay unchecked until you choose them in Step 3.",
         ),
         "core-node": (
             "Core-Node (Lite)  —  128 MB RAM / 16 MB Flash",
-            "Balanced setup for everyday 16 MB / 128 MB routers that keeps Wi-Fi, client controls, and roaming fast without overloading memory.",
-            "Heavy local packages (such as local AdGuard Home, adblock-fast lists, minidlna, banip, mwan3, ttyd, OpenVPN, and ksmbd) are omitted so your router never runs out of flash or crashes with out-of-memory errors.",
+            "Balanced setup for everyday 16 MB / 128 MB routers that keeps the modern OpenHome OS dashboard, 3D RJ45 Ports & Hardware, Live Connections, Timeline, Client Monitor, Mesh & Roaming, Wi-Fi Schedule, simplified DNS presets, and mobile icon-bar UI fast without overloading memory.",
+            "Heavy local packages (local AdGuard Home, adblock-fast lists, minidlna, banip, mwan3, ttyd, OpenVPN, ksmbd) are omitted so your router stays safe from out-of-memory or flash exhaustion. Speed Test capped at 2 streams.",
         ),
         "micro-node": (
             "Micro-Node (Minimal)  —  64 MB RAM / 8 MB Flash",
-            "Ultra-light setup for compact 8 MB / 64 MB routers acting as clean Wi-Fi/LAN access points or mesh nodes.",
-            "All heavy packages, local AdGuard Home, blocklists, QoS, traffic history, VPN, USB sharing, duplicate UI backups, and large PNG assets are omitted to fit safely inside 8 MB flash and 64 MB RAM.",
+            "Ultra-light setup for compact 8 MB / 64 MB routers acting as clean Wi-Fi/LAN access points or Mesh Nodes — keeps core Day/Night UI, 3D RJ45 status, Client Monitor, Mesh & Roaming (with duplicate-MAC auto-repair & instant ICMP reachability), and Wi-Fi Schedule.",
+            "All heavy packages, local AdGuard Home, blocklists, QoS, traffic history, VPN, USB sharing, duplicate UI backups, and large PNG assets are omitted to fit safely inside 8 MB flash and 64 MB RAM. Speed Test capped at 1 stream.",
         ),
     }
 

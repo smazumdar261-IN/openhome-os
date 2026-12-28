@@ -1429,11 +1429,12 @@ if p_neigh then
             neigh_mac[nip] = nmac:lower()
         end
         if nip and state then
-            if state == "REACHABLE" or state == "DELAY" or state == "PROBE" then
+            if state == "REACHABLE" or state == "DELAY" or state == "PERMANENT" then
                 neigh_online[nip] = true
             elseif state == "FAILED" or state == "INCOMPLETE" then
                 neigh_failed[nip] = true
-            elseif state == "STALE" and nip:find("^192%.168%.1%.") then
+            elseif state == "STALE" then
+                -- Trigger unicast ARP probe for any LAN subnet (no hardcoded 192.168.1.x)
                 os.execute(string.format("ip neigh change %s dev br-lan nud probe >/dev/null 2>&1 &", nip))
             end
         end
@@ -1808,27 +1809,27 @@ for mac, c in pairs(clients) do
             if ip and ip ~= "" and neigh_failed[ip] and (not neigh_mac[ip] or neigh_mac[ip] == mac) then
                 is_online = false
 
-            -- Rule 2: Active Wi-Fi client (in station dump with recent traffic < 30 seconds)
-            elseif wifi_sta[mac] and wifi_sta[mac].inactive_ms < 30000 then
+            -- Rule 2: Active Wi-Fi client (in station dump with recent traffic < 15 seconds)
+            elseif wifi_sta[mac] and wifi_sta[mac].inactive_ms < 15000 then
                 is_online = true
 
-            -- Rule 3: Active Wired LAN client (in bridge FDB on wired port 1-4 with recent frame < 30 seconds)
-            elseif br_sta[mac] and br_sta[mac].is_wired and br_sta[mac].age < 30 then
+            -- Rule 3: Active Wired LAN client (in bridge FDB on wired port 1-4 with recent frame < 20 seconds)
+            elseif br_sta[mac] and br_sta[mac].is_wired and br_sta[mac].age < 20 then
                 is_online = true
 
-            -- Rule 4: Kernel neighbor entry confirmed REACHABLE, DELAY, or PROBE
+            -- Rule 4: Kernel neighbor entry confirmed REACHABLE, DELAY, or PERMANENT (never PROBE)
             elseif ip and ip ~= "" and neigh_online[ip] and neigh_mac[ip] == mac then
                 -- Check for inactive Wi-Fi client that hostapd has not dropped yet
-                if wifi_sta[mac] and wifi_sta[mac].inactive_ms >= 35000 then
+                if wifi_sta[mac] and wifi_sta[mac].inactive_ms >= 20000 then
                     is_online = false
-                elseif br_sta[mac] and br_sta[mac].is_wired and br_sta[mac].age >= 45 then
+                elseif br_sta[mac] and br_sta[mac].is_wired and br_sta[mac].age >= 30 then
                     is_online = false
                 else
                     is_online = true
                 end
 
-            -- Rule 5: Wi-Fi client associated in hostapd and bridge seen frame in last 15s
-            elseif wifi_online[mac] and br_sta[mac] and br_sta[mac].age < 15 then
+            -- Rule 5: Wi-Fi client associated in hostapd and bridge seen frame in last 10s
+            elseif wifi_online[mac] and br_sta[mac] and br_sta[mac].age < 10 then
                 is_online = true
 
             else

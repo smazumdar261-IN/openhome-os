@@ -906,6 +906,26 @@ local function mesh_status()
         end
     end
 
+    -- Parallel live ICMP probe (1 pkt, 1s timeout) for instant, subnet-agnostic mesh node status.
+    -- Total wall time stays <= ~1s regardless of node count; avoids STALE ARP / expiring usteer TTL ghosts.
+    local live_ping = {}
+    local probe_ips = {}
+    for ip, _ in pairs(peers_by_ip) do
+        if valid_ipv4(ip) then probe_ips[#probe_ips + 1] = ip end
+    end
+    if #probe_ips > 0 then
+        local cmds = {}
+        for _, ip in ipairs(probe_ips) do
+            cmds[#cmds + 1] = "(ping -c 1 -W 1 " .. shq(ip) .. " >/dev/null 2>&1 && echo " .. shq(ip .. " 1") .. " || echo " .. shq(ip .. " 0") .. ") &"
+        end
+        cmds[#cmds + 1] = "wait"
+        local out = cmd_out(table.concat(cmds, " "))
+        for line in out:gmatch("[^\r\n]+") do
+            local pip, ok = line:match("^(%d+%.%d+%.%d+%.%d+)%s+([01])$")
+            if pip then live_ping[pip] = (ok == "1") end
+        end
+    end
+
     for ip, p in pairs(peers_by_ip) do
         local ni = n_map[ip]
         local li = l_map[ip]
@@ -917,7 +937,18 @@ local function mesh_status()
         if (p.hostname or "") == "" and ai and type(ai.hostname) == "string" then p.hostname = ai.hostname end
         if (p.model or "") == "" and ai and type(ai.model) == "string" then p.model = ai.model end
         if ai and type(ai.backhaul) == "string" and ai.backhaul ~= "" then p.backhaul = ai.backhaul end
-        p.online = (ni ~= nil and ni.state ~= "FAILED") or (p.usteer_peer == true)
+        local n_state = ni and ni.state or ""
+        local neigh_active = (n_state == "REACHABLE" or n_state == "DELAY" or n_state == "PERMANENT")
+        if live_ping[ip] == true then
+            p.online = true
+        elseif live_ping[ip] == false then
+            p.online = false
+        else
+            p.online = neigh_active
+        end
+        if p.usteer_peer == true and not p.online then
+            p.usteer_stale = true
+        end
         p.radios = {}
         local u_clients = 0
         for rk, rv in pairs(usteer_info) do

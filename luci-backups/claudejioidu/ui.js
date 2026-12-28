@@ -26,6 +26,7 @@ export const P = {
   bulb: '<path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/>',
   heart: '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/>',
   power: '<path d="M12 3v9M18.4 6.6a9 9 0 1 1-12.8 0"/>',
+  wake: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   refresh: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/>',
   sliders: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
@@ -39,7 +40,14 @@ export const P = {
   edit: '<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
   block: '<circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/>',
   eye: '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12z"/><circle cx="12" cy="12" r="3"/>',
-  check: '<path d="M20 6 9 17l-5-5"/>'
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  tablet: '<rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/>',
+  console: '<rect x="2" y="7" width="20" height="10" rx="4"/><path d="M7 10v4M5 12h4"/><circle cx="16" cy="11" r="1"/><circle cx="18" cy="13" r="1"/>',
+  watch: '<rect x="7" y="6" width="10" height="12" rx="2"/><path d="M9 6l1-3h4l1 3M9 18l1 3h4l1-3"/>',
+  nas: '<rect x="3" y="4" width="18" height="7" rx="1.5"/><rect x="3" y="13" width="18" height="7" rx="1.5"/><circle cx="7" cy="7.5" r=".8"/><circle cx="7" cy="16.5" r=".8"/>',
+  printer: '<path d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="7" rx="1"/>',
+  router: '<rect x="3" y="13" width="18" height="7" rx="2"/><circle cx="7" cy="16.5" r=".8"/><circle cx="10.5" cy="16.5" r=".8"/><path d="M7 13V8M17 13V8M9.5 6a4 4 0 0 1 5 0"/>',
+  iot: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/><circle cx="12" cy="14" r="2"/>'
 };
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -101,11 +109,18 @@ export const sigHtml = (n) =>
 
 export const deviceIcon = (name) => {
   const s = String(name || '');
-  if (/iphone|galaxy|pixel|phone|oneplus|xiaomi|redmi|poco|vivo|oppo/i.test(s)) return 'phone';
-  if (/macbook|laptop|thinkpad|notebook|zenbook|xps|pc|desktop/i.test(s)) return 'laptop';
-  if (/\btv\b|roku|firetv|chromecast|appletv|bravia|shield/i.test(s)) return 'tv';
-  if (/cam|ipc|nvr/i.test(s)) return 'cam';
-  if (/echo|alexa|homepod|sonos|speaker|nest/i.test(s)) return 'speaker';
+  if (/ps[45]|playstation|xbox|nintendo|switch|steamdeck|quest|console/i.test(s)) return 'console';
+  if (/ipad|tablet|tab\b|kindle|matepad/i.test(s)) return 'tablet';
+  if (/watch|wear|band\b|garmin|fitbit/i.test(s)) return 'watch';
+  if (/nas|synology|qnap|truenas|server|proxmox|pi\b|raspberry|nuc|homelab|docker/i.test(s)) return 'nas';
+  if (/print|epson|canon|hp[- ]|brother|laserjet/i.test(s)) return 'printer';
+  if (/router|mesh[- _]?node|repeater|gateway|openwrt|extender|\bap\b/i.test(s)) return 'router';
+  if (/iphone|galaxy|pixel|phone|oneplus|xiaomi|redmi|poco|vivo|oppo|realme|motorola|nothing|tecno|infinix|nokia|moto[- ]/i.test(s)) return 'phone';
+  if (/macbook|mac ?studio|imac|laptop|thinkpad|notebook|zenbook|xps|pc|desktop|windows|linux/i.test(s)) return 'laptop';
+  if (/\btv\b|roku|firetv|chromecast|appletv|bravia|shield|projector|lgwebos|tizen/i.test(s)) return 'tv';
+  if (/cam|ipc|nvr|cctv|ring|wyze|reolink|tapo/i.test(s)) return 'cam';
+  if (/echo|alexa|homepod|sonos|speaker|nest|soundbar/i.test(s)) return 'speaker';
+  if (/light|lamp|bulb|plug|switch|vacuum|roborock|roomba|sensor|curtain|ac\b|air|thermostat|fridge|washer|esp|tuya|hue|aqara|mijia/i.test(s)) return 'iot';
   return 'laptop';
 };
 

@@ -2,7 +2,7 @@
 
 START=99
 USE_PROCD=0
-EXTRA_COMMANDS="backup check"
+EXTRA_COMMANDS="backup check force"
 
 BACKUP_DIR="/etc/luci-backups"
 
@@ -59,12 +59,25 @@ restore_tree() {
     dst="$2"
 
     [ -d "$src" ] || return 0
-    if tree_differs "$src" "$dst"; then
-        mkdir -p "$dst"
-        tar -cf - -C "$src" . 2>/dev/null | tar -xf - -C "$dst" 2>/dev/null
-        echo "Restored: $dst"
-        RESTORED=1
+    if [ "${FORCE_RESTORE:-0}" = "1" ]; then
+        if tree_differs "$src" "$dst"; then
+            mkdir -p "$dst"
+            tar -cf - -C "$src" . 2>/dev/null | tar -xf - -C "$dst" 2>/dev/null
+            echo "Restored (force): $dst"
+            RESTORED=1
+        fi
+        return 0
     fi
+    # Safe default: only restore MISSING files so intentional UI updates are never wiped by cron.
+    [ -d "$dst" ] || mkdir -p "$dst"
+    for f in $(cd "$src" && find . -type f); do
+        if [ ! -f "$dst/$f" ]; then
+            mkdir -p "$(dirname "$dst/$f")"
+            cp -p "$src/$f" "$dst/$f" 2>/dev/null || cp -f "$src/$f" "$dst/$f"
+            echo "Restored missing: $dst/$f"
+            RESTORED=1
+        fi
+    done
 }
 
 do_restore() {
@@ -166,6 +179,10 @@ start() {
 
 boot() {
     do_restore
+}
+
+force() {
+    FORCE_RESTORE=1 do_restore
 }
 
 start_service() {

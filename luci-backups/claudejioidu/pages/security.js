@@ -339,7 +339,7 @@ export function registerSecurityPages(register) {
         ])}
         ${panel('VPN tunnels', tunnels.length ? tunnels.map((t) => `
           <div class="vpn-row">
-            <div class="vpn-meta"><b>${esc(t.name)}</b> ${t.managed || t.readonly ? bd(t.managed ? 'AdGuard VPS' : 'Managed', 'warn') : ''}
+            <div class="vpn-meta"><b><i class="oh-led ${t.up ? 'up' : t.enabled ? 'warn' : 'off'}" aria-hidden="true"></i>${esc(t.name)}</b> ${t.up ? '<span class="oh-vpn-flow"><i></i>Live</span>' : ''} ${t.managed || t.readonly ? bd(t.managed ? 'AdGuard VPS' : 'Managed', 'warn') : ''}
               <div class="hint">${esc(t.addresses || 'No address')}${t.endpoint ? ` · <span class="mono">${esc(t.endpoint)}</span>` : ''} · ${t.peers} peer${t.peers === 1 ? '' : 's'}</div>
               <div class="hint vpn-stat">${statLine(t)}</div>
             </div>
@@ -643,13 +643,16 @@ export function registerSecurityPages(register) {
           toast('Firewall rule updated');
         };
       });
-      el.querySelector('#pf-add')?.addEventListener('click', () => {
+      el.querySelector('#pf-add')?.addEventListener('click', async () => {
+        const dump = await safeCall('network.interface', 'dump');
+        const lanAddr = (dump?.interface || []).find((i) => i.interface === 'lan')?.['ipv4-address']?.[0]?.address || '';
+        const lanPrefix = /^\d+\.\d+\.\d+\.\d+$/.test(lanAddr) ? `${lanAddr.split('.').slice(0, 3).join('.')}.` : '';
         openModal(
           'Add Port Forward',
           `${row('Rule name', inp('', 'Minecraft Server', 'text', 'id="pf-n"'))}
            ${row('Protocol', sel([['tcp udp', 'TCP + UDP'], ['tcp', 'TCP only'], ['udp', 'UDP only']], 'tcp udp', 'id="pf-pr"'))}
            ${row('External port', inp('', '25565', 'text', 'id="pf-ext"'))}
-           ${row('Internal IPv4', inp('192.168.1.', '192.168.1.50', 'text', 'id="pf-ip"'))}
+           ${row('Internal IPv4', inp(lanPrefix, lanPrefix ? `${lanPrefix}50` : 'LAN IPv4 address', 'text', 'id="pf-ip"'))}
            ${row('Internal port', inp('', '25565', 'text', 'id="pf-int"'))}`,
           `<button type="button" class="btn m-close">Cancel</button><button type="button" class="btn primary m-save">Save rule</button>`,
           (host, close) => {

@@ -6,14 +6,15 @@
   <a href="#quick-install">Quick Install</a> ·
   <a href="#hardware-tiers">Hardware Tiers</a> ·
   <a href="#screenshots">Screenshots</a> ·
-  <a href="#mesh-node-mode">Mesh Mode</a>
+  <a href="#navigation-overview">Navigation</a>
 </p>
 
 <p align="center">
-  <img src="./screenshots/openhome-os-thumbnail.jpg" alt="OpenHome OS — Consumer Router UI for OpenWrt" width="100%">
+  <img src="./screenshots/desktop-dark-overview.png" alt="OpenHome OS — Dark Mode Overview" width="49%">
+  <img src="./screenshots/desktop-light-overview.png" alt="OpenHome OS — Light Mode Overview" width="49%">
 </p>
 
-> **If OpenHome OS helps your home network, please star [`smazumdar261-IN/openhome-os`](https://github.com/smazumdar261-IN/openhome-os) on GitHub and share it with your OpenWrt friends!**
+> **If OpenHome OS helps your home network, please star [`smazumdar261-IN/openhome-os`](https://github.com/smazumdar261-IN/openhome-os) on GitHub and share it with fellow OpenWrt users!**
 
 ---
 
@@ -21,88 +22,123 @@
 
 OpenWrt is extraordinarily powerful, yet its default **LuCI** interface exposes raw Linux networking menus that can feel overwhelming for everyday households.
 
-**OpenHome OS** pairs OpenWrt's stability and freedom with a clean, fast, modern dashboard inspired by consumer router apps—running **entirely on your router** with native `uhttpd`, `rpcd`, `ubus`, Lua, and vanilla ES modules:
+**OpenHome OS** pairs OpenWrt's stability and freedom with a fast, consumer-grade dashboard running **entirely on your router** using native `uhttpd`, `rpcd`, `ubus`, Lua, and lightweight vanilla ES modules:
 
-- **100% Local & Private:** No cloud account required, no Electron, no analytics or telemetry.
-- **Safe Recovery (`/luci`):** Stock OpenWrt **LuCI** stays **100% pure and untouched** at `/luci` (redirects to `/cgi-bin/luci/admin/status/overview`) as a clean safe-mode fallback—no legacy Overview overrides.
-- **Hardware-Aware:** Installs only what fits safely on your router's RAM and flash (`Full`, `Core-Node`, or `Micro-Node`).
-- **One-Command Cross-Platform Setup:** Works from **Windows, macOS, Linux, and Android Termux** (GUI window + interactive CLI fallback).
+- **100% Local & Private:** No cloud account required, no Electron, no analytics, zero telemetry.
+- **Built-in Screenshot Privacy Mode:** One click on the topbar eye icon (`redact-on`) blurs IPs, MACs/BSSIDs, VPS endpoints, NextDNS profile IDs, and traffic counters for safe sharing.
+- **Equally Crisp in Day & Night Modes:** Tuned cool-slate Day Mode (`#e7ecf3` canvas, pure-white elevated cards, soft teal active pills) and deep-navy Night Mode.
+- **Mobile-First Controls:** Fixed bottom navigation bar (**Overview · Map · Clients · Live · Menu**), single-row icon filter bars, compact `2×2` mobile KPI grids, and mobile Usage History cards.
+- **Hardware-Aware (3 Tiers):** Installs only what safely fits your router's RAM and flash (`Full`, `Core-Node`, or `Micro-Node`).
+- **Safe Recovery (`/luci`):** Stock OpenWrt **LuCI** stays **100% pure and untouched** at `/luci` as a safe-mode fallback.
 
 ---
 
 ## Hardware Tiers
 
-During installation you explicitly pick the tier matching your router's RAM and flash (nothing is pre-selected in the desktop installer). You can check your router first with `df -h /overlay && free -m && cat /tmp/sysinfo/model`.
+During installation you explicitly pick the tier matching your router's RAM and flash (nothing is pre-selected in the desktop installer). Check your router first with `df -h /overlay && free -m && cat /tmp/sysinfo/model`.
 
 | Tier | Profile Flag | Target Specs | What's Included |
 |---|---|---|---|
-| **Full** | `--profile full` | `>= 256 MB RAM / >= 64 MB Flash` | Everything unlocked (optional packages stay opt-in): Speed Test (up to **4 streams**), full adaptive polling, local AdGuard Home, CAKE SQM, VPN, USB sharing, traffic history, Doctor & Compatibility reports. |
-| **Core-Node (Lite)** | `--profile core-node` | `128 MB RAM / 16 MB Flash` | Balanced build for 16 MB / 128 MB routers: dashboard, Client Monitor, Smart Connect & True Mesh, Wi-Fi Schedule, DNS filtering (offloaded/LAN/VPS or public DoH), Restore Guard, Doctor & Compatibility reports, lighter adaptive polling, Speed Test capped at **2 streams**. Heavy local packages omitted to prevent OOM/flash exhaustion. |
-| **Micro-Node** | `--profile micro-node` | `64 MB RAM / 8 MB Flash` | Ultra-light AP / Mesh Node build: core UI, Client Monitor, Smart Connect & True Mesh (incl. `fix_mac` duplicate-MAC repair & HTTPS announce fallback), Wi-Fi Schedule, upstream DNS forwarding, lightest adaptive polling, Speed Test capped at **1 stream**. |
+| **Full** | `--profile full` | `>= 256 MB RAM / >= 64 MB Flash` | Full OpenHome OS experience (optional heavy packages stay opt-in): **3D metallic RJ45 Ports & Hardware**, **Live Connections**, **Timeline**, **Routing & Policy**, **Floor Plan**, **QoS & Bandwidth (CAKE)**, **Speed Test** (up to **4 streams**), **Client Monitor**, **DNS & Ad Blocking**, local AdGuard Home, VPN, USB sharing, Doctor & Diagnostics reports. |
+| **Core-Node (Lite)** | `--profile core-node` | `128 MB RAM / 16 MB Flash` | Balanced build for 16 MB / 128 MB routers: modern Day/Night dashboard, **3D RJ45 status**, **Live Connections**, **Timeline**, **Client Monitor**, **Mesh & Roaming**, **Wi-Fi Schedule**, **DNS presets** (LAN/VPS or public DoH), **Restore Guard**, **Diagnostics & Report**, mobile icon-bar UI, lighter adaptive polling, Speed Test capped at **2 streams**. Heavy local packages omitted to prevent OOM/flash exhaustion. |
+| **Micro-Node** | `--profile micro-node` | `64 MB RAM / 8 MB Flash` | Ultra-light AP / Mesh Node build: core Day/Night UI, **3D RJ45 status**, **Client Monitor**, **Mesh & Roaming** (incl. `fix_mac` duplicate-MAC auto-repair & instant parallel ICMP reachability), **Wi-Fi Schedule**, upstream DNS forwarding, lightest adaptive polling, Speed Test capped at **1 stream**. |
 
 ---
 
 ## Key Features
 
-### Modern Dashboard & Cross-Platform Installer
-- **Split-Pane Desktop Installer (`install_openhome_router.py`):** Pure Python stdlib `tkinter` / `ttk` (optional Pillow for subtle radial vignette) with **live Light / Dark mode** (`OPENHOME_THEME=dark|light` or OS auto-detect), left sidebar stepper, rounded tier-detail cards with tier-colored borders & subtle outer halo glow, DPI/small-screen sizing, and zero external GUI dependencies.
-- **Android Termux & Headless Fallback:** Automatically detects missing `DISPLAY` / `WAYLAND_DISPLAY` and prints a clean terminal menu offering **Interactive CLI mode** or direct flags (`--profile`, `--features`, `--help`). To launch the desktop window on Android, use Termux:X11 (`export DISPLAY=:0`).
-- **Consumer Web UI (`/openhomeos` & Root `/`):** Installer always ensures `http://<ROUTER_IP>/` opens OpenHome OS directly (`/jiohomeos/` alias included), with **`/luci`** redirecting straight to **pure stock OpenWrt LuCI** (`/cgi-bin/luci/admin/status/overview`) for safe-mode diagnosis. Includes Light/Dark themes, native Google Password Manager popup (`PasswordCredential` on HTTPS), adaptive hardware-tier polling (`getPollingProfile()`), and `Ctrl+K` quick navigation.
+### Dashboard, Hardware Realism & Live Telemetry
+- **3D Metallic Chrome RJ45 Port Visualization (`pages/rj45.js`):** Pure inline SVG (zero PNGs/WebGL, reduced-motion safe) on both **Overview** and **Ports & Hardware** — brushed silver housing, dark stepped T-shaped cavity, **8 gold contact pins** when unplugged, and a **3D translucent RJ45 plug with ribbed blue boot & curved cable** when linked. High-contrast independent LED animations reflect real reported link speed: **`1 Gbps+`** (green blinks, orange off), **`100 Mbps`** (green & amber blink independently), **Disconnected** (both dark, zero glow).
+- **Overview (`#overview`):** `Line | Bars` live throughput chart, **Internet** card with **36-slice 24h Line Health bar**, live **DNS/ISP request-path trail** (`Devices → Router → [AdGuard | NextDNS | ISP DNS] → ISP`), **dynamic 5-target latency row** probed from Gateway + active DNS + live conntrack providers, **Active Clients** single-row strip with modern duotone icons (responsive: **8** desktop / **6** tablet / **4** mobile / **3** narrow phone, dynamically excluding mesh nodes), and **Wireless Signal Coverage** ruler (`All | 5G | 2.4G`).
+- **Ports & Hardware (`#hardware`):** Unified **Network Ports** table with live 3D RJ45 jacks, DHCP hostnames + privacy-safe fallback MACs, balanced **Processor Activity** + **Storage & Memory** meter cards, **4 grouped Temperatures** cards (`CPU`, `Wi-Fi Radio`, `Flash`, `System/Chipset`) with collapsible raw sensor list, and grouped **Traffic Shaping (Queues)** cards.
+- **Live Connections (`#connections`):** Real-time flow table powered by `luci.getConntrackList` (with `/proc/net/nf_conntrack` fallback), `Fast Path` / `Connected` status, **Top Destinations** with recognizable provider/protocol icons (`Google`, `Cloudflare`, `Meta`, `Telegram`, `GitHub`, `Apple`, `Microsoft`, `VPN Tunnel`, `DNS`, `HTTPS/QUIC`).
+- **Timeline (`#timeline`):** 2-pane Time Machine combining internet outages and router logs grouped by day, with **icon+count Category tiles** and a compact device dropdown on mobile.
+- **Network Map (`#map`):** Interactive SVG **Topology** with animated breathing radar rings and inline `Active only` filter, plus a drag-and-drop **Floor Plan** tab (`localStorage` + JSON export/import).
 
-### Mesh Node Mode, Duplicate-MAC Auto-Repair & Read-Only Lockdown
-- **True Mesh & Roaming (`#mesh`):** Role-first setup (`Main Router` | `Mesh Node`) powered by open-source `802.11s` SAE, `802.11k/v/r`, and `usteer`—plus wired **LAN True Mesh**, **6-digit Pairing PIN** band-matched Wi-Fi sync, reversible **Use WAN port as LAN port**, automatic active `usteer` roaming thresholds, and hybrid wired/wireless failover (`97-openhome-mesh-failover`).
-- **Hardened Discovery & Sync:** `mesh_lan_announce`, `mesh_probe_node`, and `mesh_sync_node` automatically fall back from `http://` to `https://` across `307` redirects, retry with ARP warm-up, expose a **`Re-probe`** button on non-OpenHome cards, and auto-pick a free same-subnet IP in `stock-openwrt-node.sh` if a probed IP is on the wrong subnet.
-- **Automatic Duplicate/Cloned MAC Repair (`fix_mac`):** Detects when identical router models share the same cloned factory MAC across the main router, saved nodes, or ARP—flags **`Duplicate MAC`** in the UI and, during `Sync Wi-Fi`, automatically assigns unique locally-administered LAN/WAN/Wi-Fi BSSIDs (restarting Wi-Fi with `wifi down/up` so `mt76`/`mac80211` drivers apply new BSSIDs) so Client Monitor and L2 switching stay rock-solid.
-- **Remote Mesh Client Monitoring:** Client Monitor detects Wi-Fi clients connected to True Mesh nodes via `usteer` and shows their exact band, signal strength, and node IP.
-- **Full Mesh Node Read-Only Lockdown:** When a router runs with `role === 'node'`, OpenHome OS locks editing so the **Main Router** stays the single source of truth:
-  - **Overview:** Quick controls & VPN, Internet `Edit`, DNS Filtering actions, DDNS `Configure`, and Wi-Fi toggles are locked with a `"Managed by main router (<MAIN_IP>)"` badge/link. Live LAN AdGuard Home stats & links remain visible if AdGuard runs on the node.
-  - **Client Monitor & Network Map:** Render the full **Mesh Node Mode** lock card with an **Open Main Router UI** button (`http://<MAIN_IP>/`) and **Go to True Mesh & Roaming** link.
-  - **Locked Route Groups:** Network, Security, and Wi-Fi editing routes (except True Mesh & Channel Analysis) show route-guard lock cards.
+### Client Monitor & Accuracy-First Networking
+- **Dynamic Mesh Node Hiding (`#client-monitor` & `#overview`):** Automatically identifies mesh nodes from both `luci.clientmonitor` and live `openwrt.services mesh_status` (`nodes[]`) by normalized MAC/IP and excludes them from Client Monitor, Usage History, Live Traffic totals, and Active Clients so **only real client devices** appear.
+- **Instant Online/Offline Status:** Parallel ICMP reachability check (`<= 1s` total across all peers) in `mesh_status()` prevents `STALE` ARP or expiring `usteer` TTL ghosts on **Mesh & Roaming**; subnet-agnostic `STALE` unicast ARP probing (`nud probe`, never treating `PROBE` as online) keeps **Client Monitor** accurate on any OpenWrt LAN subnet (`192.168.x.x`, `10.x.x.x`, etc.).
+- **Devices & Protection, Fixed IP, Usage History & Time Limits:** Single-row icon filter bar on mobile (**`Online` · `5G` · `2.4G` · `Wired` · `Blocked` · `All`**), plain Wi-Fi icons beside `5G`/`2.4G` on desktop, per-row **52px mirrored sparklines**, modern duotone **Device Icon Picker**, animated **Usage History** stacked bar chart + mobile stat cards, and **Time Limits** schedule cards with live `Paused now` / `Scheduled` badge and glowing current-time needle.
 
-### DNS Filtering, Ad Blocking & Failover
-- **Flexible AdGuard Home Support:** Works with **Local on Router**, **Dedicated LAN Host** (detected automatically and linked via dynamic `admin_url`, not hardcoded `adguard.lan`), or **VPS over WireGuard (`wg_vps`)** with DNS-only routing guidance (`AllowedIPs = <VPS_TUNNEL_IP>/32`).
-- **NextDNS Quota Protection:** Guided free-tier setup (up to 5 account slots) with a **10,000-entry `dnsmasq` cache** (`min_cache_ttl=600`, `max_cache_ttl=86400`) and live Overview quota charts.
-- **Public Presets & Per-Device Filter:** One-click **AdGuard Public DNS**, **Quad9 (`9.9.9.9`)**, **Cloudflare (`1.1.1.1`)**, or **ISP Default**, plus **Device DNS Filter** rules so chosen LAN devices use AdGuard while others bypass to ISP DNS.
-- **Automatic Loop-Free Failover (`wg-watchdog`):** Fails over to ISP DNS during upstream/tunnel outages and restores encrypted DNS cleanly with anti-flap hysteresis (and idles automatically on Mesh Nodes).
+### Mesh & Roaming, Wi-Fi, QoS & Security
+- **Mesh & Roaming (`#mesh`):** Balanced side-by-side **Role** (`Main Router` | `Mesh Node`) and **Connection Type** (`Wired LAN Mesh` | `Wireless Mesh`) selector bar, live animated backhaul strip, spacious node rows, exact equal-height **Add a Wired Mesh Node** + **Setup Script Guide** cards, **6-digit Pairing PIN** Wi-Fi sync, automatic **Duplicate MAC** repair (`fix_mac`), reversible **Use WAN port as LAN port**, **6-second auto-poll**, and full read-only Mesh Node lockdown.
+- **WAN MAC Clone / Custom (`#wan`):** DSA-safe **Default | Clone MAC | Custom MAC** with live DHCP/ARP clone picker, random `02:…` generator, and 90-second auto-rollback safety.
+- **Simplified QoS & Bandwidth (`#qos`):** Single **Smart Queue (Anti-Lag)** hero card (`Enable SQM` + Download/Upload + `Auto-fill via Speedtest` + `Save & Apply QoS` + plain Fast Path note), full **Advanced (OpenWrt SQM & Offload)** accordion (`WAN interface`, `CAKE`/`fq_codel`, `layer_cake`/`piece_of_cake`/`simple`), **grouped Live Queue Stats** summing multi-queue lanes per interface accurately, and **Device Limits & Priority** with one-tap **`Game / Call` · `Normal` · `Background`** preset chips plus exact Mbps/priority controls.
+- **Speed Test (`#speedtest`):** Centered glowing **`GO`** dial with spinning sweep ring, multi-interface + stream selector, `4` equal-height KPI cards, RAM-only history (`/tmp`, up to 20 runs), and automatic SQM pause/restore.
+- **DNS & Ad Blocking (`#dns`):** Single **Active DNS** status banner with live failover trail (`AdGuard → NextDNS → ISP`), balanced **3×2 preset grid** with real brand icons, compact **AdGuard Home** card (auto-detects `This Router`, `LAN Node`, or `VPS / WireGuard`), and collapsible **NextDNS** account cards (up to 5 slots with auto-discard for empty drafts).
+- **Firewall & Routing (`#firewall`, `#routes`):** Color-coded **Zone Firewall Matrix** (`Source ↓ / Target →`) dynamically built from UCI zones (compact sticky column on mobile), plus **Routing & Policy** for IPv4/IPv6 routes and traffic rules.
+- **Wake-on-LAN (`#wol`):** Clean distinct **`⚡`** icon (separate from topbar **`⏻` Reboot**), live icon+count filter bar (`All`, `Online`, standby **`⏻`** `Asleep`), magic packet sender, and subnet-safe Port Forward modal in `#security`.
 
-### System Optimizer, Performance & Safety
-- **System Optimizer (`jiohome-sysoptd`):** Live Overview card showing **Thermal** state, **Peak temp**, **Governor** (read dynamically from `cpufreq/policy*/scaling_governor`, honestly reporting `fixed` on SoCs/kernels without a bound cpufreq driver), **Pressure**, and **MemAvailable**, with quick links to **Processes** and **System Log**.
-- **Auto Status LEDs (`openhome-led-sync`):** Front-panel LEDs reflect **Green** (Internet + DNS OK), **Yellow/Amber** (Internet OK, DNS issue), or **Red** (WAN down), with Auto / Manual / Night Mode under **System → LED Indicators**.
-- **Rogue DHCP Boot Guard (`rogue-dhcp-guard`):** Native `nftables` `netdev` ingress protection prevents another router on LAN from hijacking DHCP during reboots.
-- **Safe LAN IP Changes (`Network → LAN & DHCP`):** Changing the router's own LAN IP warns on DHCP pool or WAN subnet overlap, commits directly (`uciApply(false)`) after confirmation so OpenWrt doesn't silently roll back after 90s from the old address, and shows a direct link to the new URL.
-- **Built-in Detached Speed Test (`#speedtest` / `#qos`):** Runs in the background with atomic lock & automatic SQM pause/restore, history tracking, and RAM-aware stream caps (`Full`: 4, `Core-Node`: 2, `Micro-Node`: 1).
-- **Router Doctor & Compatibility Reports:** Instant health check covering OpenWrt version, `apk`/`opkg`, `fw4`/`fw3`, SoC hardware offload/WED support, and configuration diagnostics.
-- **CAKE SQM, Wi-Fi Optimization & OTA Updates:** `CAKE` SQM + per-device QoS limits, 6-hour **Wi-Fi Channel Optimizer**, scheduled Wi-Fi quiet hours & auto-reboot, **zram-swap**, `restore_luci_mods` persistence, plain-language Startup & Cron pages, and scheduled GitHub OTA updates with 1-click rollback.
+---
+
+## Navigation Overview
+
+| Group | Pages |
+|---|---|
+| **General** | `Overview` · `Network Map` · `Client Monitor` · `Live Connections` · `Timeline` · `Speed Test` |
+| **Wi-Fi & Mesh** | `2.4 GHz` · `5 GHz` · `Smart Connect` · `Mesh & Roaming` · `Extend Wi-Fi` · `Wi-Fi Schedule` · `Channel Analysis` |
+| **Network** | `Internet (WAN)` · `Dual WAN` · `LAN & DHCP` · `IPv6` · `Dynamic DNS` · `QoS & Bandwidth` · `Routing & Policy` |
+| **Security** | `Network Protection` · `Device DNS Filter` · `DNS & Ad Blocking` · `VPN & Tailscale` · `Firewall` · `Port Forwards & DMZ` |
+| **Services** | `USB Storage & DLNA` · `Wake-on-LAN` · `Cron & Tasks` · `Startup Services` · `Auto-Reconnect` |
+| **System** | `Password & Access` · `Ports & Hardware` · `LED Indicators` · `Processes` · `System Log` · `Firmware & Backup` · `Apps & Packages` · *Diagnostics:* `Network Doctor` · `Diagnostics & Report` · `Network Toolkit` · `Terminal` |
+
+*(All legacy `#hash` bookmarks remain supported via `NAV_ALIASES`.)*
 
 ---
 
 ## Screenshots
 
-Browse all images in [`screenshots/`](./screenshots).
+All screenshots below were captured live from OpenHome OS with **Screenshot Privacy Mode (`redact-on`)** enabled — **public/VPS IPs, MAC addresses, BSSIDs, and NextDNS profile IDs are redacted.** Browse every image in [`screenshots/`](./screenshots).
 
-| One-Line Terminal Banner & System Check | Desktop Installer App |
+### Desktop — Overview (Day & Night)
+| Night Mode | Day Mode |
 |---|---|
-| ![Installer Terminal Banner](./screenshots/Screenshot_from_2026-12-17_14-08-00.png) | ![Desktop Installer App](./screenshots/Screenshot_from_2026-12-17_14-00-05.png) |
+| ![Overview Dark](./screenshots/desktop-dark-overview.png) | ![Overview Light](./screenshots/desktop-light-overview.png) |
 
-| Overview — Light Mode | Overview — Dark Mode |
+### Desktop — 3D Metallic RJ45 Ports & Hardware
+| Night Mode | Day Mode |
 |---|---|
-| ![Overview Light Mode](./screenshots/Screenshot_from_2026-12-17_01-08-41.png) | ![Overview Dark Mode](./screenshots/Screenshot_from_2026-12-17_01-10-10.png) |
+| ![Ports and Hardware Dark](./screenshots/desktop-dark-hardware.png) | ![Ports and Hardware Light](./screenshots/desktop-light-hardware.png) |
 
-| Sign-In — Light Mode | Sign-In — Dark Mode |
+### Desktop — Client Monitor & Network Map
+| Client Monitor (Night) | Client Monitor (Day) |
 |---|---|
-| ![Login Light Mode](./screenshots/login-light-mode.png) | ![Login Dark Mode](./screenshots/login-dark-mode.png) |
+| ![Client Monitor Dark](./screenshots/desktop-dark-clients.png) | ![Client Monitor Light](./screenshots/desktop-light-clients.png) |
 
-| Client Monitor & Live Traffic | DNS & Ad Blocking |
+| Network Map (Topology) | Live Connections |
 |---|---|
-| ![Client Monitor](./screenshots/Screenshot_from_2026-12-17_00-32-13.png) | ![DNS and Ad Blocking](./screenshots/Screenshot_from_2026-12-17_00-36-29.png) |
+| ![Network Map Dark](./screenshots/desktop-dark-map.png) | ![Live Connections Dark](./screenshots/desktop-dark-connections.png) |
 
-| Main Router — Wireless True Mesh | Main Router — LAN True Mesh |
+### Desktop — Mesh & Roaming, DNS & Ad Blocking
+| Mesh & Roaming (Night) | Mesh & Roaming (Day) |
 |---|---|
-| ![Main Router Wireless True Mesh](./screenshots/easymesh-main-router-wireless-mesh.png) | ![Main Router LAN True Mesh](./screenshots/easymesh-main-router-lan-mesh.png) |
+| ![Mesh Dark](./screenshots/desktop-dark-mesh.png) | ![Mesh Light](./screenshots/desktop-light-mesh.png) |
 
-| Mesh Node — Wireless True Mesh | Mesh Node — LAN True Mesh |
+| DNS & Ad Blocking (Night) | DNS & Ad Blocking (Day) |
 |---|---|
-| ![Mesh Node Wireless True Mesh](./screenshots/easymesh-mesh-node-wireless-mesh.png) | ![Mesh Node LAN True Mesh](./screenshots/easymesh-mesh-node-lan-mesh.png) |
+| ![DNS Dark](./screenshots/desktop-dark-dns.png) | ![DNS Light](./screenshots/desktop-light-dns.png) |
+
+### Desktop — Firewall Matrix, QoS, Speed Test, Timeline & Wi-Fi
+| Zone Firewall Matrix (Night) | Zone Firewall Matrix (Day) |
+|---|---|
+| ![Firewall Dark](./screenshots/desktop-dark-firewall.png) | ![Firewall Light](./screenshots/desktop-light-firewall.png) |
+
+| QoS & Bandwidth (Day) | Speed Test (Night) |
+|---|---|
+| ![QoS Light](./screenshots/desktop-light-qos.png) | ![Speed Test Dark](./screenshots/desktop-dark-speedtest.png) |
+
+| Timeline (Time Machine) | 2.4 GHz Wi-Fi Settings |
+|---|---|
+| ![Timeline Dark](./screenshots/desktop-dark-timeline.png) | ![Wi-Fi 2.4 GHz Dark](./screenshots/desktop-dark-wifi.png) |
+
+### Mobile (`390×844`) — Day & Night Views
+| Overview (Night) | Overview (Day) | Client Monitor |
+|---|---|---|
+| ![Mobile Overview Dark](./screenshots/mobile-dark-overview.png) | ![Mobile Overview Light](./screenshots/mobile-light-overview.png) | ![Mobile Clients Dark](./screenshots/mobile-dark-clients.png) |
+
+| Ports & Hardware (Day) | DNS & Ad Blocking (Day) | Mesh & Roaming (Night) |
+|---|---|---|
+| ![Mobile Hardware Light](./screenshots/mobile-light-hardware.png) | ![Mobile DNS Light](./screenshots/mobile-light-dns.png) | ![Mobile Mesh Dark](./screenshots/mobile-dark-mesh.png) |
 
 ---
 
@@ -168,27 +204,13 @@ sh openhome-os-smazumdar261-IN.sh
 | `http://<ROUTER_LAN_IP>/openhomeos/` | Direct OpenHome OS URL (`/jiohomeos/` alias included) |
 | `http://<ROUTER_LAN_IP>/luci` | Pure stock OpenWrt LuCI safe-mode diagnosis (`/cgi-bin/luci/admin/status/overview`) |
 
-Sign in as **`root`** with your router password (blank on fresh OpenWrt—set one in **System → Administration**). Hard-refresh with **`Ctrl+Shift+R`** after upgrades.
-
-### Automatic OTA Updates & Terminal Upgrade Fallback
-- Manage automatic GitHub updates and 1-click rollback in **System → Firmware & Backup** (`#firmware`).
-- Existing `/etc/config/*`, Wi-Fi SSIDs/passwords, client labels, and `0600` credential files (`/etc/adguard-overview.cred`, `/etc/nextdns-overview.cred`) are preserved across updates.
-- To upgrade manually from SSH on any OS:
-  ```sh
-  ssh root@<ROUTER_LAN_IP>
-  rm -rf /tmp/oh_upd && mkdir -p /tmp/oh_upd && cd /tmp/oh_upd
-  curl -4 -fsSL https://codeload.github.com/smazumdar261-IN/openhome-os/tar.gz/refs/heads/main -o a.tgz \
-    || wget -O a.tgz https://github.com/smazumdar261-IN/openhome-os/archive/refs/heads/main.tar.gz
-  tar -xzf a.tgz && cd openhome-os-*
-  sh openhome-os-smazumdar261-IN.sh   # add --no-packages if offline
-  cd / && rm -rf /tmp/oh_upd
-  ```
+Sign in as **`root`** with your router password (blank on fresh OpenWrt—set one in **System → Password & Access**). Hard-refresh with **`Ctrl+Shift+R`** after upgrades.
 
 ---
 
 ## Development & Sanity Checks
 
-Before pushing changes, run the built-in test suite (checks JS syntax, shell scripts, Python compile, JSON, `--dry-run`, Windows/macOS tar permissions, Lua syntax/helpers, mirror parity, and single `shared.js?v=` version):
+Before pushing changes, run the built-in test suite (JS syntax, shell scripts, Python compile, JSON, `--dry-run`, Windows/macOS tar permissions, Lua syntax/helpers, mirror parity, and single `shared.js?v=` version):
 
 ```sh
 sh tests/run_checks.sh
@@ -199,19 +221,19 @@ sh tests/run_checks.sh
 ## Repository Layout
 
 - `go` / `go.ps1` — Cross-platform one-line launchers (Linux, macOS, Termux, Windows).
-- `install_openhome_router.py` — Cross-platform desktop GUI (`tkinter`) + headless/Termux CLI installer.
+- `install_openhome_router.py` — Cross-platform desktop GUI (`tkinter`) + headless/Termux CLI installer with 3 hardware tiers (`Full`, `Core-Node`, `Micro-Node`).
 - `openhome-os-smazumdar261-IN.sh` — Idempotent OpenWrt installer (`apk` & `opkg`, `--profile`, `--features`, `--destdir`, `--dry-run`, `--no-packages`).
 - `files/` — Router payload (`/www/claudejioidu/`, `/usr/libexec/`, `/usr/sbin/`, `/usr/local/sbin/`, `/etc/init.d/`, `/etc/hotplug.d/`, generic `/etc/config/` templates).
-- `luci-backups/` — Mirror persisted by `restore_luci_mods`.
+- `luci-backups/` — Mirror persisted by `restore_luci_mods` plus `openwrt-services-backend.lua` & `clientmonitor-backend.lua`.
 - `templates/` & `extras/` — Placeholder-only (`<YOUR_*>`) examples, cron/rc.local snippets, sysupgrade reference.
 - `tests/` — Automated regression checker (`run_checks.sh`).
-- `docs/` & `screenshots/` — Theme specification (`docs/ui_theme_spec.md`) and UI showcase.
+- `docs/` & `screenshots/` — Theme specification (`docs/ui_theme_spec.md`) and privacy-redacted Day/Night desktop & mobile showcase.
 
 ---
 
 ## Privacy & Safety
 
-No personal router IPs, public IPs, MAC addresses, WireGuard keys, NextDNS profile IDs, or credentials are stored in this repository. All config templates contain `<YOUR_*>` placeholders only, and router credential files are created with `0600` permissions only if absent.
+No personal router IPs, public/VPS IPs, MAC addresses, WireGuard keys, NextDNS profile IDs, or credentials are stored in this repository. All config templates contain `<YOUR_*>` placeholders only, and router credential files are created with `0600` permissions only if absent.
 
 ---
 

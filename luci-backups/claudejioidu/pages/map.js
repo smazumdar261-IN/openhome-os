@@ -1,6 +1,6 @@
 // Network Map: Pure Claude SVG Topology + Offline Separation + Instant Inspector
 import { ubusCall } from '../ubus.js?v=11';
-import { esc, ic, head, panel, tiles, kv, btn, bd, sigHtml, deviceIcon, fmtBytes, fmtSpeed, fmtDur, toast } from '../ui.js?v=9';
+import { esc, ic, head, panel, seg, tiles, kv, btn, bd, sigHtml, deviceIcon, fmtBytes, fmtSpeed, fmtDur, toast } from '../ui.js?v=9';
 import { statusDot, ico } from './icons.js?v=1';
 import { safeCall, fetchSnapshot, promptModal, getMeshNodeState, meshNodeLockCard } from './shared.js?v=19';
 
@@ -16,18 +16,43 @@ export function registerMapPage(register) {
       return;
     }
     let snap = null;
+    let mapView = 'topology'; // 'topology' | 'floorplan'
+    let activeOnly = false;
     let selected = { kind: 'router', id: 'router' }; // { kind: 'router'|'hub'|'device', id: string }
+
+    const FP_KEY = 'oh-floorplan-v1';
+    const defaultFp = () => ({
+      rooms: [
+        { id: 'r1', name: 'Living Room', x: 6, y: 12, w: 46, h: 52 },
+        { id: 'r2', name: 'Bedroom', x: 54, y: 12, w: 40, h: 42 },
+        { id: 'r3', name: 'Study', x: 6, y: 66, w: 40, h: 24 },
+      ],
+      pins: [
+        { id: 'p-main', kind: 'router', label: 'Main Router', x: 28, y: 36, dbm: null },
+      ],
+    });
+    const loadFp = () => {
+      try {
+        const v = JSON.parse(localStorage.getItem(FP_KEY) || 'null');
+        if (v && Array.isArray(v.rooms) && Array.isArray(v.pins)) return v;
+      } catch { /* ignore */ }
+      return defaultFp();
+    };
+    const saveFp = (fp) => { try { localStorage.setItem(FP_KEY, JSON.stringify(fp)); } catch { /* ignore */ } };
+    let fpData = loadFp();
+    let fpPinMode = 'none'; // 'none' | 'ap' | 'pt'
 
     // nowrap helpers: keep number + unit together
     const nw = (t) => `<span class="nw">${esc(String(t))}</span>`;
     const dbm = (v) => nw(`${v ?? '—'} dBm`);
 
     const buckets = (s) => {
-      const online5 = s.clients.filter((c) => c.online && c.conn === 'wifi' && c.band === '5 GHz');
-      const online24 = s.clients.filter((c) => c.online && c.conn === 'wifi' && c.band !== '5 GHz' && c.band !== '6 GHz');
-      const online6 = s.clients.filter((c) => c.online && c.conn === 'wifi' && c.band === '6 GHz');
-      const wired = s.clients.filter((c) => c.online && c.conn === 'wired');
-      const offline = s.clients.filter((c) => !c.online);
+      const keep = (c) => !activeOnly || (Number(c.rxBps) || 0) + (Number(c.txBps) || 0) > 0;
+      const online5 = s.clients.filter((c) => c.online && c.conn === 'wifi' && c.band === '5 GHz' && keep(c));
+      const online24 = s.clients.filter((c) => c.online && c.conn === 'wifi' && c.band !== '5 GHz' && c.band !== '6 GHz' && keep(c));
+      const online6 = s.clients.filter((c) => c.online && c.conn === 'wifi' && c.band === '6 GHz' && keep(c));
+      const wired = s.clients.filter((c) => c.online && c.conn === 'wired' && keep(c));
+      const offline = activeOnly ? [] : s.clients.filter((c) => !c.online);
       return { '5 GHz': online5, '2.4 GHz': online24, '6 GHz': online6, Wired: wired, Offline: offline };
     };
 
@@ -60,9 +85,10 @@ export function registerMapPage(register) {
 
       return `<div class="mapw"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Network topology map">
         <!-- WAN -> Router -->
-        <line x1="${rx}" y1="62" x2="${rx}" y2="104" stroke="${wanUp ? 'var(--good)' : 'var(--crit)'}" stroke-width="2.5"/>
+        <line x1="${rx}" y1="62" x2="${rx}" y2="104" stroke="${wanUp ? 'var(--good)' : 'var(--crit)'}" stroke-width="2.5" class="${wanUp ? 'oh-flow-line ok' : ''}"/>
         <g class="nd ${selected.kind === 'wan' ? 'sel' : ''}" data-pick="wan:wan">
           <rect x="${rx - 95}" y="16" width="190" height="46" rx="14" stroke-width="1.5"/>
+          ${wanUp ? `<circle cx="${rx - 73}" cy="39" r="5" fill="var(--good)" class="oh-map-hub-pulse"/>` : ''}
           <circle cx="${rx - 73}" cy="39" r="5" fill="${wanUp ? 'var(--good)' : 'var(--crit)'}"/>
           <text x="${rx - 60}" y="35" font-weight="700">Internet (${esc(snap.wanDev)})</text>
           <text x="${rx - 60}" y="51" class="s">${wanUp ? esc(wanIp) : 'Disconnected'}</text>
@@ -70,6 +96,7 @@ export function registerMapPage(register) {
 
         <!-- Router Center Hub -->
         <g class="hub ${selected.kind === 'router' && selected.id === 'router' ? 'sel' : ''}" data-pick="router:router">
+          <circle cx="${rx}" cy="${ry}" r="42" fill="none" stroke="var(--accent)" stroke-width="2" class="oh-map-hub-pulse"/>
           <circle class="bg" cx="${rx}" cy="${ry}" r="42" fill="var(--panel-2)" stroke="var(--accent)" stroke-width="2.2"/>
           <circle class="ring" cx="${rx}" cy="${ry}" r="48" fill="none" stroke="var(--accent)" stroke-opacity=".22" stroke-width="${selected.kind === 'router' ? 4 : 1.5}"/>
           <text x="${rx}" y="${ry - 3}" text-anchor="middle" font-weight="800">Router</text>
@@ -80,7 +107,8 @@ export function registerMapPage(register) {
         ${hubs.map((h, idx) => {
           const hx = startX + idx * spacing;
           const isSel = selected.kind === 'hub' && selected.id === h.id;
-          return `<line x1="${rx}" y1="${ry + 42}" x2="${hx}" y2="${hubY - 32}" stroke="${h.count ? h.color : 'var(--line)'}" stroke-width="2" stroke-opacity="${h.count ? 0.7 : 0.45}"/>
+          return `<line x1="${rx}" y1="${ry + 42}" x2="${hx}" y2="${hubY - 32}" stroke="${h.count ? h.color : 'var(--line)'}" stroke-width="2.2" stroke-opacity="${h.count ? 0.45 : 0.35}"/>
+            ${h.count ? `<line x1="${rx}" y1="${ry + 42}" x2="${hx}" y2="${hubY - 32}" stroke="${h.color}" stroke-width="2.2" class="oh-flow-line ${h.id === 'Wired' ? 'ok' : ''}"/>` : ''}
             <g class="hub ${isSel ? 'sel' : ''}" data-pick="hub:${esc(h.id)}">
               <circle class="bg" cx="${hx}" cy="${hubY}" r="32" fill="var(--panel-2)" stroke="${h.color}" stroke-width="${isSel ? 2.6 : 1.6}"/>
               <text x="${hx}" y="${hubY - 3}" text-anchor="middle" font-weight="700">${esc(h.id)}</text>
@@ -105,9 +133,11 @@ export function registerMapPage(register) {
           const srcX = hubIdx >= 0 ? startX + hubIdx * spacing : 84;
           const srcY = hubIdx >= 0 ? hubY + 32 : ry + 28;
           const isSel = selected.kind === 'device' && selected.id === c.mac;
-          return `<path d="M ${srcX} ${srcY} C ${srcX} ${cy - 30}, ${cx} ${srcY + 25}, ${cx} ${cy - 24}" fill="none" stroke="var(--line)" stroke-width="1.4"/>
+          return `<path d="M ${srcX} ${srcY} C ${srcX} ${cy - 30}, ${cx} ${srcY + 25}, ${cx} ${cy - 24}" fill="none" stroke="var(--line)" stroke-width="1.6"/>
+            ${c.online && ((Number(c.rxBps) || 0) + (Number(c.txBps) || 0) > 0) ? `<path d="M ${srcX} ${srcY} C ${srcX} ${cy - 30}, ${cx} ${srcY + 25}, ${cx} ${cy - 24}" fill="none" stroke="var(--accent)" stroke-width="1.8" class="oh-flow-line fast"/>` : ''}
             <g class="nd ${isSel ? 'sel' : ''}" data-pick="device:${esc(c.mac)}">
               <rect x="${cx - 64}" y="${cy - 24}" width="128" height="48" rx="11" stroke-width="1.5"/>
+              ${c.online && ((Number(c.rxBps) || 0) + (Number(c.txBps) || 0) > 0) ? `<circle cx="${cx + 52}" cy="${cy - 12}" r="3.5" fill="var(--good)" class="oh-map-live-dot"/>` : ''}
               <title>${esc(c.name)}</title>
               <text x="${cx}" y="${cy - 4}" text-anchor="middle" font-weight="600">${esc(c.name.slice(0, 14))}</text>
               <text x="${cx}" y="${cy + 12}" text-anchor="middle" class="s">${esc(c.ip || c.mac.slice(9))}</text>
@@ -316,6 +346,112 @@ export function registerMapPage(register) {
       }
     };
 
+    const drawFloorPlan = () => {
+      const roomsHtml = fpData.rooms.map((r) => `<div class="oh-fp-room" data-fpr="${esc(r.id)}" style="left:${r.x}%;top:${r.y}%;width:${r.w}%;height:${r.h}%"><span>${esc(r.name)}</span><small>${r.w}% × ${r.h}%</small></div>`).join('');
+      const pinsHtml = fpData.pins.map((p) => {
+        const cls = p.kind === 'ap' ? 'ap' : p.kind === 'pt' ? `pt ${p.dbm < -72 ? 'bad' : p.dbm < -65 ? 'warn' : ''}` : '';
+        const lbl = p.kind === 'pt' ? `${p.dbm} dBm` : p.label;
+        return `<div class="oh-fp-pin ${cls}" data-fpp="${esc(p.id)}" style="left:${p.x}%;top:${p.y}%" title="Drag to move · Double-click to remove">${p.kind === 'router' ? ic('chip') : p.kind === 'ap' ? ic('wifi') : ''}<span>${esc(lbl)}</span></div>`;
+      }).join('');
+      return panel('Interactive Floor Plan', `
+        <div class="oh-ct-bar">
+          <div class="oh-tl-filters">
+            <button type="button" class="oh-tl-pill" id="fp-add-room">+ Room</button>
+            <button type="button" class="oh-tl-pill ${fpPinMode === 'ap' ? 'on' : ''}" id="fp-mode-ap">+ Place AP</button>
+            <button type="button" class="oh-tl-pill ${fpPinMode === 'pt' ? 'on' : ''}" id="fp-mode-pt">+ Log dBm point</button>
+          </div>
+          <div class="oh-tl-filters">
+            <button type="button" class="btn sm" id="fp-exp">Export JSON</button>
+            <button type="button" class="btn sm" id="fp-imp">Import</button>
+            <button type="button" class="btn sm danger" id="fp-rst">Reset</button>
+          </div>
+        </div>
+        ${fpPinMode !== 'none' ? `<p class="hint" style="margin:0 0 8px">Click anywhere on the floor plan to place a <b>${fpPinMode === 'ap' ? 'Mesh AP' : 'Wi-Fi dBm measurement'}</b> pin.</p>` : `<p class="hint" style="margin:0 0 8px">Drag rooms or pins to arrange. Double-click any room or pin to remove it. Saved in this browser (zero flash wear).</p>`}
+        <div class="oh-fp-canvas" id="fp-canvas">${roomsHtml}${pinsHtml}</div>
+      `, bd(`${fpData.rooms.length} rooms · ${fpData.pins.length} pins`));
+    };
+
+    const bindFloorPlan = () => {
+      const canvas = el.querySelector('#fp-canvas');
+      if (!canvas) return;
+      el.querySelector('#fp-mode-ap')?.addEventListener('click', () => { fpPinMode = fpPinMode === 'ap' ? 'none' : 'ap'; renderDomOnly(); });
+      el.querySelector('#fp-mode-pt')?.addEventListener('click', () => { fpPinMode = fpPinMode === 'pt' ? 'none' : 'pt'; renderDomOnly(); });
+      el.querySelector('#fp-add-room')?.addEventListener('click', () => {
+        promptModal('Add room', 'Room name', 'Kitchen', async (name) => {
+          if (!name) return;
+          fpData.rooms.push({ id: `r${Date.now()}`, name, x: 10 + (fpData.rooms.length * 6) % 40, y: 14 + (fpData.rooms.length * 5) % 40, w: 28, h: 28 });
+          saveFp(fpData); renderDomOnly();
+        });
+      });
+      el.querySelector('#fp-exp')?.addEventListener('click', () => {
+        const blob = new Blob([JSON.stringify(fpData, null, 2)], { type: 'application/json' });
+        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'openhome-floorplan.json'; a.click(); URL.revokeObjectURL(a.href);
+        toast('Floor plan exported');
+      });
+      el.querySelector('#fp-imp')?.addEventListener('click', () => {
+        const i = document.createElement('input'); i.type = 'file'; i.accept = 'application/json';
+        i.onchange = async () => {
+          const f = i.files?.[0]; if (!f) return;
+          try {
+            const parsed = JSON.parse(await f.text());
+            if (!Array.isArray(parsed.rooms) || !Array.isArray(parsed.pins)) throw new Error('Invalid format');
+            fpData = parsed; saveFp(fpData); renderDomOnly(); toast('Floor plan imported');
+          } catch (e) { toast(`Import failed: ${e.message}`); }
+        };
+        i.click();
+      });
+      el.querySelector('#fp-rst')?.addEventListener('click', () => { fpData = defaultFp(); saveFp(fpData); renderDomOnly(); toast('Floor plan reset'); });
+      canvas.onclick = (e) => {
+        if (fpPinMode === 'none' || e.target.closest('.oh-fp-pin')) return;
+        const r = canvas.getBoundingClientRect();
+        const x = Math.round(((e.clientX - r.left) / r.width) * 100);
+        const y = Math.round(((e.clientY - r.top) / r.height) * 100);
+        const kind = fpPinMode;
+        fpPinMode = 'none';
+        if (kind === 'ap') {
+          promptModal('Place Mesh AP', 'AP name', 'Bedroom AP', async (label) => {
+            if (!label) return;
+            fpData.pins.push({ id: `p${Date.now()}`, kind: 'ap', label, x, y, dbm: null });
+            saveFp(fpData); renderDomOnly();
+          });
+        } else {
+          promptModal('Log Wi-Fi signal', 'Measured dBm (e.g. -58)', '-58', async (val) => {
+            const dbmVal = Number(val);
+            if (!Number.isFinite(dbmVal) || dbmVal >= 0 || dbmVal < -120) { toast('Enter a negative dBm like -58'); return; }
+            fpData.pins.push({ id: `p${Date.now()}`, kind: 'pt', label: `${dbmVal} dBm`, x, y, dbm: dbmVal });
+            saveFp(fpData); renderDomOnly();
+          });
+        }
+      };
+      // Drag rooms & pins smoothly inside canvas
+      const startDrag = (ev, item, isRoom) => {
+        if (fpPinMode !== 'none') return;
+        ev.preventDefault(); ev.stopPropagation();
+        const r = canvas.getBoundingClientRect();
+        const sx = ev.clientX, sy = ev.clientY, ox = item.x, oy = item.y;
+        const onMove = (me) => {
+          item.x = Math.max(0, Math.min(isRoom ? 100 - item.w : 98, Math.round(ox + ((me.clientX - sx) / r.width) * 100)));
+          item.y = Math.max(0, Math.min(isRoom ? 100 - item.h : 96, Math.round(oy + ((me.clientY - sy) / r.height) * 100)));
+          ev.target.closest(isRoom ? '.oh-fp-room' : '.oh-fp-pin')?.setAttribute('style', isRoom ? `left:${item.x}%;top:${item.y}%;width:${item.w}%;height:${item.h}%` : `left:${item.x}%;top:${item.y}%`);
+        };
+        const onUp = () => { window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp); saveFp(fpData); };
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+      };
+      canvas.querySelectorAll('[data-fpr]').forEach((node) => {
+        const room = fpData.rooms.find((r) => r.id === node.dataset.fpr);
+        if (!room) return;
+        node.onpointerdown = (e) => startDrag(e, room, true);
+        node.ondblclick = () => { fpData.rooms = fpData.rooms.filter((r) => r.id !== room.id); saveFp(fpData); renderDomOnly(); };
+      });
+      canvas.querySelectorAll('[data-fpp]').forEach((node) => {
+        const pin = fpData.pins.find((p) => p.id === node.dataset.fpp);
+        if (!pin) return;
+        node.onpointerdown = (e) => startDrag(e, pin, false);
+        node.ondblclick = () => { if (pin.kind === 'router') { toast('Main router pin is anchored'); return; } fpData.pins = fpData.pins.filter((p) => p.id !== pin.id); saveFp(fpData); renderDomOnly(); };
+      });
+    };
+
     const renderDomOnly = () => {
       if (!snap || !ctx.alive()) return;
       const { isNode, mainIp, mainUrl } = getMeshNodeState();
@@ -330,21 +466,23 @@ export function registerMapPage(register) {
       const b = buckets(snap);
       const online = snap.clients.filter((c) => c.online).length;
       const keepX = el.querySelector('.mapw')?.scrollLeft || 0;
-      el.innerHTML = `${head('Network Map', 'Interactive topology grouped by Wi-Fi band, wired ports, and offline history.', 'General', `<button type="button" class="btn sm" id="map-ref">${ic('refresh')} Refresh</button>`)}
-        <div class="map-kpis">${tiles([
-          ['Online devices', `${ic('users')} ${online}`, `${nw(`${b['5 GHz'].length} on 5 GHz`)} · ${nw(`${b['2.4 GHz'].length} on 2.4 GHz`)}`],
-          ['Wired LAN', `${ic('list')} ${b.Wired.length}`, 'Ethernet bridge'],
-          ['Offline history', `${ic('clock')} ${b.Offline.length}`, 'Click Offline node to inspect'],
-          ['WAN gateway', `${ic('globe')} ${snap.wan?.up ? 'Connected' : 'Down'}`, `<span class="mono">${esc(snap.wan?.['ipv4-address']?.[0]?.address || '—')}</span>`],
-        ])}</div>
-        <div class="map-split">
-          ${panel('Topology', `<p class="map-click-hint">${ic('eye')} Click the Internet, Router, a Wi-Fi band, Wired LAN or Offline node to see its devices and details.</p><div class="map-desktop">${drawSvg()}</div><div class="map-mobile">${drawTree()}</div>`, `<span class="badge">${online} active · ${b.Offline.length} offline</span>`)}
-          <div id="map-insp">${drawInspector()}</div>
-        </div>`;
+      const headActs = `<div class="oh-map-head-r">${seg('data-mv', [['topology', 'Topology'], ['floorplan', 'Floor Plan']], mapView)}<button type="button" class="btn sm oh-icon-ref" id="map-ref" aria-label="Refresh topology" title="Refresh topology">${ic('refresh')}<span>Refresh</span></button></div>`;
+      const topoRight = `<div class="oh-lc-head-r"><label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;white-space:nowrap"><input type="checkbox" id="map-active-only"${activeOnly ? ' checked' : ''}><span>Active only</span></label><span class="badge">${online} active · ${b.Offline.length} offline</span></div>`;
+
+      el.innerHTML = `${head('Network Map', 'Interactive topology by Wi-Fi band, wired ports, offline history, and custom floor plan.', 'General', headActs)}
+        ${mapView === 'floorplan'
+          ? drawFloorPlan()
+          : `<div class="map-split">
+              ${panel('Topology', `<p class="map-click-hint">${ic('eye')} Click the Internet, Router, 5 GHz, 2.4 GHz, Wired LAN or Offline circles directly to filter and inspect devices.</p><div class="map-desktop">${drawSvg()}</div><div class="map-mobile">${drawTree()}</div>`, topoRight)}
+              <div id="map-insp">${drawInspector()}</div>
+            </div>`}`;
+      el.querySelectorAll('[data-mv]').forEach((btnEl) => { btnEl.onclick = () => { mapView = btnEl.dataset.mv; renderDomOnly(); }; });
+      el.querySelector('#map-active-only')?.addEventListener('change', (e) => { activeOnly = e.target.checked; renderDomOnly(); });
       el.querySelector('#map-ref')?.addEventListener('click', () => refresh(true));
       const mw = el.querySelector('.mapw');
       if (mw && keepX) mw.scrollLeft = keepX;
-      bindInteractions();
+      if (mapView === 'floorplan') bindFloorPlan();
+      else bindInteractions();
     };
 
     const refresh = async (showToast = false) => {

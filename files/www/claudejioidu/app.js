@@ -1,19 +1,23 @@
 // OpenHome OS — Pure ES Design Application Entry & Router
 import { login, logout, restoreSession, setAuthExpiredHandler, ubusCall, sanitizeName } from './ubus.js?v=11';
 import { esc, ic, bd, toast } from './ui.js?v=9';
-import { registerGeneralPages } from './pages/general.js?v=41';
+import { registerGeneralPages } from './pages/general.js?v=57';
+import { registerTimelinePage } from './pages/timeline.js?v=5';
+import { registerConnectionsPage } from './pages/connections.js?v=5';
+import { registerHardwarePage } from './pages/hardware.js?v=15';
+import { registerRoutesPage } from './pages/routes.js?v=3';
 import { registerProtectionPage } from './pages/protection.js?v=14';
-import { registerMapPage } from './pages/map.js?v=12';
-import { registerClientPages } from './pages/clients.js?v=24';
-import { registerWifiPages } from './pages/wifi.js?v=27';
-import { registerMeshPage } from './pages/mesh.js?v=10';
-import { registerSchedulePage } from './pages/wifi-schedule.js?v=3';
-import { registerNetworkPages } from './pages/network.js?v=20';
-import { registerSecurityPages } from './pages/security.js?v=18';
-import { registerFirewallPage } from './pages/firewall.js?v=5';
-import { registerDnsPages } from './pages/dns.js?v=20';
-import { registerServicePages } from './pages/services.js?v=15';
-import { registerSystemPages } from './pages/system.js?v=27';
+import { registerMapPage } from './pages/map.js?v=18';
+import { registerClientPages } from './pages/clients.js?v=36';
+import { registerWifiPages } from './pages/wifi.js?v=32';
+import { registerMeshPage } from './pages/mesh.js?v=13';
+import { registerSchedulePage } from './pages/wifi-schedule.js?v=4';
+import { registerNetworkPages } from './pages/network.js?v=31';
+import { registerSecurityPages } from './pages/security.js?v=20';
+import { registerFirewallPage } from './pages/firewall.js?v=9';
+import { registerDnsPages } from './pages/dns.js?v=24';
+import { registerServicePages } from './pages/services.js?v=19';
+import { registerSystemPages } from './pages/system.js?v=28';
 import { confirmModal, detectModel } from './pages/shared.js?v=19';
 
 const GROUPS = [
@@ -22,16 +26,18 @@ const GROUPS = [
       ['overview', 'Overview', 'grid'],
       ['map', 'Network Map', 'map'],
       ['client-monitor', 'Client Monitor', 'users'],
-      ['aiprotect', 'Network Protection', 'shield'],
+      ['connections', 'Live Connections', 'pulse'],
+      ['timeline', 'Timeline', 'clock'],
+      ['speedtest', 'Speed Test', 'pulse'],
     ]
   },
   {
-    id: 'wifi', label: 'Wi-Fi & mesh', items: [
+    id: 'wifi', label: 'Wi-Fi & Mesh', items: [
       [null, 'Wi-Fi Settings', ''],
       ['wifi-24', '2.4 GHz', 'wifi', 1],
       ['wifi-5', '5 GHz', 'wifi', 1],
       ['wifi-smart', 'Smart Connect', 'mesh', 1],
-      ['mesh', 'True Mesh & Roaming', 'mesh'],
+      ['mesh', 'Mesh & Roaming', 'mesh'],
       ['extend', 'Extend Wi-Fi', 'repeat'],
       ['wifi-schedule', 'Wi-Fi Schedule', 'clock'],
       ['channel-analysis', 'Channel Analysis', 'sliders'],
@@ -44,39 +50,42 @@ const GROUPS = [
       ['lan', 'LAN & DHCP', 'chip'],
       ['ipv6', 'IPv6', 'globe'],
       ['ddns', 'Dynamic DNS', 'globe'],
-      ['qos', 'QoS (Smart Queue)', 'sliders'],
-      ['speedtest', 'Speed Test', 'pulse'],
+      ['qos', 'QoS & Bandwidth', 'sliders'],
+      ['routes', 'Routing & Policy', 'map'],
     ]
   },
   {
     id: 'security', label: 'Security', items: [
+      ['aiprotect', 'Network Protection', 'shield'],
       ['device-dns', 'Device DNS Filter', 'shield'],
       ['dns', 'DNS & Ad Blocking', 'globe'],
       ['vpn', 'VPN & Tailscale', 'lock'],
       ['firewall', 'Firewall', 'shield'],
-      ['security', 'Firewall (advanced)', 'lock'],
+      ['security', 'Port Forwards & DMZ', 'lock'],
     ]
   },
   {
     id: 'services', label: 'Services', items: [
       ['usb', 'USB Storage & DLNA', 'file'],
-      ['wol', 'Wake-on-LAN', 'power'],
-      ['cron', 'Scheduled Tasks', 'clock'],
+      ['wol', 'Wake-on-LAN', 'wake'],
+      ['cron', 'Cron & Tasks', 'clock'],
       ['startup', 'Startup Services', 'play'],
-      ['watchcat', 'Watchcat', 'heart'],
+      ['watchcat', 'Auto-Reconnect', 'heart'],
     ]
   },
   {
     id: 'system', label: 'System', items: [
-      ['admin', 'Administration', 'gear'],
+      ['admin', 'Password & Access', 'gear'],
+      ['hardware', 'Ports & Hardware', 'chip'],
       ['leds', 'LED Indicators', 'bulb'],
-      ['firmware', 'Firmware & Backup', 'down'],
-      ['software', 'Software Packages', 'list'],
-      ['log', 'System Log', 'file'],
       ['processes', 'Processes', 'chip'],
-      ['doctor', 'Network Doctor', 'heart'],
-      ['compat', 'Compatibility & Report', 'shield'],
-      ['ping', 'Network Toolkit', 'pulse'],
+      ['log', 'System Log', 'file'],
+      ['firmware', 'Firmware & Backup', 'down'],
+      ['software', 'Apps & Packages', 'list'],
+      [null, 'Diagnostics', ''],
+      ['doctor', 'Network Doctor', 'heart', 1],
+      ['compat', 'Diagnostics & Report', 'shield', 1],
+      ['ping', 'Network Toolkit', 'pulse', 1],
       ['terminal', 'Terminal', 'term'],
     ]
   }
@@ -98,6 +107,8 @@ const NAV_ALIASES = {
   toolkit: 'ping',
   compatibility: 'compat',
   'support-report': 'compat',
+  events: 'timeline',
+  history: 'timeline',
 };
 
 const COMMAND_EXTRAS = [
@@ -118,6 +129,10 @@ const COMMAND_EXTRAS = [
 export const pages = {};
 const register = (id, fn) => { pages[id] = fn; };
 registerGeneralPages(register);
+registerTimelinePage(register);
+registerConnectionsPage(register);
+registerHardwarePage(register);
+registerRoutesPage(register);
 registerProtectionPage(register); // General tab 'aiprotect' now lives in pages/protection.js
 registerMapPage(register);
 registerClientPages(register);
@@ -444,6 +459,12 @@ function updateNavActive(id) {
   document.querySelectorAll('.nav-item').forEach((a) => {
     a.classList.toggle('active', a.dataset.route === norm);
   });
+  document.querySelectorAll('.oh-bnav-it[data-bnav]').forEach((a) => {
+    const on = a.dataset.bnav === norm;
+    a.classList.toggle('active', on);
+    if (on) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  });
 }
 
 async function navigate(rawId) {
@@ -512,7 +533,6 @@ export async function renderShell() {
         <img class="brand-logo jio-logo-dark" src="./assets/openhome-dark-mode.png?v=2" alt="OpenHome OS — Consumer Router UI for OpenWrt">
       </div>
       <header class="topbar">
-        <button type="button" class="tbtn hamburger" id="nav-open" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false">${ic('menu')}</button>
         <button type="button" class="topsearch" id="open-cmd">${ic('search')}<span>Jump to screen or setting…</span><span class="kbd">Ctrl K</span></button>
         <div class="top-spacer"></div>
         <div class="pill" id="top-model"><span class="dot on"></span><span>Router</span></div>
@@ -534,14 +554,25 @@ export async function renderShell() {
       </aside>
       <div class="scrim" id="scrim"></div>
       <main class="main"><div class="page" id="page"></div></main>
+      <nav class="oh-bnav" aria-label="Quick navigation">
+        <a class="oh-bnav-it" href="#overview" data-bnav="overview">${ic('grid')}<span>Overview</span></a>
+        <a class="oh-bnav-it" href="#map" data-bnav="map">${ic('map')}<span>Map</span></a>
+        <a class="oh-bnav-it" href="#client-monitor" data-bnav="client-monitor">${ic('users')}<span>Clients</span></a>
+        <a class="oh-bnav-it" href="#connections" data-bnav="connections">${ic('pulse')}<span>Live</span></a>
+        <button type="button" class="oh-bnav-it" id="bnav-menu" aria-label="Open full menu" aria-controls="sidebar" aria-expanded="false">${ic('menu')}<span>Menu</span></button>
+      </nav>
     </div>`;
 
   const sb = root().querySelector('#sidebar');
   const scrim = root().querySelector('#scrim');
-  const navBtn = root().querySelector('#nav-open');
-  const closeDrawer = () => { sb.classList.remove('open'); scrim.classList.remove('on'); navBtn.setAttribute('aria-expanded', 'false'); };
-  const openDrawer = () => { sb.classList.add('open'); scrim.classList.add('on'); navBtn.setAttribute('aria-expanded', 'true'); };
-  navBtn.onclick = () => (sb.classList.contains('open') ? closeDrawer() : openDrawer());
+  const bnavMenu = root().querySelector('#bnav-menu');
+  const setDrawerAria = (open) => {
+    const v = String(open);
+    bnavMenu?.setAttribute('aria-expanded', v);
+  };
+  const closeDrawer = () => { sb.classList.remove('open'); scrim.classList.remove('on'); setDrawerAria(false); };
+  const openDrawer = () => { sb.classList.add('open'); scrim.classList.add('on'); setDrawerAria(true); };
+  bnavMenu?.addEventListener('click', () => (sb.classList.contains('open') ? closeDrawer() : openDrawer()));
   scrim.onclick = closeDrawer;
   // the drawer only exists on mobile: close it when leaving that viewport or pressing Escape
   const mq = window.matchMedia('(min-width:900px)');

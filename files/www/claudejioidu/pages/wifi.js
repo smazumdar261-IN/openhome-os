@@ -168,7 +168,7 @@ export function registerWifiPages(registerRoute) {
     const icon = (PANEL_ICONS.find(([re]) => re.test(String(title))) || [0, 'wifi'])[1];
     return basePanel(title, body, right, cls).replace('<h2>', `<h2>${ic(icon)}`);
   };
-  const ovTiles = (list) => `<div class="ov-top4">${list.map(([icon, k, v, m2]) => `<div class="ov-tile"><div class="k">${ic(icon)}${esc(k)}</div><div class="v">${v}</div><div class="m">${m2}</div></div>`).join('')}</div>`;
+  const ovTiles = (list) => `<div class="ov-top4 oh-wf-tiles">${list.map(([icon, k, v, m2]) => `<div class="ov-tile" title="${esc(k)}"><div class="k" title="${esc(k)}">${ic(icon)}<span>${esc(k)}</span></div><div class="v">${v}</div><div class="m">${m2}</div></div>`).join('')}</div>`;
   // ---------- Wi-Fi Settings group: 2.4 GHz / 5 GHz / Smart Connect ----------
   // OpenWrt model: one wifi-iface per SSID per radio; usteer steers a list of SSID names.
   const SLOT_COUNT = 3;
@@ -506,10 +506,22 @@ export function registerWifiPages(registerRoute) {
             ${row('Override MAC address', inp(x.macaddr, 'driver default', 'text', `data-ik="${esc(ifc.id)}:macaddr" style="max-width:200px"`))}
           `;
         }
-        return panel(title, ifaceBody, `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-          ${seg(`data-itab="${esc(ifc.id)}"`, [['gen', 'General'], ['roam', 'Roaming'], ['mac', 'MAC filter'], ['adv', 'Advanced']], it).replace('margin-bottom:16px', 'margin-bottom:0')}
-          ${btn('Remove', `data-del-if="${esc(ifc.id)}"`, 'danger')}
-        </div>`);
+        const ssidTabSvgs = {
+          gen: '<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1"/></svg>',
+          roam: '<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>',
+          mac: '<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>',
+          adv: '<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>',
+        };
+        const trashSvg = '<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>';
+        return panel(title, ifaceBody, `<div class="oh-ssid-acts">
+          <div class="seg oh-itab oh-itab-ssid" role="tablist" aria-label="SSID settings">${[
+            ['gen', 'General'],
+            ['roam', 'Roaming (802.11k/v/r)'],
+            ['mac', 'MAC Filter'],
+            ['adv', 'Advanced Settings'],
+          ].map(([id, lbl]) => `<button type="button" role="tab" data-itab="${esc(ifc.id)}" data-val="${id}" aria-pressed="${it === id}" aria-selected="${it === id}" aria-label="${esc(lbl)}" title="${esc(lbl)}">${ssidTabSvgs[id]}<span>${esc(lbl.split(' ')[0])}</span></button>`).join('')}</div>
+          <button type="button" class="btn sm danger oh-ssid-rm" data-del-if="${esc(ifc.id)}" title="Remove ${esc(title)}" aria-label="Remove ${esc(title)}">${trashSvg}<span>Remove</span></button>
+        </div>`, 'oh-ssid-panel');
       });
 
       el.innerHTML = `${head(`${label} Wi-Fi`, `Radio settings and ${SLOT_COUNT} SSIDs on the ${label} radio.`, 'Wi-Fi & Mesh · Wi-Fi Settings',
@@ -1255,6 +1267,7 @@ export function registerWifiPages(registerRoute) {
     let capsRaw2 = null;
     let scanResults = { '2.4 GHz': [], '5 GHz': [], '6 GHz': [] };
     let radioByBand = {};
+    let wifiClients = [];
     let chart = null;
 
     const parseWidth = (ap) => ap.ht_operation?.channel_width || ap.vht_operation?.channel_width || (ap.band === 5 ? 80 : 20);
@@ -1264,11 +1277,13 @@ export function registerWifiPages(registerRoute) {
       const nextRadios = {};
       const seenAp = new Set();
 
-      const [svcScan, statusW, capsNow] = await Promise.all([
+      const [svcScan, statusW, capsNow, snapNow] = await Promise.all([
         safeCall('openwrt.services', 'wifi_scan', {}),
         getWirelessStatus(),
         loadCaps().catch(() => null),
+        fetchSnapshot({ period: 'current' }).catch(() => null),
       ]);
+      wifiClients = (snapNow?.clients || []).filter((c) => c.online && c.conn === 'wifi' && Number(c.signal) < 0);
       capsRaw2 = capsNow;
       for (const [, rData] of Object.entries(statusW || {})) {
         const cfg = rData?.config || {};
@@ -1346,14 +1361,44 @@ export function registerWifiPages(registerRoute) {
       nets[0].ch = curNum;
       const congPct = Math.min(100, Math.round(specCong(nets, curNum, bk) * 100));
 
-      el.innerHTML = `${head('Channel Analysis', 'See nearby networks and pick the cleanest channel.', 'Wi-Fi & Mesh',
+      const weakList = wifiClients.filter((c) => Number(c.signal) < -65).sort((a, b) => Number(a.signal) - Number(b.signal));
+      const radioRows = Object.entries(radioByBand).map(([b, r]) => {
+        const ch = Number(r.channel) || 0;
+        const nList = scanResults[b] || [];
+        const coCh = ch ? nList.filter((n) => Number(n.channel) === ch).length : 0;
+        const rating = coCh === 0 ? bd('Clear', 'good') : coCh <= 2 ? bd('Moderate', 'warn') : bd('Busy', 'crit');
+        const rLed = coCh === 0 ? 'up' : coCh <= 2 ? 'warn' : 'crit';
+        return [
+          `<i class="oh-led ${rLed}" aria-hidden="true"></i><b>${esc(r.essid || b)}</b> <span class="hint mono">${esc(r.ifname || r.radio)}</span>`,
+          esc(b),
+          `<span class="mono">${ch ? `Ch ${ch}` : 'Auto'} · ${r.width || 20} MHz</span>`,
+          `<span class="mono">${coCh} neighbor${coCh === 1 ? '' : 's'}</span>`,
+          rating,
+        ];
+      });
+      const weakPanel = panel('Weak Wi-Fi Clients (< -65 dBm)', weakList.length
+        ? tbl(
+            [['Device', '1.4fr'], ['Band', '90px'], ['IP', '120px'], ['Signal', '130px']],
+            weakList.map((c) => [
+              `<b>${esc(c.name || c.mac)}</b>`,
+              esc(c.band || 'Wi-Fi'),
+              `<span class="mono">${esc(c.ip || '—')}</span>`,
+              `${sigHtml(dbmToBars(c.signal))} <span class="mono" style="color:${Number(c.signal) < -72 ? 'var(--crit-ink)' : 'var(--warn-ink)'}">${c.signal} dBm</span>`,
+            ]),
+            'No weak clients.'
+          )
+        : `<p class="hint sx-inline">All ${wifiClients.length} sampled Wi-Fi client${wifiClients.length === 1 ? '' : 's'} have strong signal (&ge; -65 dBm).</p>`,
+        weakList.length ? bd(`${weakList.length} weak`, 'warn') : bd('Healthy', 'good'));
+
+      el.innerHTML = `${head('Channel Analysis', 'AP radios, interference spectrum, and weak Wi-Fi clients.', 'Wi-Fi & Mesh',
         `<button type="button" class="btn sm" id="ca-scan">${ic('refresh')} Rescan</button>`)}
         ${seg('data-b', [['2.4 GHz', '2.4 GHz'], ['5 GHz', '5 GHz']], band)}
         <div class="stack">
+          ${radioRows.length ? panel('AP Radios & Co-Channel Interference', tbl([['SSID / Radio', '1.6fr'], ['Band', '90px'], ['Channel / Width', '150px'], ['Co-channel', '120px'], ['Rating', '100px']], radioRows, 'No radios reported.')) : ''}
+          ${weakPanel}
           ${panel('Spectrum', `<div id="spec"></div><p class="hint" style="margin:10px 0 0">Hover or tap a network to isolate it. Taller means a stronger signal, and wider means a wider channel (40 MHz takes twice the space). The strip under the axis shows how crowded each channel is.</p>`, '<span class="spec-scale">Clear <i></i> Busy</span>')}
           ${panel('Optimizer', `
             ${tiles([
-              ['Current channel', cur === 'auto' ? 'Auto' : `Ch ${cur}`, curInfo.essid ? `${esc(curInfo.essid)} · ${esc(curInfo.htmode || '')}` : `Selected ${band} radio`],
               ['Best channel', `Ch ${best}`, Number(curNum) === best ? 'Already on cleanest channel' : 'Least overlap with neighbors'],
               ['Congestion', `${congPct}%`, `${list.length} nearby APs on ${band}`, congPct],
             ])}

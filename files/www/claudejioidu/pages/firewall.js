@@ -59,14 +59,38 @@ export function registerFirewallPage(register) {
             ${row('Guests can reach your home devices', tg(guestLan, '', 'Guest to home', 'id="fw-g-lan"'), 'Keep this off. When it is on, a guest can open shared files, printers and cameras on your home network.')}
           `, bd(guestWan ? 'Online' : 'Separated', guestWan ? 'good' : ''));
 
+      const zoneMatrixHtml = zones.length
+        ? `<div class="oh-zm-wrap"><table class="oh-zm" aria-label="Firewall zone matrix"><thead><tr><th class="src">Source ↓ / Target →</th>${zones.map((tz) => `<th>${esc(netLabel(tz))}</th>`).join('')}<th>Router</th></tr></thead><tbody>${zones.map((sz) => {
+            const cells = zones.map((tz) => {
+              if (sz.name === tz.name) return `<td class="cell self">—</td>`;
+              const fwd = fwdOf(fw, sz.name, tz.name);
+              const defFwd = String(sz.forward || defaults.forward || 'REJECT').toUpperCase();
+              const rules = secs(fw, 'rule').filter((r) => on(r) && r.src === sz.name && r.dest === tz.name);
+              if (fwd && on(fwd)) return `<td class="cell allow" title="Allowed · ${rules.length ? `${rules.length} rule(s)` : 'Forwarding'}">Allow<small>${rules.length ? `${rules.length}r` : 'Fwd'}</small></td>`;
+              if (rules.length) return `<td class="cell limit" title="Limited · ${rules.length} rule(s)">Limit<small>${rules.length}r</small></td>`;
+              if (defFwd === 'ACCEPT') return `<td class="cell allow" title="Allowed · Default policy">Allow<small>Default</small></td>`;
+              return `<td class="cell block" title="Blocked · ${esc(defFwd)}">Block<small>${esc(defFwd)}</small></td>`;
+            }).join('');
+            const inPol = String(sz.input || defaults.input || 'REJECT').toUpperCase();
+            const inRules = secs(fw, 'rule').filter((r) => on(r) && r.src === sz.name && !r.dest);
+            const rCell = inPol === 'ACCEPT'
+              ? `<td class="cell allow" title="Allowed · ${inRules.length ? `${inRules.length} rule(s)` : 'Zone input'}">Allow<small>${inRules.length ? `${inRules.length}r` : 'Input'}</small></td>`
+              : inRules.length
+                ? `<td class="cell limit" title="Limited · ${inRules.length} rule(s)">Limit<small>${inRules.length}r</small></td>`
+                : `<td class="cell block" title="Blocked · ${esc(inPol)}">Block<small>${esc(inPol)}</small></td>`;
+            return `<tr><td class="src">${esc(netLabel(sz))}<small>${esc(sz.network || sz.name)}</small></td>${cells}${rCell}</tr>`;
+          }).join('')}</tbody></table></div>`
+        : `<p class="hint sx-inline">No firewall zones configured.</p>`;
+
       el.innerHTML = `<div class="secwrap wf2">${head('Firewall', 'Plain controls for what may come in, what may go out, and what guests may reach.', 'Security',
-        `<button type="button" class="btn sm" id="fw-reload" title="Reload the fw4 / nftables firewall now">${ic('refresh')} Reload firewall</button>`)}
+        `<a class="btn sm" href="#routes">${ic('globe')} Routing</a><button type="button" class="btn sm" id="fw-reload" title="Reload the fw4 / nftables firewall now">${ic('refresh')} Reload firewall</button>`)}
         ${tiles([
-          ['Protection', wanOpen ? 'Open' : 'On', wanOpen ? 'Router accepts connections from the internet' : 'New connections from the internet are blocked'],
+          ['Protection', `<i class="oh-led ${wanOpen ? 'crit' : 'up'}" aria-hidden="true"></i>${wanOpen ? 'Open' : 'On'}`, wanOpen ? 'Router accepts connections from the internet' : 'New connections from the internet are blocked'],
           ['Networks', String(zones.length), zones.map(netLabel).join(' · ') || '—'],
           ['Devices blocked', String(blocked.length), blocked.length ? 'Stopped by MAC address' : 'Nothing blocked now'],
           ['Ports open', String(redirects.length), `${redirects.length ? 'Reachable from the internet' : 'Nothing open to the internet'}${dmzOn ? ` · DMZ on (${dmzOn} host${dmzOn > 1 ? 's' : ''})` : ''}`],
         ])}
+        ${panel('Zone Firewall Matrix', zoneMatrixHtml)}
         ${panel('From the internet', `
           ${row('Block connections that start on the internet', tg(!wanOpen, '', 'Block inbound', 'id="fw-wan"'), 'The router ignores requests from outside. Your devices can still go out.')}
           ${row('Share one internet address (NAT)', tg(!isOff(wan.masq), '', 'NAT', 'id="fw-masq"'), 'All devices use the one public address that your provider gives you.')}

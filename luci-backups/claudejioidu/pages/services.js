@@ -255,17 +255,17 @@ export function registerServicePages(registerRoute) {
       // ---- SMB card ----
       const g = smbEntry?.[1] || {};
       const mountOpts = [...new Set([...mounts.map((m) => m.mount), g.path || '/mnt/sda1'])];
-      const host = location.hostname || '192.168.1.1';
+      const host = location.hostname || '';
       const smbBody = !smb
         ? installCallout({ icon: 'server', title: 'SMB file sharing is not installed', text: 'Share a USB drive with Windows, macOS, Linux and phones on your LAN. Package: <code>ksmbd-server</code> (the in-kernel SMB server).', cmd: 'apk update && apk add ksmbd-server' })
         : `${smbProbe ? '' : note('warn', 'alert', 'Config found, service missing', `<code>${esc(smb.init)}</code> was not found. Reinstall the package.`)}
            <div class="sv-statrow">${smbProbe?.running ? statusDot('on', 'running') : statusDot('off', 'stopped')}<span class="sv-dim">${smbProbe?.enabled ? 'starts at boot' : 'does not start at boot'}</span></div>
-           ${row('Share name', inp(g.name || 'JioShare', 'JioShare', 'text', 'id="u-sname" maxlength="32"'), 'Shown to other devices.')}
+           ${row('Share name', inp(g.name || 'OpenHomeShare', 'OpenHomeShare', 'text', 'id="u-sname" maxlength="32"'), 'Shown to other devices.')}
            ${row('Shared directory', `<input class="ctl" id="u-spath" list="u-mounts" value="${esc(g.path || '/mnt/sda1')}" placeholder="/mnt/sda1" spellcheck="false" autocapitalize="off"><datalist id="u-mounts">${mountOpts.map((m) => `<option value="${esc(m)}"></option>`).join('')}</datalist>`, 'A folder on a mounted drive.')}
            ${row('Allow guest read/write', tg(String(g.guest_ok || 'yes') === 'yes', 'Anonymous LAN access', 'Guest access', 'id="u-sg"'), 'Anyone on your network can open the share without a password.')}
            ${row('Read-only', tg(String(g.read_only || 'no') === 'yes', 'Nobody can change files', 'Read only', 'id="u-sro"'))}
            <div class="login-err hide" id="u-smb-err" role="alert"></div>
-           <p class="hint" style="margin:6px 0 0">Open it from a computer: <span class="mono">\\\\${esc(host)}\\${esc(g.name || 'JioShare')}</span>${smbShares.length > 1 ? ` · ${smbShares.length - 1} more share${smbShares.length > 2 ? 's' : ''} exist and are not edited here` : ''}</p>
+           <p class="hint" style="margin:6px 0 0">${host ? `Open it from a computer: <span class="mono">\\\\${esc(host)}\\${esc(g.name || 'OpenHomeShare')}</span>` : `Share name: <span class="mono">${esc(g.name || 'OpenHomeShare')}</span>`}${smbShares.length > 1 ? ` · ${smbShares.length - 1} more share${smbShares.length > 2 ? 's' : ''} exist and are not edited here` : ''}</p>
            <div class="form-actions"><button type="button" class="btn primary" id="u-smb-save">${ic('check')} Save SMB share</button></div>`;
       const smbCard = ipanel('folder', 'SMB Network File Sharing', smbBody, smb ? (smbProbe?.running ? bd('Running', 'good') : bd('Stopped')) : bd('Not installed', 'warn'));
 
@@ -404,7 +404,11 @@ export function registerServicePages(registerRoute) {
         <div class="sv-result" id="wol-result" role="status" aria-live="polite"></div>
         <div class="form-actions"><button type="button" class="btn primary" id="wol-go">${ico('wake')} Wake Device</button></div>`)}
       <div class="cm-bar sv-bar">
-        <div class="cm-grp"><div class="seg cm-filters" role="group" aria-label="Filter devices">${[['all', 'All'], ['online', 'Online'], ['asleep', 'Asleep']].map(([id, l]) => `<button type="button" data-wf="${id}" aria-pressed="${filter === id}">${l} <span class="n">${counts()[id]}</span></button>`).join('')}</div></div>
+        <div class="cm-grp"><div class="seg cm-filters oh-wol-filters" role="group" aria-label="Filter devices">${[
+          ['all', 'All', ic('grid')],
+          ['online', 'Online', '<i class="oh-led up" style="margin:0" aria-hidden="true"></i>'],
+          ['asleep', 'Asleep', '<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--warn-ink)"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>'],
+        ].map(([id, l, icon]) => `<button type="button" data-wf="${id}" title="${esc(l)}" aria-label="${esc(l)}" aria-pressed="${filter === id}">${icon}<span class="lbl">${l}</span><span class="n">${counts()[id]}</span></button>`).join('')}</div></div>
         <div class="cm-grp cm-grp-find"><input type="search" class="cm-search" id="wol-q" placeholder="Filter name, IP, MAC…" aria-label="Filter devices"></div>
       </div>
       <div id="wol-list" class="sv-list">${listHtml()}</div>`;

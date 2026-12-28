@@ -1,6 +1,6 @@
 // Shared OpenWrt RPC & client-normalization helpers (single source of truth)
-import { ubusCall, ubusList, uciGet, fileRead, sanitizeName } from '../ubus.js?v=11';
-import { esc, ic, bd, openModal, closeModal, inp } from '../ui.js?v=9';
+import { ubusCall, ubusList, uciGet, uciApply, uciConfirm, uciRevert, fileRead, sanitizeName } from '../ubus.js?v=11';
+import { esc, ic, bd, toast, openModal, closeModal, openKeep, inp } from '../ui.js?v=9';
 
 
 // ---- Adaptive polling profile (auto-tunes by hardware tier, overridable per browser) ----
@@ -604,4 +604,25 @@ export async function fetchSnapshot({ period = 'current', includePeriod = false 
     cmFallback: !backendOk,
     cmRaw: cmRes || {},
   };
+}
+
+/**
+ * Canonical 90-second auto-rollback helper for network, Wi-Fi, DNS, and firewall edits.
+ * Wraps OpenWrt uci.apply(rollback=true) with OpenHome's Keep/Revert confirmation dialog.
+ */
+export async function safeApply({ seconds = 90, onKeep, onRevert, successMsg = 'Changes saved' } = {}) {
+  await uciApply(true, seconds);
+  openKeep({
+    seconds,
+    onKeep: async () => {
+      await uciConfirm();
+      if (successMsg) toast(successMsg);
+      await onKeep?.();
+    },
+    onRevert: async () => {
+      await uciRevert().catch(() => null);
+      toast('Reverted changes automatically');
+      await onRevert?.();
+    },
+  });
 }

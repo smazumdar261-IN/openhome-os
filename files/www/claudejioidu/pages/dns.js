@@ -10,13 +10,23 @@ import { ubusCall } from '../ubus.js?v=11';
 import { esc, ic, head, panel, bd, adv, toast, seg } from '../ui.js?v=9';
 import { safeCall, confirmModal } from './shared.js?v=19';
 
+const BRAND = {
+  isp: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3Z"/></svg>',
+  nextdns: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5" fill="#007aff"/><path fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" d="M8.5 15.5v-7l7 7v-7"/></svg>',
+  'adguard-home': '<svg viewBox="0 0 24 24"><path fill="#68bc71" d="M12 2.5 4.5 5.8v5.5c0 4.8 3.2 9.1 7.5 10.2 4.3-1.1 7.5-5.4 7.5-10.2V5.8L12 2.5Z"/><path fill="#fff" d="m10.7 15.8-3.2-3.2 1.2-1.2 2 2 4.6-4.6 1.2 1.2-5.8 5.8Z"/></svg>',
+  cloudflare: '<svg viewBox="0 0 24 24" fill="#f38020"><path d="M16.6 18H7.2a4.2 4.2 0 0 1-.8-8.3A5.5 5.5 0 0 1 17 10.6a3.7 3.7 0 0 1-.4 7.4Z"/></svg>',
+  quad9: '<svg viewBox="0 0 24 24"><path fill="#1e88e5" d="M12 2.5 4.5 5.8v5.7c0 4.6 3.2 8.9 7.5 10 4.3-1.1 7.5-5.4 7.5-10V5.8L12 2.5Z"/><text x="12" y="15.8" text-anchor="middle" font-size="9.5" font-weight="800" fill="#fff">9</text></svg>',
+  adguard: '<svg viewBox="0 0 24 24"><path fill="#16a34a" fill-opacity=".18" stroke="#22c55e" stroke-width="1.8" d="M12 2.5 4.5 5.8v5.5c0 4.8 3.2 9.1 7.5 10.2 4.3-1.1 7.5-5.4 7.5-10.2V5.8L12 2.5Z"/><path fill="none" stroke="#22c55e" stroke-width="2" stroke-linecap="round" d="M9 12h6M12 9v6"/></svg>',
+};
+const isLanIp = (ip) => /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(String(ip || '').trim());
+
 const PRESETS = [
-  { id: 'isp', name: 'ISP Default', desc: 'Use the DNS servers your internet provider sends. No filtering.', icon: 'globe' },
-  { id: 'nextdns', name: 'NextDNS', desc: 'Cloud DNS with ad blocking. No VPS needed.', icon: 'shield' },
-  { id: 'adguard-home', name: 'AdGuard Home', desc: 'AdGuard Home on this router or over WireGuard.', icon: 'lock' },
-  { id: 'cloudflare', name: 'Cloudflare Fast', desc: 'Encrypted 1.1.1.1 DNS. Fast and private, no ad blocking.', icon: 'pulse' },
-  { id: 'quad9', name: 'Quad9 Security', desc: 'Blocks known malware and phishing domains at DNS level.', icon: 'shield' },
-  { id: 'adguard', name: 'AdGuard Ad-Blocking', desc: 'Blocks ads and trackers for the network with local lists.', icon: 'block' },
+  { id: 'isp', name: 'ISP Default', desc: 'Your provider’s standard DNS. No filtering.' },
+  { id: 'nextdns', name: 'NextDNS', desc: 'Cloud ad & tracker blocking. No extra hardware needed.' },
+  { id: 'adguard-home', name: 'AdGuard Home', desc: 'Local router, LAN device, or VPN-hosted AdGuard.' },
+  { id: 'cloudflare', name: 'Cloudflare Fast', desc: 'Encrypted 1.1.1.1 DNS. Fast and private.' },
+  { id: 'quad9', name: 'Quad9 Security', desc: 'Blocks known malware and phishing domains.' },
+  { id: 'adguard', name: 'AdGuard Lists', desc: 'Network-wide ad blocking using local lists.' },
 ];
 
 // Local inline icons (Lucide-style, 24px grid) so this page never depends on icon names missing from icons.js.
@@ -86,66 +96,71 @@ export function registerDnsPages(register) {
           action = ibtn(I.play, 'Enable / Use', { cls: 'dx-primary', attrs: `data-dns="${esc(p.id)}"`, disabled: guard, tip: guard ? lockTip : p.id === 'adguard-home' && !adgReady ? 'Set up AdGuard Home below' : `Enable / Use ${p.name}` });
         }
         return `<div class="dx-row${on ? ' is-on' : ''}">
-            <div class="dx-ico">${ic(p.icon)}</div>
-            <div class="dx-meta"><div class="dx-title"><b>${esc(p.name)}</b>${on ? bd('In use', 'good') : ''}</div><div class="hint">${esc(p.desc)}</div></div>
+            <div class="dx-ico oh-dx-brand">${BRAND[p.id] || ic('globe')}</div>
+            <div class="dx-meta"><div class="dx-title"><b>${on ? '<i class="oh-led up" aria-hidden="true"></i>' : ''}${esc(p.name)}</b>${on ? bd('In use', 'good') : ''}</div><div class="hint">${esc(p.desc)}</div></div>
             <div class="dx-act">${action}</div>
           </div>`;
       }).join('');
 
-      // ---- NextDNS slots ----
-      const slotHtml = nd.slots.map((s) => {
+      // ---- NextDNS slots (all 5 preserved; saved accounts start compact, unsaved draft auto-dismisses on outside click) ----
+      const configuredSlots = nd.slots.filter((s) => s.configured);
+      const emptySlots = nd.slots.filter((s) => !s.configured);
+      const renderSlot = (s, hiddenExtra = false) => {
         const isActive = s.slot === nd.active_slot && s.configured;
-        return `<details class="dx-slot${s.configured ? ' has-acct' : ''}${isActive ? ' is-active' : ''}" data-slot="${s.slot}"${isActive ? ' open' : ''}>
+        return `<details class="dx-slot${s.configured ? ' has-acct' : ' is-draft'}${isActive ? ' is-active' : ''}${hiddenExtra ? ' oh-nd-extra' : ''}" data-slot="${s.slot}"${hiddenExtra ? ' hidden' : ''}>
             <summary class="dx-sum">
               <span class="dx-pick"><input type="radio" name="nd-active" value="${s.slot}" aria-label="Make account ${s.slot} the active slot"${isActive ? ' checked' : ''}${s.configured ? '' : ' disabled'}></span>
               <span class="dx-sum-main">
-                <span class="dx-sum-name"><b>${esc(s.label || `Account ${s.slot}`)}</b>${isActive ? bd('Active', 'good') : ''}</span>
+                <span class="dx-sum-name"><b>${esc(s.label || `Account ${s.slot}`)}</b>${isActive ? bd('Active', 'good') : ''}${s.configured && s.profile ? ` <code class="oh-nd-pid">${esc(s.profile)}</code>` : ''}</span>
                 <span class="hint dx-sub">${s.configured
-                  ? `Profile <span class="mono">${esc(s.profile)}</span> · ${s.has_key ? `API key saved <span class="mono">${esc(s.key_hint)}</span>` : 'No API key (analytics off)'}`
-                  : 'Not configured · Add a Profile ID to use this slot.'}</span>
+                  ? (s.has_key ? `API key saved (${esc(s.key_hint)}) · click to edit` : 'Analytics key not set · click to edit')
+                  : 'New backup account · fill Profile ID & Save, or click outside to cancel'}</span>
               </span>
               <span class="dx-chev" aria-hidden="true">${I.chev}</span>
             </summary>
             <div class="dx-form">
-              <label class="dx-field"><span>Label</span><input class="ctl" data-f="label" type="text" maxlength="40" value="${esc(s.label || '')}" placeholder="Account ${s.slot}" autocomplete="off" spellcheck="false"></label>
-              <label class="dx-field"><span>Profile ID</span><input class="ctl mono" data-f="profile" type="text" maxlength="20" value="${esc(s.profile || '')}" placeholder="6-character ID" autocomplete="off" spellcheck="false"></label>
-              <label class="dx-field wide"><span>API key <span class="hint">(optional, for analytics)</span></span><input class="ctl mono" data-f="api_key" type="password" value="" placeholder="${s.has_key ? `Saved ${esc(s.key_hint)} — type a new key to replace` : 'From my.nextdns.io/account'}" autocomplete="off" spellcheck="false"></label>
+              <label class="dx-field"><span>Label</span><input class="ctl" data-f="label" type="text" maxlength="40" value="${esc(s.label || '')}" placeholder="e.g. Home / Family" autocomplete="off" spellcheck="false"></label>
+              <label class="dx-field"><span>Profile ID</span><input class="ctl mono" data-f="profile" type="text" maxlength="20" value="${esc(s.profile || '')}" placeholder="6-char ID" autocomplete="off" spellcheck="false"></label>
+              <label class="dx-field wide"><span>API key <span class="hint">(optional, for stats)</span></span><input class="ctl mono" data-f="api_key" type="password" value="" placeholder="${s.has_key ? `Saved ${esc(s.key_hint)} — type to replace` : 'From my.nextdns.io/account'}" autocomplete="off" spellcheck="false"></label>
               <div class="dx-form-act">
                 ${tbtn(I.check, 'Save', { cls: 'dx-primary', attrs: 'data-act="save" aria-label="Save account"' })}
-                ${ibtn(I.trash, 'Clear slot', { cls: 'dx-danger', attrs: 'data-act="clear"', disabled: !s.configured })}
+                ${s.configured
+                  ? ibtn(I.trash, 'Delete account', { cls: 'dx-danger', attrs: 'data-act="clear"' })
+                  : tbtn('', 'Cancel', { cls: 'oh-nd-cancel', attrs: 'data-act="cancel" aria-label="Discard unsaved slot"' })}
               </div>
             </div>
           </details>`;
-      }).join('');
+      };
+      const showFirstEmpty = !configuredSlots.length;
+      const slotHtml = [
+        ...configuredSlots.map((s) => renderSlot(s, false)),
+        ...emptySlots.map((s, i) => renderSlot(s, !(showFirstEmpty && i === 0))),
+      ].join('');
+      const freeStart = emptySlots.length - (showFirstEmpty ? 1 : 0);
+      const addBackupBtn = emptySlots.length
+        ? `<button type="button" class="btn sm oh-nd-add" id="nd-add-slot"${freeStart <= 0 ? ' hidden' : ''}>${ic('plus')} Add backup account (${freeStart} slot${freeStart === 1 ? '' : 's'} free)</button>`
+        : '';
 
       const activeLine = nd.configured
         ? `<span>Active: <b>${esc(nd.active_label)}</b></span><code class="dx-chip">https://dns.nextdns.io/${esc(nd.active_profile)}</code>`
-        : '<span>Not configured. Add a Profile ID, then apply.</span>';
+        : '<span>Not configured yet. Add a Profile ID, then click Apply NextDNS.</span>';
 
       const ndBody = `
-          <p class="dx-lead">NextDNS filters ads and trackers in the cloud, so no VPS is needed. Save up to 5 free-tier accounts and pick the one the router uses. Each Profile ID has 6 characters and comes from your NextDNS dashboard.</p>
-          ${guard ? `<div class="dx-note">${I.lock}<div>Your VPS AdGuard is in control, so <b>Apply NextDNS</b> stays locked. Saving accounts and choosing an active slot do not touch AdGuard or DNS caching. Once NextDNS is turned on by a user without AdGuard, local DNS caching turns on automatically to reduce repeated queries against the 300,000/month free limit.</div></div>` : ''}
-          <div class="dx-slots">${slotHtml}</div>
+          <p class="dx-lead">Cloud ad &amp; tracker blocking with no extra hardware. Save up to 5 free-tier accounts and choose which one is active.</p>
+          <div class="dx-slots">${slotHtml}${addBackupBtn}</div>
           <div class="dx-foot">
             <div class="dx-foot-act">
               ${tbtn(I.shieldCheck, 'Apply NextDNS', { cls: 'dx-primary', attrs: 'id="nd-apply"', disabled: guard || !nd.configured })}
               ${active !== 'isp' ? ibtn(I.stop, 'Disable / Stop', { cls: 'dx-danger', attrs: 'id="nd-disable"', disabled: guard, tip: guard ? lockTip : 'Disable / Stop' }) : ''}
             </div>
             <div class="dx-active">${activeLine}</div>
-            <p class="dx-foot-hint">${st.doh_installed ? 'The encrypted DNS helper is installed. Local dnsmasq caching turns on only when you apply NextDNS, so repeated lookups do not spend your free quota.' : 'The encrypted DNS helper is not installed. Apply tries to install it; if that fails, your current DNS stays unchanged.'}</p>
+            <p class="dx-foot-hint">${st.doh_installed ? 'Local DNS caching turns on automatically with NextDNS to save your monthly quota.' : 'Encrypted DNS helper will be installed when you apply NextDNS.'}</p>
           </div>`;
-
-      // ---- Current DNS: stacked value so the upstream never crowds the label ----
-      const upstreamVal = `<div class="dx-v stack">
-            <div class="dx-v-line"><code class="dx-code">${esc(st.upstream || 'Automatic from ISP')}</code></div>
-            <div class="dx-v-line">${st.doh_url ? `${bd('Encrypted', 'good')}<code class="dx-chip">${esc(st.doh_url)}</code>` : bd('Plain DNS')}</div>
-          </div>`;
-      const currentBody = `<div class="dx-kvs">
-          ${kv('Active preset', `<b>${esc(presetName)}</b>`)}
-          <div class="dx-kv"><div class="dx-k">Router upstream</div>${upstreamVal}</div>
-        </div>`;
 
       const advBody = `<div class="dx-kvs">
+          ${kv('Active preset', `<b>${esc(presetName)}</b>`)}
+          ${kv('Router upstream', `<code class="dx-code">${esc(st.upstream || 'Automatic from ISP')}</code>`)}
+          ${kv('Encrypted DNS (DoH)', st.doh_url ? `${bd('Encrypted', 'good')} <code class="dx-chip">${esc(st.doh_url)}</code>` : bd('Plain DNS'))}
           ${kv('Encrypted DNS proxy', st.doh_installed ? bd('Installed', 'good') : bd('Not installed'))}
           ${kv('Local block lists', st.adblock_installed ? bd('Installed', 'good') : bd('Not installed'))}
           ${kv('dnsmasq noresolv', `<code class="dx-code">${esc(st.noresolv ?? '0')}</code>`)}
@@ -153,7 +168,7 @@ export function registerDnsPages(register) {
           ${kv('AdGuard DNS watchdog', `${st.wg_watchdog ? bd('Running', 'good') : bd('Stopped')}<span class="dx-grow"></span>${ibtn(I.reset, 'Restart AdGuard DNS watchdog', { cls: 'dx-quiet', attrs: 'id="dns-resume"' })}`)}
         </div>`;
 
-      // ---- AdGuard Home: Local on router vs VPS / WireGuard ----
+      // ---- AdGuard Home: honest auto-detected label (This Router / LAN Node / VPS over VPN) ----
       const adgRaw = st.adguard && typeof st.adguard === 'object' ? st.adguard : {};
       const adgMode = adgRaw.mode === 'vps' ? 'vps' : 'local';
       const adgLocalHost = adgRaw.local_host || (adgMode === 'local' ? adgRaw.host : '') || '127.0.0.1';
@@ -161,12 +176,14 @@ export function registerDnsPages(register) {
       const adgPort = Number(adgRaw.port) || ((adgMode === 'vps' || (adgLocalHost && adgLocalHost !== '127.0.0.1')) ? 53 : 5335);
       const adgAdmin = adgRaw.admin_url || '';
       const adgActive = Boolean(adgRaw.active || st.adguard_active);
+      const activeAdgHost = (adgMode === 'vps' ? adgHost : adgLocalHost) || '127.0.0.1';
+      const hostKindLabel = activeAdgHost === '127.0.0.1' ? 'This Router' : (isLanIp(activeAdgHost) ? 'LAN Node' : 'VPS / WireGuard');
       const adgLocalIsLan = Boolean(adgRaw.local_lan || (adgLocalHost && adgLocalHost !== '127.0.0.1'));
       const adgLocalBadge = adgLocalIsLan
         ? (adgRaw.reachable ? bd('Reachable', 'good') : bd('Unreachable', 'warn'))
         : (adgRaw.local_running ? bd('Running', 'good')
           : adgRaw.local_installed ? bd('Installed, stopped', 'warn')
-            : adgMode === 'vps' ? bd('Optional (VPS active)') : bd('Not installed', 'warn'));
+            : adgMode === 'vps' ? bd('Optional') : bd('Not installed', 'warn'));
       const vpsCfg = Boolean(adgHost || adgRaw.vps_configured);
       const adgVpsBadge = !vpsCfg
         ? bd('Not configured', 'warn')
@@ -178,49 +195,93 @@ export function registerDnsPages(register) {
         : '<span class="hint">Set the admin address to get a link.</span>';
 
       const adgBody = `
-          <p class="dx-lead">Use AdGuard Home on this router, on a local LAN node (e.g. <code>192.168.1.2</code>), or on your VPS over WireGuard. Pick one mode, fill in the fields, then save.</p>
-          ${adgActive ? `<div class="dx-note">${I.lock}<div>AdGuard Home is active. You can still switch directly to any other DNS provider above at any time.</div></div>` : ''}
-          ${seg('data-adg-mode', [['local', 'Local / LAN node'], ['vps', 'VPS / WireGuard']], adgMode)}
+          <p class="dx-lead">Run AdGuard Home on this router, another home device, or a remote VPS over WireGuard.</p>
+          ${seg('data-adg-mode', [['local', 'Local / LAN node'], ['vps', 'Remote / VPN']], adgMode)}
           <div data-adg-pane="local"${adgMode === 'local' ? '' : ' hidden'}>
-            <p class="dx-mode"><b>Local / LAN node.</b> Enter <code>127.0.0.1</code> if AdGuard Home runs on this router, or your LAN node IP (like <code>192.168.1.2</code>) if it runs on another router/device. Per-device LAN access is controlled from <a href="#adguard-lan">Device DNS Filter</a>.</p>
-            <div class="dx-form">
-              <label class="dx-field wide"><span>Local AdGuard IP <span class="hint">127.0.0.1 or LAN node (e.g. 192.168.1.2)</span></span><input class="ctl mono" data-adg="local_host" type="text" value="${esc(adgLocalHost)}" placeholder="192.168.1.2" autocomplete="off" spellcheck="false"></label>
-              <label class="dx-field"><span>AdGuard DNS port <span class="hint">53 for LAN node, 5335 on-router</span></span><input class="ctl mono" data-adg="port" type="number" min="1" max="65535" value="${esc(String(adgPort))}"></label>
-              <div class="dx-field dx-stat"><span>Local status</span><div class="dx-v">${adgLocalBadge}</div></div>
+            <div class="oh-adg-inline-stat">${adgLocalBadge}<span class="hint">127.0.0.1 for this router, or a LAN IP (port 53). Manage devices in <a href="#adguard-lan">Device DNS Filter</a>.</span></div>
+            <div class="oh-adg-row2">
+              <label class="dx-field"><span>AdGuard IP</span><input class="ctl mono" data-adg="local_host" type="text" value="${esc(adgLocalHost)}" placeholder="127.0.0.1" autocomplete="off" spellcheck="false"></label>
+              <label class="dx-field oh-port-f"><span>Port</span><input class="ctl mono" data-adg="port" type="number" min="1" max="65535" value="${esc(String(adgPort))}"></label>
             </div>
           </div>
           <div data-adg-pane="vps"${adgMode === 'vps' ? '' : ' hidden'}>
-            <p class="dx-mode"><b>VPS / WireGuard.</b> The router uses an AdGuard Home that runs on your VPS, reached through the WireGuard tunnel (<code>wg_vps</code>). Configure the tunnel in <a href="#vpn">VPN &amp; Tailscale</a>. Nothing is installed on the router, and the WireGuard failover stays on.</p>
-            <div class="dx-form">
-              <label class="dx-field wide"><span>AdGuard DNS IP or hostname <span class="hint">the AdGuard Home address inside WireGuard</span></span><input class="ctl mono" data-adg="host" type="text" value="${esc(adgHost)}" placeholder="10.x.x.x" autocomplete="off" spellcheck="false"></label>
-              <label class="dx-field"><span>DNS port</span><input class="ctl mono" data-adg="port" type="number" min="1" max="65535" value="${esc(String(adgPort))}"></label>
-              <div class="dx-field dx-stat"><span>VPS status</span><div class="dx-v">${adgVpsBadge}<span class="hint">${esc(adgRaw.wg_iface || 'wg_vps')}</span></div></div>
+            <div class="oh-adg-inline-stat">${adgVpsBadge}<span class="hint">${isLanIp(adgHost) ? 'LAN node detected' : `Via ${esc(adgRaw.wg_iface || 'wg_vps')} (${`<a href="#vpn">VPN</a>`})`} · auto-failover enabled.</span></div>
+            <div class="oh-adg-row2">
+              <label class="dx-field"><span>AdGuard IP or hostname</span><input class="ctl mono" data-adg="host" type="text" value="${esc(adgHost)}" placeholder="10.x.x.x or LAN IP" autocomplete="off" spellcheck="false"></label>
+              <label class="dx-field oh-port-f"><span>Port</span><input class="ctl mono" data-adg="port" type="number" min="1" max="65535" value="${esc(String(adgPort))}"></label>
             </div>
           </div>
-          <div class="dx-form dx-admin">
-            <label class="dx-field"><span>Admin address <span class="hint">optional, both modes — used for the Open admin link</span></span><input class="ctl" data-adg="admin" type="url" value="${esc(adgAdmin)}" placeholder="http://192.168.1.1:3000" autocomplete="off" spellcheck="false"></label>
-            <div class="dx-field dx-linkcell"><div class="dx-v">${/^https?:\/\//i.test(adgAdmin) ? adgAdminLink : '<span class="hint">Enter the AdGuard Home admin address to get an Open admin link.</span>'}</div></div>
-          </div>
+          <label class="dx-field" style="margin-top:12px"><span>Admin dashboard URL <span class="hint">(optional)</span></span>
+            <div class="oh-adg-admin-row">
+              <input class="ctl" data-adg="admin" type="url" value="${esc(adgAdmin)}" placeholder="http://router-ip:3000" autocomplete="off" spellcheck="false">
+              ${/^https?:\/\//i.test(adgAdmin) ? adgAdminLink : ''}
+            </div>
+          </label>
           <div class="dx-foot">
             <div class="dx-foot-act is-stack">
-              ${tbtn(I.check, 'Save AdGuard setup', { attrs: 'data-adg-save' })}
-              ${tbtn(I.shieldCheck, 'Use this AdGuard', { cls: 'dx-primary', attrs: 'data-adg-apply' })}
+              ${tbtn(I.check, 'Save settings', { attrs: 'data-adg-save' })}
+              ${tbtn(I.shieldCheck, adgActive ? 'Re-apply AdGuard' : 'Save & Apply', { cls: 'dx-primary', attrs: 'data-adg-apply' })}
             </div>
-            <p class="dx-foot-hint">Local mode expects AdGuard Home installed on this router. VPS mode installs nothing; it points dnsmasq at the address you enter and keeps the WireGuard failover. Apply switches the router DNS to it.</p>
           </div>`;
 
-      el.innerHTML = `<div class="secwrap wf2 dnsx">${head('DNS & Ad Blocking', 'Switch directly between any DNS provider anytime. AdGuard Home works locally, on a LAN node (192.168.1.2), or over WireGuard.', 'Security')}
+      // ---- Single crisp top live status card (merges active AdGuard banner + Current DNS) ----
+      const statusSummary = `<div class="oh-dns-hero">
+          <div class="oh-dns-hero-l">
+            <div class="dx-ico oh-dx-brand">${BRAND[active] || ic('globe')}</div>
+            <div>
+              <div class="oh-dns-hero-t"><b>${esc(presetName)}</b>${active === 'adguard-home' ? ` ${bd(hostKindLabel, 'acc')}` : ''} ${bd(st.doh_url ? 'Encrypted (DoH)' : (active === 'isp' ? 'Unfiltered' : 'Active'), active === 'isp' ? '' : 'good')}</div>
+              <div class="hint" style="margin:2px 0 0">${adgActiveNow ? `Server <span class="mono">${esc(activeAdgHost)}:${esc(String(adgPort))}</span> · ` : ''}Failover: <b>AdGuard → NextDNS → ISP</b></div>
+            </div>
+          </div>
+          <div class="oh-dns-hero-r">
+            ${adgActiveNow ? `<a class="btn sm" href="#adguard-lan">${ic('users')} Device DNS Filter</a><button type="button" class="btn sm" id="dns-pause" title="Pause AdGuard DNS watchdog">${I.pause} Pause</button>` : `<a class="btn sm" href="#adguard-lan">${ic('users')} Device DNS Filter</a>`}
+          </div>
+        </div>`;
+
+      el.innerHTML = `<div class="secwrap wf2 dnsx">${head('DNS & Ad Blocking', 'One-click ad blocking and private DNS. Switch providers anytime — works on any OpenWrt router.', 'Security')}
         ${!hasHelper ? panel('DNS status fallback', '<p class="hint sx-inline">Live jiohome.dns_status helper was unavailable; showing current configuration state and controls.</p>') : ''}
-        ${adgActiveNow ? panel(adgMode === 'local' ? 'AdGuard Home (Local / LAN node) is active' : 'AdGuard Home (VPS) is active', `
-          <p class="dx-lead">Click any preset below (or <b>Apply NextDNS</b>) to switch DNS right away. Your per-device LAN list stays saved in Device DNS Filter.</p>
-          ${kv('Active server', `<code class="dx-code">${esc((adgMode === 'local' ? adgLocalHost : adgHost) || '127.0.0.1')}:${esc(String(adgPort))}</code>`)}
-          ${kv('Controls', `<div class="dx-pause-row"><a class="dx-btn" href="#adguard-lan">${I.open}<span>Open Device DNS Filter</span></a>${ibtn(I.pause, 'Pause AdGuard DNS watchdog', { attrs: 'id="dns-pause"', tip: 'Pause AdGuard DNS watchdog' })}</div>`)}
-        `) : ''}
-        ${panel('Choose a DNS preset', `<div class="dx-list">${presetRows}</div>`, bd('Ready', 'good'))}
-        ${panel('AdGuard Home', adgBody, adgActive ? bd('Active', 'good') : adgMode === 'vps' ? bd('VPS / WireGuard') : bd('Local / LAN node'), 'dx-half dx-adg')}
-        ${panel('NextDNS (No VPS Needed)', ndBody, nd.configured ? bd('Configured', 'good') : bd('Not configured'), 'dx-half dx-nd')}
-        ${panel('Current DNS', currentBody, '', 'dx-half dx-cur')}
-        ${adv('Advanced', advBody, 'dx-half')}</div>`;
+        ${panel('Active DNS', statusSummary)}
+        ${panel('Choose a DNS preset', `<div class="dx-list oh-dx-grid3">${presetRows}</div>`, bd('One-click switch', 'good'))}
+        ${panel('AdGuard Home', adgBody, adgActive ? bd(`Active · ${hostKindLabel}`, 'good') : bd('Setup'), 'dx-half dx-adg')}
+        ${panel('NextDNS', ndBody, nd.configured ? bd(`${configuredSlots.length} / 5 saved`, 'good') : bd('Optional'), 'dx-half dx-nd')}
+        ${adv('Advanced details (upstream, DoH, dnsmasq, watchdog)', advBody)}</div>`;
+
+      const syncAddBtn = () => {
+        const addBtn = el.querySelector('#nd-add-slot');
+        if (!addBtn) return;
+        const left = el.querySelectorAll('.oh-nd-extra[hidden]').length;
+        addBtn.hidden = left <= 0;
+        if (left > 0) addBtn.innerHTML = `${ic('plus')} Add backup account (${left} slot${left === 1 ? '' : 's'} free)`;
+      };
+      const discardDraft = (slotEl) => {
+        if (!slotEl || !slotEl.classList.contains('is-draft') || !slotEl.classList.contains('oh-nd-extra')) return;
+        slotEl.querySelectorAll('input[data-f]').forEach((inp) => { inp.value = ''; });
+        slotEl.open = false;
+        slotEl.hidden = true;
+        syncAddBtn();
+      };
+      el.querySelector('#nd-add-slot')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const next = el.querySelector('.oh-nd-extra[hidden]');
+        if (next) {
+          next.hidden = false;
+          next.open = true;
+          next.querySelector('[data-f="profile"]')?.focus();
+        }
+        syncAddBtn();
+      });
+      // Auto-remove empty unsaved draft slot when user clicks outside it
+      const onDocClick = (ev) => {
+        if (!ctx.alive()) { document.removeEventListener('click', onDocClick); return; }
+        if (ev.target.closest?.('#nd-add-slot')) return;
+        el.querySelectorAll('.oh-nd-extra.is-draft:not([hidden])').forEach((slotEl) => {
+          if (slotEl.contains(ev.target)) return;
+          const hasAny = [...slotEl.querySelectorAll('input[data-f]')].some((inp) => inp.value.trim() !== '');
+          if (!hasAny) discardDraft(slotEl);
+        });
+      };
+      document.addEventListener('click', onDocClick);
+      ctx.onCleanup(() => document.removeEventListener('click', onDocClick));
 
       el.querySelector('#dns-pause')?.addEventListener('click', async (e) => {
         const b = e.currentTarget;
@@ -315,6 +376,10 @@ export function registerDnsPages(register) {
             busyOff(b);
             toast(`Failed: ${err.message}`);
           }
+        });
+        box.querySelector('[data-act="cancel"]')?.addEventListener('click', () => {
+          if (box.classList.contains('oh-nd-extra')) discardDraft(box);
+          else { box.querySelectorAll('input[data-f]').forEach((inp) => { inp.value = ''; }); box.open = false; }
         });
         box.querySelector('[data-act="clear"]')?.addEventListener('click', () => {
           confirmModal(`Clear NextDNS account ${slot}?`, 'The saved Profile ID and API key for this slot are removed from the router. Other slots stay as they are.', 'Clear slot', true, async () => {

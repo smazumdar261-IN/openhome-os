@@ -13,13 +13,15 @@ const flagOff = (v) => v === false || v === 0 || ['0', 'off', 'false', 'disabled
 // panel() with a leading icon in the title (same markup otherwise)
 const ipanel = (icon, title, body, right = '', cls = '') => panel(title, body, right, cls).replace('<h2>', `<h2>${ic(icon)}`);
 import { safeCall, safeUci, fetchSnapshot, getMeshNodeState, nodeLockBadge, getPollingProfile } from './shared.js?v=19';
-import { createLiveChart } from './livechart.js?v=1';
+import { createLiveChart } from './livechart.js?v=4';
+import { deviceIconSvg } from './icons.js?v=6';
+import { rj45SocketSvg } from './rj45.js?v=2';
 
 // Last known WAN rate, per browser tab. Kills the 0 Mbps flash on reload and on
 // a route switch, while a real delta is still being measured.
 const OV_RATE_KEY = 'jio-ov-rate-v1';
 const OV_RATE_MS = 45000;
-const MEASURING = 'Measuring…';
+const MEASURING = '—';
 function readOvRate() {
   try {
     const v = JSON.parse(sessionStorage.getItem(OV_RATE_KEY) || 'null');
@@ -169,11 +171,13 @@ export function registerGeneralPages(register) {
     ctx.onCleanup(() => chart.destroy());
     let prevCpu = null;
     let wanDevName = null;
+    let covBand = 'all';
     // Cache slow/external RPCs (AdGuard VPS, DDNS, net_status) on an adaptive cadence
     // (auto-tuned by hardware tier / Administration → Polling Profile).
     let lastSlowTs = 0;
-    let slowCache = { adgOv: null, adgLan: null, ddnsSt: null, ddnsCfg: null, netRes: null, ndOv: null, netHist: null };
+    let slowCache = { adgOv: null, adgLan: null, ddnsSt: null, ddnsCfg: null, netRes: null, ndOv: null, netHist: null, probes: null, tsSt: null, meshSt: null };
     let mounted = false;
+    let peakRx = 0, peakTx = 0;
     // one shared WAN-rate state updated strictly by rateTick()
     const rate = {
       rx: Number(cachedRate?.rx) || 0,
@@ -193,6 +197,8 @@ export function registerGeneralPages(register) {
       if (curNet.rx < rate.prev.rx || curNet.tx < rate.prev.tx) { rate.prev = curNet; rate.prevTs = ts; return false; }
       rate.rx = (curNet.rx - rate.prev.rx) / dt;
       rate.tx = (curNet.tx - rate.prev.tx) / dt;
+      if (rate.rx > peakRx) peakRx = rate.rx;
+      if (rate.tx > peakTx) peakTx = rate.tx;
       rate.prev = curNet;
       rate.prevTs = ts;
       rate.ready = true;
@@ -211,7 +217,7 @@ export function registerGeneralPages(register) {
       const nowMs = Date.now();
       const pollCfg = getPollingProfile();
       const refreshSlow = lastSlowTs === 0 || (nowMs - lastSlowTs >= pollCfg.slowMs);
-      const [snap, ov, statRes, leasesRes, adgOv, adgLan, ddnsSt, ddnsCfg, netRes, ndOv, netHist] = await Promise.all([
+      const [snap, ov, statRes, leasesRes, adgOv, adgLan, ddnsSt, ddnsCfg, netRes, ndOv, netHist, probesRes, tsSt, meshSt] = await Promise.all([
         fetchSnapshot({ period: 'current' }),
         safeCall('openwrt.services', 'sys_overview'),
         fileRead('/proc/stat').catch(() => null),
@@ -223,10 +229,13 @@ export function registerGeneralPages(register) {
         refreshSlow ? safeCall('jiohome', 'net_status') : Promise.resolve(slowCache.netRes),
         refreshSlow ? safeCall('jiohome', 'nextdns_analytics') : Promise.resolve(slowCache.ndOv),
         refreshSlow ? safeCall('jiohome', 'net_history') : Promise.resolve(slowCache.netHist),
+        refreshSlow ? safeCall('jiohome', 'latency_probes') : Promise.resolve(slowCache.probes),
+        refreshSlow ? safeCall('openwrt.services', 'tailscale_status') : Promise.resolve(slowCache.tsSt),
+        refreshSlow ? safeCall('openwrt.services', 'mesh_status') : Promise.resolve(slowCache.meshSt),
       ]);
       if (refreshSlow) {
         lastSlowTs = Date.now();
-        slowCache = { adgOv, adgLan, ddnsSt, ddnsCfg, netRes, ndOv, netHist };
+        slowCache = { adgOv, adgLan, ddnsSt, ddnsCfg, netRes, ndOv, netHist, probes: probesRes, tsSt, meshSt };
       }
       const devStatus = snap.devStatus;
       if (!ctx.alive()) return;
@@ -266,9 +275,25 @@ export function registerGeneralPages(register) {
       const natMax = Number(ov?.nat?.max || 32768);
       const natPct = Math.min(100, Math.round((natCount / Math.max(1, natMax)) * 100));
 
-      const onlineClients = snap.clients.filter((c) => c.online);
-      const blockedCnt = snap.clients.filter((c) => c.blocked).length;
-      const totMeasured = snap.clients.reduce((a, c) => a + c.totalBytes, 0);
+      // Dynamically exclude mesh nodes (c.meshNode + live mesh_status.nodes[]) so Overview matches Client Monitor
+      const ovMeshMacs = new Set();
+      const ovMeshIps = new Set();
+      for (const n of Array.isArray(meshSt?.nodes) ? meshSt.nodes : []) {
+        if (!n || typeof n !== 'object') continue;
+        const mm = String(n.mac || '').trim().toUpperCase();
+        const mip = String(n.ip || '').trim();
+        if (mm) ovMeshMacs.add(mm);
+        if (mip) ovMeshIps.add(mip);
+      }
+      const realClients = snap.clients.filter((c) => {
+        if (!c || c.meshNode) return false;
+        const mm = String(c.mac || '').trim().toUpperCase();
+        const mip = String(c.ip || '').trim();
+        return !((mm && ovMeshMacs.has(mm)) || (mip && ovMeshIps.has(mip)));
+      });
+      const onlineClients = realClients.filter((c) => c.online);
+      const blockedCnt = realClients.filter((c) => c.blocked).length;
+      const totMeasured = realClients.reduce((a, c) => a + c.totalBytes, 0);
 
       const wanIpObj = snap.wan?.['ipv4-address']?.[0];
       const wanIp = wanIpObj?.address ? `${wanIpObj.address}/${wanIpObj.mask ?? 24}` : '—';
@@ -331,8 +356,8 @@ export function registerGeneralPages(register) {
       // 1. Top 4 Hero Strip (named tiles allow in-place updates without replacing the live speed tile)
       const tileNet = isMeshNode
         ? `<div class="k ov-k-mesh"><span class="ov-k-l">${ic('globe')}Internet</span><span class="ov-mesh-pill ${meshKind === 'lan' ? 'lan' : 'wifi'}" title="${esc(meshPillTxt)} backhaul">${esc(meshPillTxt)}</span></div><div class="v"><span id="ov-net-state">${bd('Connected', 'good')}</span> <span class="mono ov-node-ip">${esc(nodeIp)}</span></div><div class="m ov-note-1l" id="ov-net-note" title="${esc(meshUpstreamNote)}">${esc(meshUpstreamNote)}</div>`
-        : `<div class="k">${ic('globe')}Internet</div><div class="v"><span id="ov-net-state">${bd(netText, netSev)}</span> <span class="mono" style="font-size:15px">${esc(wanIpObj?.address || '—')}</span></div><div class="m" id="ov-net-note">${esc(netNote)} · ${esc(String(snap.wan?.proto || 'dhcp').toUpperCase())}${wanUp ? ` · ${fmtDur(snap.wan?.uptime || snap.sysinfo?.uptime)}` : ''}</div>`;
-      const tileSys = `<div class="k">${ic('chip')}${esc(snap.board.modelClean)}</div><div class="v">${esc(snap.board.osClean.split(' ')[0] || 'OpenHome')} ${ov?.cpu?.temp_c != null ? bd(`${Number(ov.cpu.temp_c).toFixed(1)}${NB}°C`, Number(ov.cpu.temp_c) > 75 ? 'warn' : 'good') : ''}</div><div class="m">Up ${fmtDur(snap.sysinfo?.uptime)} · Load ${cpuPct}%</div>`;
+        : `<div class="k">${ic('globe')}Internet</div><div class="v"><span id="ov-net-state">${bd(netText, netSev)}</span> <span class="mono" style="font-size:15px">${esc(wanIpObj?.address || '—')}</span></div><div class="m" id="ov-net-note">${esc(netNote)}</div>`;
+      const tileSys = `<div class="k">${ic('chip')}${esc(snap.board.modelClean)}</div><div class="v">${esc(snap.board.osClean.split(' ')[0] || 'OpenHome')} ${ov?.cpu?.temp_c != null ? bd(`${Number(ov.cpu.temp_c).toFixed(1)}${NB}°C`, Number(ov.cpu.temp_c) > 75 ? 'warn' : 'good') : ''}</div><div class="m">Up ${fmtDur(snap.sysinfo?.uptime)}</div>`;
       const wifiSub = isMeshNode
         ? (syncOk
           ? `<div class="m ov-note-1l" title="${esc(syncTip)}">In sync with ${esc(meshMainIp)}</div>`
@@ -386,10 +411,12 @@ export function registerGeneralPages(register) {
       const portCards = ovPorts.map((p) => {
         const up = Boolean(p.up || (Number(p.speed) > 0));
         const isWan = p.role === 'wan';
-        const spd = Number(p.speed) >= 1000 ? `${(Number(p.speed) / 1000).toFixed(Number(p.speed) % 1000 === 0 ? 0 : 1)}${NB}Gbps` : Number(p.speed) > 0 ? `${p.speed}${NB}Mbps` : 'Up';
-        return `<div class="ov-port ${up ? (isWan ? 'wan-up' : 'lan-up') : ''}">
-          <div class="ov-port-n">${esc(p.name || 'PORT')}</div>
-          <div class="ov-port-s">${up ? esc(spd) : 'No link'}</div>
+        const spdNum = Number(p.speed) || 0;
+        const is100 = up && spdNum > 0 && spdNum < 1000;
+        const spd = spdNum >= 1000 ? `${(spdNum / 1000).toFixed(spdNum % 1000 === 0 ? 0 : 1)}${NB}Gbps` : spdNum > 0 ? `${spdNum}${NB}Mbps` : 'Up';
+        const tip = !up ? 'Disconnected' : is100 ? `${spd} — green & orange blinking` : `${spd} — green blinking`;
+        return `<div class="ov-port oh-ov-rj ${up ? (isWan ? 'wan-up' : 'lan-up') : ''}${is100 ? ' s100' : ''}" title="${esc(tip)}">
+          <div class="oh-ov-rj-l">${rj45SocketSvg({ up, speed: spdNum, cls: 'oh-rj45-ov' })}<div class="oh-ov-rj-t"><div class="ov-port-n">${esc(p.name || 'PORT')}</div><div class="ov-port-s">${up ? esc(spd) : 'No link'}</div></div></div>
           <div class="ov-port-io mono"><span class="nw">↑ ${fmtBytes(p.tx_bytes || 0)}</span><span class="nw">↓ ${fmtBytes(p.rx_bytes || 0)}</span></div>
         </div>`;
       }).join('');
@@ -482,9 +509,8 @@ export function registerGeneralPages(register) {
         ['Processor', esc(snap.board.system || `${cores} cores`)],
         ['Platform', `<span class="mono">${esc(snap.board.release?.target || '—')}</span>`],
         ['Firmware version', `<span class="mono">${esc(snap.board.osClean)}</span>`],
-        ['Kernel / Temp', `<span class="mono">${esc(snap.board.kernel || '—')}</span> · ${ov?.cpu?.temp_c != null ? bd(`${Number(ov.cpu.temp_c).toFixed(1)}${NB}°C`, Number(ov.cpu.temp_c) > 75 ? 'warn' : 'good') : '—'}`],
+        ['Kernel', `<span class="mono">${esc(snap.board.kernel || '—')}</span>`],
         ['System time', snap.sysinfo?.localtime ? new Date(snap.sysinfo.localtime * 1000).toLocaleString() : '—'],
-        ['Uptime', fmtDur(snap.sysinfo?.uptime)],
       ]), '', 'ov-info');
 
       const cpuPanel = ipanel('pulse', 'CPU Usage', `
@@ -797,26 +823,18 @@ export function registerGeneralPages(register) {
       const soState = !soRunning ? 'stopped' : (['cool', 'warm', 'hot'].includes(soRaw) ? soRaw : 'cool');
       const soLabel = { cool: 'Cool', warm: 'Warm', hot: 'Hot', stopped: 'Stopped' }[soState];
       const soTone = { cool: 'good', warm: 'warn', hot: 'crit', stopped: '' }[soState];
-      const soTemp = so.max_temp_c != null && Number.isFinite(Number(so.max_temp_c)) && Number(so.max_temp_c) > 0 ? Number(so.max_temp_c) : null;
       const soGovRaw = so.cpu_governor != null ? String(so.cpu_governor).trim() : '';
       const soGov = soGovRaw && soGovRaw.toUpperCase() !== 'N/A' ? soGovRaw : 'fixed';
-      const soAvailKb = Number(so.mem_avail_kb);
-      const soTotalKb = Number(so.mem_total_kb);
-      const soMemTxt = Number.isFinite(soAvailKb) && soAvailKb > 0
-        ? `${fmtBytes(soAvailKb * 1024)}${Number.isFinite(soTotalKb) && soTotalKb > 0 ? ` (${Math.round((soAvailKb / soTotalKb) * 100)}% free)` : ''}`
-        : '—';
       const soPressure = Number(so.mem_pressure) === 1 ? 'High' : 'Normal';
       const sysoptPanel = ipanel('pulse', 'System Optimizer', `
         <div class="ov-dns-kv">
           <div class="kv"><span class="l">Thermal</span><span class="r">${bd(soLabel, soTone)}</span></div>
-          <div class="kv"><span class="l">Peak temp</span><span class="r">${soTemp != null ? bd(`${soTemp}${NB}°C`, soTemp > 75 ? 'crit' : soTemp > 60 ? 'warn' : 'good') : '—'}</span></div>
           <div class="kv"><span class="l">Governor</span><span class="r mono">${esc(soGov)}</span></div>
           <div class="kv"><span class="l">Pressure</span><span class="r">${bd(soPressure, Number(so.mem_pressure) === 1 ? 'warn' : 'good')}</span></div>
-          <div class="kv"><span class="l">MemAvailable</span><span class="r">${esc(soMemTxt)}</span></div>
         </div>
         <div class="acts2" style="margin-top:10px">
           <a class="btn sm pill" href="#processes">${ic('chip')} Processes</a>
-          <a class="btn sm pill" href="#log">${ic('file')} System Log</a>
+          <a class="btn sm pill" href="#hardware">${ic('chip')} Hardware</a>
         </div>
       `, bd(soRunning ? `Running - ${soLabel}` : 'Stopped', soRunning ? soTone : 'warn'), 'ov-sysopt');
 
@@ -899,25 +917,159 @@ export function registerGeneralPages(register) {
           ? `${nodeBadgeHtml} <button type="button" class="btn sm pill is-node-locked" disabled aria-disabled="true" title="${esc(lockTip)}">${ic('lock')} Wi-Fi settings</button>`
           : `<a class="btn sm pill" href="#wifi-24">Wi-Fi settings</a>`
       );
+      const portsHtml = ipanel('repeat', 'Ethernet Ports', `<div class="ov-ports">${portCards || '<div class="empty">No physical ports reported.</div>'}</div><div class="ov-lan6">${lan6Body}</div>`, '', 'ov-balance');
+      // Line health bar + 5-target latency probes (embedded directly inside the existing Internet card — zero duplicate cards!)
+      const histAll = Array.isArray(netHist?.samples) ? netHist.samples : [];
+      const histOutAll = Array.isArray(netHist?.outages) ? netHist.outages : [];
+      const okSamples = histAll.filter((s) => s.reachable && s.ok).length;
+      const healthPct = histAll.length ? `${((okSamples / histAll.length) * 100).toFixed(2)}%` : (wanUp && netReach ? '100.00%' : '—');
+      const healthSlices36 = (histAll.length ? histAll.slice(-36) : []).map((s) => {
+        const cls = (!s.reachable || !s.ok) ? 'down' : (!s.dns_ok ? 'dns' : (s.latency_ms <= 40 ? 'ok' : (s.latency_ms <= 100 ? 'mid' : 'warn')));
+        return `<i class="${cls}" title="${esc(s.latency_ms ? `${s.latency_ms} ms` : 'timeout')}"></i>`;
+      }).join('') || `<i class="${wanUp ? (netReach ? 'ok' : 'warn') : 'down'}"></i>`;
+      const probeList = Array.isArray(probesRes?.probes) && probesRes.probes.length
+        ? probesRes.probes
+        : [
+            { id: 'gw', label: 'Gateway', latency_ms: null },
+            { id: 'adguard', label: 'AdGuard', latency_ms: null },
+            { id: 'cloudflare', label: 'Cloudflare', latency_ms: null },
+            { id: 'google', label: 'Google', latency_ms: null },
+            { id: 'quad9', label: 'Quad9', latency_ms: null },
+          ];
+      const probeIcon = (pid) => {
+        if (pid === 'gw') return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 16.5h.01M11 16.5h.01M8 13V8M16 13V8M6.5 5.5a7.5 7.5 0 0 1 11 0"/></svg>`;
+        if (pid === 'adguard') return `<svg viewBox="0 0 24 24"><path fill="#68bc71" d="M12 2.5 4.5 5.8v5.5c0 4.8 3.2 9.1 7.5 10.2 4.3-1.1 7.5-5.4 7.5-10.2V5.8L12 2.5Z"/><path fill="#fff" d="m10.7 15.8-3.2-3.2 1.2-1.2 2 2 4.6-4.6 1.2 1.2-5.8 5.8Z"/></svg>`;
+        if (pid === 'nextdns') return `<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5" fill="#007aff"/><path fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" d="M8.5 15.5v-7l7 7v-7"/></svg>`;
+        if (pid === 'cloudflare') return `<svg viewBox="0 0 24 24" fill="#f38020"><path d="M16.6 18H7.2a4.2 4.2 0 0 1-.8-8.3A5.5 5.5 0 0 1 17 10.6a3.7 3.7 0 0 1-.4 7.4Z"/></svg>`;
+        if (pid === 'google') return `<svg viewBox="0 0 24 24"><path fill="#4285F4" d="M21.8 12.2c0-.7-.1-1.4-.2-2H12v3.9h5.5a4.7 4.7 0 0 1-2 3.1v2.6h3.3c1.9-1.8 3-4.4 3-7.6Z"/><path fill="#34A853" d="M12 22c2.7 0 5-.9 6.7-2.4l-3.3-2.6c-.9.6-2 1-3.4 1-2.6 0-4.9-1.8-5.7-4.2H2.9v2.7A10 10 0 0 0 12 22Z"/><path fill="#FBBC05" d="M6.3 13.8a6 6 0 0 1 0-3.6V7.5H2.9a10 10 0 0 0 0 9l3.4-2.7Z"/><path fill="#EA4335" d="M12 6c1.5 0 2.8.5 3.9 1.5l2.9-2.9A10 10 0 0 0 2.9 7.5l3.4 2.7C7.1 7.8 9.4 6 12 6Z"/></svg>`;
+        if (pid === 'quad9') return `<svg viewBox="0 0 24 24"><path fill="#1e88e5" d="M12 2.5 4.5 5.8v5.7c0 4.6 3.2 8.9 7.5 10 4.3-1.1 7.5-5.4 7.5-10V5.8L12 2.5Z"/><text x="12" y="15.8" text-anchor="middle" font-size="9.5" font-weight="800" fill="#fff">9</text></svg>`;
+        if (pid === 'meta') return `<svg viewBox="0 0 24 24" fill="none" stroke="#0668e1" stroke-width="2.1"><path d="M4 15c0-4 2.5-7 5-7 2 0 3.2 2 5 5 1.8 3 3 3 4 3 1.5 0 2-1.5 2-3s-1-4-3-4c-2 0-3.2 2-5 5s-3 3-4.5 3C5 17 4 16 4 15Z"/></svg>`;
+        if (pid === 'telegram') return `<svg viewBox="0 0 24 24" fill="#26a5e4"><path d="M21 4 3.6 10.8c-1.2.5-1.2 1.2-.2 1.5l4.4 1.4 10.2-6.4c.5-.3.9-.1.5.2l-8.3 7.5-.3 4.6c.4 0 .6-.2.9-.4l2.2-2.1 4.5 3.3c.8.5 1.4.2 1.6-.8L22 5.4c.3-1.2-.4-1.7-1-1.4Z"/></svg>`;
+        if (pid === 'apple') return `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M16.7 12.8c0-2.1 1.7-3.1 1.8-3.2-1-1.5-2.5-1.7-3.1-1.7-1.3-.1-2.5.8-3.2.8s-1.7-.8-2.8-.8c-1.4 0-2.7.8-3.5 2.1-1.5 2.6-.4 6.5 1.1 8.6.7 1 1.6 2.2 2.7 2.1 1.1 0 1.5-.7 2.8-.7s1.7.7 2.8.7c1.2 0 1.9-1 2.6-2.1.8-1.2 1.2-2.4 1.2-2.5 0 0-2.4-.9-2.4-3.2ZM14.6 6.4c.6-.7 1-1.7.9-2.7-.9 0-2 .6-2.6 1.3-.6.6-1.1 1.7-.9 2.6 1 .1 2-.5 2.6-1.2Z"/></svg>`;
+        if (pid === 'microsoft') return `<svg viewBox="0 0 24 24"><rect x="3" y="3" width="8.5" height="8.5" fill="#f25022"/><rect x="12.5" y="3" width="8.5" height="8.5" fill="#7fba00"/><rect x="3" y="12.5" width="8.5" height="8.5" fill="#00a4ef"/><rect x="12.5" y="12.5" width="8.5" height="8.5" fill="#ffb900"/></svg>`;
+        return `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-3.2 19.5c.5.1.7-.2.7-.5v-1.7c-2.8.6-3.4-1.3-3.4-1.3-.5-1.1-1.1-1.4-1.1-1.4-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.5 2.3 1.1 2.9.8.1-.6.3-1.1.6-1.3-2.2-.3-4.6-1.1-4.6-4.9 0-1.1.4-2 1-2.7-.1-.2-.4-1.3.1-2.6 0 0 .8-.3 2.7 1a9.4 9.4 0 0 1 5 0c1.9-1.3 2.7-1 2.7-1 .5 1.3.2 2.4.1 2.6.6.7 1 1.6 1 2.7 0 3.8-2.4 4.6-4.6 4.9.4.3.7.9.7 1.8v2.7c0 .3.2.6.7.5A10 10 0 0 0 12 2Z"/></svg>`;
+      };
+      const probesHtml = `<div class="oh-probe-row">${probeList.map((p) => {
+        const ms = typeof p.latency_ms === 'number' && Number.isFinite(p.latency_ms) ? p.latency_ms : null;
+        const tone = p.lost ? 'bad' : ms == null ? '' : ms < 120 ? 'ok' : ms < 300 ? 'warn' : 'bad';
+        const txt = p.lost ? 'Timeout' : ms != null ? `${ms < 10 ? ms.toFixed(1) : Math.round(ms)}ms` : '—';
+        return `<div class="oh-probe-item ${tone}" title="${esc(`${p.label}${p.host ? ` (${p.host})` : ''}`)}"><span class="oh-probe-ic">${probeIcon(p.id)}</span><span class="lbl">${esc(p.label)}</span><b class="${tone}">${esc(txt)}</b></div>`;
+      }).join('')}</div>`;
+      const tierNow = String(netRes?.dns_tier || '').toLowerCase();
+      const dnsHopState = !netKnown ? '' : (netDnsOk ? (tierNow === 'adguard' || adgActive || tierNow === 'nextdns' || ndActive ? 'acc' : 'on') : 'warn');
+      const dnsHopLabel = tierNow === 'adguard' ? 'AdGuard' : tierNow === 'nextdns' ? 'NextDNS' : tierNow === 'wan' ? 'ISP DNS' : (adgActive ? 'AdGuard' : ndActive ? 'NextDNS' : 'ISP DNS');
+      const inetHopState = !wanUp ? 'bad' : (!netKnown ? '' : (netReach ? 'on' : 'bad'));
+      const pathHops = [
+        { lbl: `${onlineClients.length} Devices`, icon: 'users', cls: onlineClients.length ? 'on' : '' },
+        { lbl: 'Router', icon: 'chip', cls: 'on' },
+        { lbl: dnsHopLabel, icon: 'shield', cls: dnsHopState },
+        { lbl: wanUp && netReach ? 'ISP' : 'Offline', icon: 'globe', cls: inetHopState },
+      ];
+      const reqPathHtml = `<div class="oh-path" role="list" aria-label="Live DNS and internet path" title="DNS failover order: AdGuard Home → NextDNS → ISP DNS (auto-returns to AdGuard when online)">${pathHops.map((h, i) => {
+        const prev = i > 0 ? pathHops[i - 1] : null;
+        const linkCls = !prev ? '' : (h.cls === 'bad' || prev.cls === 'bad' ? 'bad' : (h.cls === 'acc' ? 'acc' : (h.cls === 'on' && prev.cls ? 'on' : '')));
+        return `${i > 0 ? `<div class="oh-path-link ${linkCls}" aria-hidden="true"></div>` : ''}<div class="oh-path-node ${h.cls}" role="listitem"><span class="oh-path-ic">${ic(h.icon)}</span><span>${esc(h.lbl)}</span></div>`;
+      }).join('')}</div>`;
+      const lineHealthInline = `<div class="oh-isp-inline" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line-soft)">
+        <div class="oh-isp-bar-h" style="margin-top:0"><span>Line health <b style="color:${histOutAll.length ? 'var(--warn-ink)' : 'var(--good-ink)'}">${esc(healthPct)}</b></span><a href="#timeline" class="sub" style="text-decoration:none">${histOutAll.length} event${histOutAll.length === 1 ? '' : 's'} · Timeline →</a></div>
+        <div class="oh-health-strip" title="${histAll.length} samples">${healthSlices36}</div>
+        ${reqPathHtml}
+        ${probesHtml}
+      </div>`;
       const wanHtml = ipanel(
         'globe',
         'Internet',
-        wanPanelBody,
+        `${wanPanelBody}${lineHealthInline}`,
         isNodeRole
           ? `<button type="button" class="btn sm pill is-node-locked" disabled aria-disabled="true" title="${esc(lockTip)}">${ic('lock')} Edit</button>`
-          : `<a class="btn sm pill" href="#wan">Edit</a>`,
+          : `<a class="btn sm pill" href="#speedtest">${ic('pulse')} Speed test</a> <a class="btn sm pill" href="#wan">Edit</a>`,
         'ov-balance'
       );
-      const portsHtml = ipanel('repeat', 'Ethernet Ports', `<div class="ov-ports">${portCards || '<div class="empty">No physical ports reported.</div>'}</div><div class="ov-lan6">${lan6Body}</div>`, '', 'ov-balance');
+
+      const activeList = [...onlineClients]
+        .sort((a, b) => {
+          const sa = (Number(a.rxBps) || 0) + (Number(a.txBps) || 0);
+          const sb = (Number(b.rxBps) || 0) + (Number(b.txBps) || 0);
+          return (sb - sa) || ((b.totalBytes || 0) - (a.totalBytes || 0));
+        })
+        .slice(0, 8);
+      const activePanel = activeList.length
+        ? ipanel('users', 'Active Clients', `<div class="oh-active-wrap"><div class="oh-active-strip" data-count="${activeList.length}">${activeList.map((c) => {
+            const nm = c.name || c.hostname || c.ip || c.mac || 'Device';
+            const liveBps = (Number(c.rxBps) || 0) + (Number(c.txBps) || 0);
+            const vol = liveBps >= 2048
+              ? `↓ ${fmtSpeed(Number(c.rxBps) || liveBps)}`
+              : c.totalBytes > 0
+                ? fmtBytes(c.totalBytes)
+                : (c.signal != null && Number(c.signal) < 0 ? `${c.signal}${NB}dBm` : (c.conn === 'wired' ? 'Wired' : 'Online'));
+            const iconKey = c.icon || deviceIcon(nm);
+            return `<a class="oh-active-tile is-live" href="#client-monitor" title="${esc(`${nm}${c.ip ? ` · ${c.ip}` : ''}`)}"><div class="oh-active-ic">${deviceIconSvg(iconKey)}</div><div class="oh-active-nm">${esc(nm)}</div><div class="oh-active-vol">${esc(vol)}</div></a>`;
+          }).join('')}</div></div>`, `<a class="btn sm pill" href="#client-monitor">All ${onlineClients.length}</a>`)
+        : '';
+
+      const wifiMeasured = onlineClients.filter((c) => {
+        if (c.conn !== 'wifi') return false;
+        const s = Number(c.signal);
+        if (!Number.isFinite(s) || s >= 0 || s < -110) return false;
+        const bStr = String(c.band || '');
+        if (covBand === '5') return /5/.test(bStr);
+        if (covBand === '24') return /2\.?4|2g/i.test(bStr);
+        return true;
+      });
+      const sigGood = wifiMeasured.filter((c) => Number(c.signal) >= -65).length;
+      const sigFair = wifiMeasured.filter((c) => Number(c.signal) < -65 && Number(c.signal) >= -72).length;
+      const sigPoor = wifiMeasured.filter((c) => Number(c.signal) < -72).length;
+      const rulerDots = wifiMeasured.slice(0, 18).map((c, idx, arr) => {
+        const dbm = Math.max(-90, Math.min(-30, Number(c.signal)));
+        const x = ((dbm + 90) / 60) * 100;
+        let overlap = 0;
+        for (let j = 0; j < idx; j++) {
+          const prevX = ((Math.max(-90, Math.min(-30, Number(arr[j].signal))) + 90) / 60) * 100;
+          if (Math.abs(prevX - x) < 2.6) overlap++;
+        }
+        const oy = overlap === 0 ? 0 : (overlap % 2 === 1 ? -4 : 4);
+        const cls = dbm < -72 ? 'bad' : (dbm < -65 ? 'warn' : '');
+        return `<a class="oh-sig-dot ${cls}" href="#client-monitor" style="left:${x.toFixed(1)}%;margin-top:${oy}px" title="${esc(`${c.name || c.hostname || c.ip}: ${dbm} dBm`)}"></a>`;
+      }).join('');
+      const covPanel = ipanel('wifi', 'Wireless Signal Coverage', `
+        <div class="oh-sig-stats">
+          <span>Good <b class="ok">${sigGood}</b></span>
+          <span>Fair <b class="warn">${sigFair}</b></span>
+          <span>Poor <b class="bad">${sigPoor}</b></span>
+          <span style="margin-left:auto">${wifiMeasured.length ? `${wifiMeasured.length} sampled` : 'No Wi-Fi RSSI reported'}</span>
+        </div>
+        <div class="oh-sig-track">
+          <div class="oh-sig-zones"><span class="bad"></span><span class="warn"></span><span class="ok"></span></div>
+          ${rulerDots}
+        </div>
+        <div class="oh-sig-ticks"><span>-90 dBm</span><span>-80</span><span>-70</span><span>-60</span><span>-50</span><span>-40</span><span>-30 dBm</span></div>
+      `, `<div class="oh-lc-toggle" role="group" aria-label="Coverage band"><button type="button" data-cband="all" class="${covBand === 'all' ? 'on' : ''}">All</button><button type="button" data-cband="5" class="${covBand === '5' ? 'on' : ''}">5G</button><button type="button" data-cband="24" class="${covBand === '24' ? 'on' : ''}">2.4G</button></div>`);
+
+      const chartModeNow = chart.getMode();
+      const chartHeadRight = `<div class="oh-lc-head-r"><div class="oh-lc-toggle" role="group" aria-label="Chart style"><button type="button" data-cmode="line" class="${chartModeNow === 'line' ? 'on' : ''}">Line</button><button type="button" data-cmode="bars" class="${chartModeNow === 'bars' ? 'on' : ''}">Bars</button></div><span class="badge good" id="ov-wan-dev-badge"><span class="dot"></span>${esc(wanDev)} · Live</span></div>`;
+
+      const bindBlendControls = () => {
+        el.querySelectorAll('[data-cmode]').forEach((btn) => {
+          btn.onclick = () => {
+            chart.setMode(btn.dataset.cmode);
+            el.querySelectorAll('[data-cmode]').forEach((b) => b.classList.toggle('on', b.dataset.cmode === chart.getMode()));
+          };
+        });
+        el.querySelectorAll('[data-cband]').forEach((btn) => {
+          btn.onclick = () => { covBand = btn.dataset.cband; renderView(); };
+        });
+      };
+
       const wifiHtml = `${scBlock ? `<div class="ov-sc-wrap">${scBlock}</div>` : ''}
         <div class="grid12 eq ov-wifi">
           <div class="s6">${renderBandCard('2.4 GHz Wi-Fi', '2.4 GHz')}</div>
           <div class="s6">${renderBandCard('5 GHz Wi-Fi', '5 GHz')}</div>
-        </div>`;
+        </div>
+        ${covPanel}`;
       const svcSide = `<div class="ov-svc-stack">${sysoptPanel}${ddnsPanel}</div>`;
       const svcFull = `<div class="ov-svc-grid"><div class="ov-svc-dns">${adgLive ? adgPanel : adgActive ? adgRouterPanel : ndActive ? ndPanel : dnsFallbackPanel}</div>${svcSide}</div>`;
       const trioHtml = `${cpuPanel}${memPanel}${storagePanel}`;
-      const headActions = `${ndActive ? `<a class="btn" href="#dns">${ic('shield')} NextDNS</a>` : `<a class="btn" href="#device-dns">${ic('shield')} Device DNS Filter</a>`} <a class="btn" href="#map">${ic('map')} Network Map</a>`;
+      const headActions = `<a class="btn" href="#timeline">${ic('clock')} Timeline</a> ${ndActive ? `<a class="btn" href="#dns">${ic('shield')} NextDNS</a>` : `<a class="btn" href="#device-dns">${ic('shield')} Device DNS Filter</a>`} <a class="btn" href="#map">${ic('map')} Network Map</a>`;
       const ovHead = `<div class="page-head ov-head">
         <div class="ov-head-title"><div class="breadcrumb">General</div><h1>Overview</h1><p>Live router status, hardware health, DNS filtering telemetry, and Wi-Fi controls.</p></div>
         <div class="ov-head-actions">
@@ -939,23 +1091,26 @@ export function registerGeneralPages(register) {
         patch('ov-quick-slot', quickHtml);
         patch('ov-wan-slot', wanHtml);
         patch('ov-ports-slot', portsHtml);
+        patch('ov-active-slot', activePanel);
         patch('ov-wifi-slot', wifiHtml);
         patch('ov-svc-slot', svcFull);
         patch('ov-info-slot', routerInfoPanel);
         patch('ov-trio-slot', trioHtml);
         bindQuickEvents(el.querySelector('#ov-quick-slot') || el);
         bindWifiEvents(el.querySelector('#ov-wifi-slot') || el);
+        bindBlendControls();
       } else {
         el.innerHTML = `<div class="ov-wrap ov2">
           ${ovHead}
           ${top4}
           ${secH('Connection')}
           <div class="grid12 eq">
-            <div class="s8">${ipanel('pulse', 'Internet throughput', sparkBody, `<span class="badge good" id="ov-wan-dev-badge"><span class="dot"></span>${esc(wanDev)} · Live</span>`)}</div>
+            <div class="s8">${ipanel('pulse', 'Internet throughput', sparkBody, chartHeadRight)}</div>
             <div class="s4" id="ov-quick-slot">${quickHtml}</div>
             <div class="s7" id="ov-wan-slot">${wanHtml}</div>
             <div class="s5" id="ov-ports-slot">${portsHtml}</div>
           </div>
+          <div id="ov-active-slot" style="margin-top:14px">${activePanel}</div>
           ${secH('Wi-Fi')}
           <div id="ov-wifi-slot">${wifiHtml}</div>
           ${secH('Network services')}
@@ -967,6 +1122,7 @@ export function registerGeneralPages(register) {
         mounted = true;
         bindQuickEvents(el);
         bindWifiEvents(el);
+        bindBlendControls();
         chart.attach(el.querySelector('#ov-spark'));
       }
 
@@ -985,12 +1141,11 @@ export function registerGeneralPages(register) {
           const txt = !wUp ? 'Disconnected' : (reach ? 'Connected' : 'Disconnected');
           badge.innerHTML = bd(txt, reach && wUp ? 'good' : 'crit');
           if (note) {
-            const proto = String(r.wan?.proto || snap.wan?.proto || 'dhcp').toUpperCase();
-            note.textContent = (!wUp
+            note.textContent = !wUp
               ? 'WAN link is down'
               : (dnsBad ? 'DNS issue — connection is okay'
                 : (reach ? `Internet reachable${Number(r.latency_ms) > 0 ? ` in ${r.latency_ms} ms` : ''}`
-                  : 'No internet reachability. The router cannot open a TCP or HTTPS connection.'))) + ` · ${proto}`;
+                  : 'No internet reachability. The router cannot open a TCP or HTTPS connection.'));
           }
         }
         const dnsRow = el.querySelector('#ov-dns-check');
@@ -1007,24 +1162,7 @@ export function registerGeneralPages(register) {
           if (ctx.alive()) applyNet(fresh);
         }, 2500);
       }
-      // Subtle mini latency heatmap strip inside the overview page (links to Network Doctor)
-      const histSamples = Array.isArray(netHist?.samples) ? netHist.samples : [];
-      const histOutages = Array.isArray(netHist?.outages) ? netHist.outages : [];
-      if (histSamples.length) {
-        let strip = el.querySelector('#ov-hm-strip');
-        if (!strip) {
-          strip = document.createElement('a');
-          strip.id = 'ov-hm-strip';
-          strip.href = '#doctor';
-          strip.className = 'oh-ov-hm';
-          el.appendChild(strip);
-        }
-        const cells = histSamples.slice(-28).map((s) => {
-          const cls = (!s.reachable || !s.ok) ? 'hm-down' : (!s.dns_ok ? 'hm-dns' : (s.latency_ms <= 40 ? 'hm-good' : (s.latency_ms <= 100 ? 'hm-mid' : (s.latency_ms <= 200 ? 'hm-warn' : 'hm-high'))));
-          return `<span class="oh-hm-cell ${cls}"></span>`;
-        }).join('');
-        strip.innerHTML = `<span class="hint" style="margin:0;white-space:nowrap">Latency (${histSamples.length})</span><span class="oh-ov-hm-bars">${cells}</span>${histOutages.length ? bd(`${histOutages.length} event${histOutages.length === 1 ? '' : 's'}`, 'warn') : bd('Stable', 'good')}`;
-      }
+      el.querySelector('#ov-hm-strip')?.remove();
     };
 
     await renderView();

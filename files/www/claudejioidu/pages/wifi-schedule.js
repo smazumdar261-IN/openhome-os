@@ -108,11 +108,11 @@ export function registerSchedulePage(register) {
       const state = !cfg ? 'missing' : !raw ? 'unknown' : ws.script ? 'active' : 'limited';
       const rbSpec = REBOOT_FREQS.find(([id]) => id === rb.freq) || REBOOT_FREQS[0];
 
-      const top = `<div class="ov-top4">
-        <div class="ov-tile"><div class="k">${ic('clock')}Wi-Fi Off / On</div><div class="v">${esc(globalOn ? 'On' : 'Off')}</div><div class="m">${globalOn ? `Off ${qOff}, back on ${qOn}` : 'Schedule paused'}</div></div>
-        <div class="ov-tile"><div class="k">${ic('power')}Auto Reboot</div><div class="v">${esc(rb.enabled ? 'On' : 'Off')}</div><div class="m">${rb.enabled ? `${esc(rbSpec[1])} at ${esc(rb.time)}` : 'Disabled'}</div></div>
-        <div class="ov-tile"><div class="k">${ic('list')}Wi-Fi Rules</div><div class="v">${entries.length}</div><div class="m">${activeRules} enabled</div></div>
-        <div class="ov-tile"><div class="k">${ic('shield')}Scheduler</div><div class="v">${chip(state)}</div><div class="m">${state === 'active' ? 'Backend and config ready' : state === 'limited' ? 'Config only, script missing' : state === 'unknown' ? 'Check router backend' : 'Config missing'}</div></div>
+      const top = `<div class="ov-top4 oh-ws-tiles">
+        <div class="ov-tile" title="Wi-Fi Off / On"><div class="k">${ic('clock')}<span>Wi-Fi Off / On</span></div><div class="v">${esc(globalOn ? 'On' : 'Off')}</div><div class="m">${globalOn ? `Off ${qOff}, back on ${qOn}` : 'Schedule paused'}</div></div>
+        <div class="ov-tile" title="Auto Reboot"><div class="k">${ic('power')}<span>Auto Reboot</span></div><div class="v">${esc(rb.enabled ? 'On' : 'Off')}</div><div class="m">${rb.enabled ? `${esc(rbSpec[1])} at ${esc(rb.time)}` : 'Disabled'}</div></div>
+        <div class="ov-tile" title="Wi-Fi Rules"><div class="k">${ic('list')}<span>Wi-Fi Rules</span></div><div class="v">${entries.length}</div><div class="m">${activeRules} enabled</div></div>
+        <div class="ov-tile" title="Scheduler"><div class="k">${ic('shield')}<span>Scheduler</span></div><div class="v">${chip(state)}</div><div class="m">${state === 'active' ? 'Backend and config ready' : state === 'limited' ? 'Config only, script missing' : state === 'unknown' ? 'Check router backend' : 'Config missing'}</div></div>
       </div>`;
 
       const warn = !cfg ? `<section class="ms-note warn" role="alert">${ico('alert')}<div><b>Wi-Fi scheduler config is missing</b><span>There is no <code>/etc/config/wifi_schedule</code>. Scheduled Auto Reboot still works normally below.</span></div></section>`

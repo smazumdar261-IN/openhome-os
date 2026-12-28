@@ -6,6 +6,8 @@
         "jiohome": [
           "net_status",
           "net_history",
+          "latency_probes",
+          "net_diag",
           "speedtest_status",
           "speedtest_history",
           "sqm_status",
