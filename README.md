@@ -90,6 +90,11 @@ During installation you explicitly pick the tier matching your router's RAM and 
 
 All screenshots below were captured live from OpenHome OS with **Screenshot Privacy Mode (`redact-on`)** enabled — **public/VPS IPs, MAC addresses, BSSIDs, and NextDNS profile IDs are redacted.** Browse every image in [`screenshots/`](./screenshots).
 
+### Desktop — Sign-In (Night & Day)
+| Sign-In (Night Mode) | Sign-In (Day Mode) |
+|---|---|
+| ![Sign-In Dark](./screenshots/desktop-dark-login.png) | ![Sign-In Light](./screenshots/desktop-light-login.png) |
+
 ### Desktop — Overview (Day & Night)
 | Night Mode | Day Mode |
 |---|---|
@@ -108,6 +113,10 @@ All screenshots below were captured live from OpenHome OS with **Screenshot Priv
 | Network Map (Topology) | Live Connections |
 |---|---|
 | ![Network Map Dark](./screenshots/desktop-dark-map.png) | ![Live Connections Dark](./screenshots/desktop-dark-connections.png) |
+
+| Usage History (Animated Bars) | Time Limits (Live Schedule Needle) |
+|---|---|
+| ![Usage History Dark](./screenshots/desktop-dark-usage.png) | ![Time Limits Dark](./screenshots/desktop-dark-schedule.png) |
 
 ### Desktop — Mesh & Roaming, DNS & Ad Blocking
 | Mesh & Roaming (Night) | Mesh & Roaming (Day) |
@@ -131,14 +140,31 @@ All screenshots below were captured live from OpenHome OS with **Screenshot Priv
 |---|---|
 | ![Timeline Dark](./screenshots/desktop-dark-timeline.png) | ![Wi-Fi 2.4 GHz Dark](./screenshots/desktop-dark-wifi.png) |
 
+### Desktop — WAN MAC Clone, Channel Analysis, Routing, VPN, Protection & Wake-on-LAN
+| Internet (WAN) & MAC Clone / Custom | Channel Analysis & Weak Clients |
+|---|---|
+| ![WAN MAC Clone Dark](./screenshots/desktop-dark-wan-mac.png) | ![Channel Analysis Dark](./screenshots/desktop-dark-channel.png) |
+
+| Routing & Policy | VPN & Tailscale (Live Tunnel) |
+|---|---|
+| ![Routing and Policy Dark](./screenshots/desktop-dark-routes.png) | ![VPN and Tailscale Dark](./screenshots/desktop-dark-vpn.png) |
+
+| Network Protection (Day Mode) | Wake-on-LAN |
+|---|---|
+| ![Network Protection Light](./screenshots/desktop-light-protection.png) | ![Wake-on-LAN Dark](./screenshots/desktop-dark-wol.png) |
+
 ### Mobile (`390×844`) — Day & Night Views
 | Overview (Night) | Overview (Day) | Client Monitor |
 |---|---|---|
 | ![Mobile Overview Dark](./screenshots/mobile-dark-overview.png) | ![Mobile Overview Light](./screenshots/mobile-light-overview.png) | ![Mobile Clients Dark](./screenshots/mobile-dark-clients.png) |
 
-| Ports & Hardware (Day) | DNS & Ad Blocking (Day) | Mesh & Roaming (Night) |
+| Usage History (Night) | Ports & Hardware (Day) | DNS & Ad Blocking (Day) |
 |---|---|---|
-| ![Mobile Hardware Light](./screenshots/mobile-light-hardware.png) | ![Mobile DNS Light](./screenshots/mobile-light-dns.png) | ![Mobile Mesh Dark](./screenshots/mobile-dark-mesh.png) |
+| ![Mobile Usage Dark](./screenshots/mobile-dark-usage.png) | ![Mobile Hardware Light](./screenshots/mobile-light-hardware.png) | ![Mobile DNS Light](./screenshots/mobile-light-dns.png) |
+
+| Mesh & Roaming (Night) | | |
+|---|---|---|
+| ![Mobile Mesh Dark](./screenshots/mobile-dark-mesh.png) | | |
 
 ---
 
