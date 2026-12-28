@@ -595,7 +595,11 @@ migrate_jiohome_to_openhome() {
             else
                 mkdir -p "$(dirname "$_c_new")"
                 sed -e "s/^config ${_oldn}\$/config ${_cname}/" -e "s/^config ${_oldn}\\([[:space:]]\\)/config ${_cname}\\1/" "$_c_old" > "$_c_new"
-                chmod 644 "$_c_new" 2>/dev/null || true
+                if [ "$_cname" = "openhome_mesh" ]; then
+                    chmod 600 "$_c_new" 2>/dev/null || true
+                else
+                    chmod 644 "$_c_new" 2>/dev/null || true
+                fi
                 say "Migrated UCI config /etc/config/$_oldn -> /etc/config/$_cname"
             fi
         fi
