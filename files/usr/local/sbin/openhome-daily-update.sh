@@ -1,12 +1,12 @@
 #!/bin/sh
 # openhome-daily-update.sh -- scheduled & on-demand GitHub OTA updater.
-# Reads auto_update, repo, branch from /etc/jiohome_update.conf (default ON).
+# Reads auto_update, repo, branch from /etc/openhome_update.conf (default ON).
 # Options: --check-only | --force | --now
-. "$(dirname "$0")/jiohome-lib.sh"
+. "$(dirname "$0")/openhome-lib.sh"
 
-CONF="/etc/jiohome_update.conf"
-STATE_FILE="/tmp/jiohome_ota_state"
-LOCK_DIR="/var/lock/jiohome-ota.lock"
+CONF="/etc/openhome_update.conf"
+STATE_FILE="/tmp/openhome_ota_state"
+LOCK_DIR="/var/lock/openhome-ota.lock"
 SELF_DIR="$(dirname "$0")"
 
 CHECK_ONLY=0
@@ -52,7 +52,7 @@ fi
 TARBALL_URL="https://github.com/$REPO/archive/refs/heads/$BRANCH.tar.gz"
 
 write_ota_state() {
-    local_sha="$(tr -d ' \t\r\n' < /etc/jiohome_version 2>/dev/null || echo local)"
+    local_sha="$(tr -d ' \t\r\n' < /etc/openhome_version 2>/dev/null || echo local)"
     st_tmp="${STATE_FILE}.tmp.$$"
     {
         printf 'state=%s\n' "$1"
@@ -83,7 +83,7 @@ case "$CHECK_OUT" in
         log "Downloading update from $TARBALL_URL..."
         write_ota_state "downloading" "downloading" "$REMOTE_SHA" "1" "0" "Downloading OpenHome OS archive from GitHub..."
         TMP="$(mktemp -d)"
-        TAR="$TMP/jiohome.tar.gz"
+        TAR="$TMP/openhome.tar.gz"
         dl_ok=0
         if command -v curl >/dev/null 2>&1; then
             curl -fsSL --max-time 90 "$TARBALL_URL" -o "$TAR" && dl_ok=1
@@ -123,11 +123,11 @@ case "$CHECK_OUT" in
         fi
 
         write_ota_state "applying" "applying" "$REMOTE_SHA" "1" "0" "Installing update and refreshing services..."
-        if sh "$SELF_DIR/jiohome-apply.sh" --source "$BUNDLE" --sha "$REMOTE_SHA"; then
-            [ -n "$REMOTE_SHA" ] && printf '%s\n' "$REMOTE_SHA" > /etc/jiohome_version
+        if sh "$SELF_DIR/openhome-apply.sh" --source "$BUNDLE" --sha "$REMOTE_SHA"; then
+            [ -n "$REMOTE_SHA" ] && printf '%s\n' "$REMOTE_SHA" > /etc/openhome_version
             write_ota_state "idle" "updated" "$REMOTE_SHA" "0" "0" "Updated cleanly to GitHub commit ${REMOTE_SHA%"${REMOTE_SHA#???????}"}"
         else
-            write_ota_state "idle" "error" "$REMOTE_SHA" "1" "0" "Update apply failed — check /tmp/jiohome_ota.log"
+            write_ota_state "idle" "error" "$REMOTE_SHA" "1" "0" "Update apply failed — check /tmp/openhome_ota.log"
             exit 1
         fi
         ;;

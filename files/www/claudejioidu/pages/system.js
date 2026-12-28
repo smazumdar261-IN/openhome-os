@@ -172,7 +172,7 @@ export function registerSystemPages(register) {
       const [ledRes, sysCfg, jioCfg] = await Promise.all([
         safeCall('openwrt.services', 'led_list'),
         safeUci('system'),
-        safeUci('jiohome'),
+        safeUci('openhome'),
       ]);
       if (!ctx.alive()) return;
       const autoLed = (jioCfg?.led?.mode || 'auto') !== 'manual';
@@ -208,11 +208,11 @@ export function registerSystemPages(register) {
 
       const setLedMode = async (mode) => {
         if (jioCfg?.led) {
-          await uciSet('jiohome', 'led', { mode });
+          await uciSet('openhome', 'led', { mode });
         } else {
-          await uciAdd('jiohome', 'led', 'led', { mode }).catch(() => uciSet('jiohome', 'led', { mode }));
+          await uciAdd('openhome', 'led', 'led', { mode }).catch(() => uciSet('openhome', 'led', { mode }));
         }
-        await uciCommit('jiohome');
+        await uciCommit('openhome');
       };
 
       const setLedTrigger = async (id, sysfs, trigger) => {
@@ -306,13 +306,13 @@ export function registerSystemPages(register) {
         </div>
         ${adv('How GitHub auto-updates work', `
           <p style="margin:0 0 8px">Every push to the <code>${esc(ota.branch || 'main')}</code> branch of <code>${esc(ota.repo || 'smazumdar261-IN/openhome-os')}</code> updates the branch commit hash. Routers check that hash cleanly via <code>git-upload-pack</code> (no API rate limits).</p>
-          <p style="margin:0">When a new commit is detected, the router saves a rollback snapshot (<code>/etc/jiohome/previous.tar.gz</code>), downloads the archive, runs <code>openhome-os-smazumdar261-IN.sh --no-packages</code> (preserving <code>/etc/config/*</code> and credentials), and reloads the dashboard automatically.</p>
+          <p style="margin:0">When a new commit is detected, the router saves a rollback snapshot (<code>/etc/openhome/previous.tar.gz</code>), downloads the archive, runs <code>openhome-os-smazumdar261-IN.sh --no-packages</code> (preserving <code>/etc/config/*</code> and credentials), and reloads the dashboard automatically.</p>
         `)}`;
     };
 
     const [board, otaInit] = await Promise.all([
       safeCall('system', 'board'),
-      safeCall('jiohome', 'ota_status'),
+      safeCall('openhome', 'ota_status'),
     ]);
     if (!ctx.alive()) return;
     let curOta = otaInit || {};
@@ -366,7 +366,7 @@ export function registerSystemPages(register) {
         for (let i = 0; i < 40; i++) {
           await new Promise((r) => setTimeout(r, 1500));
           if (!ctx.alive()) { otaBusy = false; return; }
-          const stRes = await safeCall('jiohome', 'ota_status').catch(() => null);
+          const stRes = await safeCall('openhome', 'ota_status').catch(() => null);
           if (stRes) {
             curOta = stRes;
             slot.innerHTML = renderOtaSection(curOta);
@@ -390,7 +390,7 @@ export function registerSystemPages(register) {
         autoEl.onchange = async () => {
           autoEl.disabled = true;
           try {
-            const res = await ubusCall('jiohome', 'ota_config', { auto_update: autoEl.checked });
+            const res = await ubusCall('openhome', 'ota_config', { auto_update: autoEl.checked });
             refreshOta(res);
             toast(res.auto_update ? 'Automatic GitHub updates enabled' : 'Automatic GitHub updates paused');
           } catch (err) {
@@ -404,7 +404,7 @@ export function registerSystemPages(register) {
         schedEl.onchange = async () => {
           schedEl.disabled = true;
           try {
-            const res = await ubusCall('jiohome', 'ota_config', { schedule: schedEl.value });
+            const res = await ubusCall('openhome', 'ota_config', { schedule: schedEl.value });
             refreshOta(res);
             toast('Update check schedule saved');
           } catch (err) {
@@ -418,7 +418,7 @@ export function registerSystemPages(register) {
         chkBtn.onclick = async () => {
           chkBtn.disabled = true;
           try {
-            const res = await ubusCall('jiohome', 'ota_check', {});
+            const res = await ubusCall('openhome', 'ota_check', {});
             refreshOta(res);
             toast(res.update_available ? 'New GitHub commit available!' : (res.message || 'Checked GitHub'));
           } catch (err) {
@@ -435,7 +435,7 @@ export function registerSystemPages(register) {
           'Download & Install',
           false,
           async () => {
-            await ubusCall('jiohome', 'ota_apply', {});
+            await ubusCall('openhome', 'ota_apply', {});
             toast('Downloading update from GitHub…');
             pollUntilDone('GitHub update');
           }
@@ -449,7 +449,7 @@ export function registerSystemPages(register) {
           'Rollback Now',
           true,
           async () => {
-            await ubusCall('jiohome', 'ota_rollback', {});
+            await ubusCall('openhome', 'ota_rollback', {});
             toast('Restoring previous OpenHome OS snapshot…');
             pollUntilDone('Rollback');
           }
@@ -465,7 +465,7 @@ export function registerSystemPages(register) {
         const tmp = '/tmp/untangled-backup.tar.gz';
         const res = await fileExec('sysupgrade', ['-b', tmp]);
         if (res?.code && res.code !== 0) throw new Error(res.stderr || `sysupgrade exited ${res.code}`);
-        const form = new URLSearchParams({ sessionid: getSidFromStorage(), path: tmp, filename: `jiohome-backup-${new Date().toISOString().slice(0, 10)}.tar.gz` });
+        const form = new URLSearchParams({ sessionid: getSidFromStorage(), path: tmp, filename: `openhome-backup-${new Date().toISOString().slice(0, 10)}.tar.gz` });
         const dl = await fetch('/cgi-bin/cgi-download', { method: 'POST', body: form });
         if (!dl.ok) throw new Error(`HTTP ${dl.status}`);
         const blob = await dl.blob();
@@ -556,7 +556,7 @@ export function registerSystemPages(register) {
           pkgs = outApk.trim().split('\n').map((l) => ({ name: l.trim(), version: 'installed', notable: [...NOTABLE].some((n) => l.startsWith(n)) }));
         }
       }
-      const extraRes = await safeCall('jiohome', 'extra_pkgs_status');
+      const extraRes = await safeCall('openhome', 'extra_pkgs_status');
       extraPkgs = Array.isArray(extraRes?.packages) ? extraRes.packages : [];
       if (!ctx.alive()) return;
 
@@ -617,7 +617,7 @@ export function registerSystemPages(register) {
             const on = inpEl.checked;
             inpEl.disabled = true;
             try {
-              const res = await safeCall('jiohome', 'extra_pkgs_toggle', { id, on });
+              const res = await safeCall('openhome', 'extra_pkgs_toggle', { id, on });
               if (!res?.ok) throw new Error(res?.error || 'Toggle failed');
               toast(`${id} ${on ? 'enabled' : 'disabled'}`);
             } catch (err) {
@@ -745,7 +745,7 @@ export function registerSystemPages(register) {
     const load = async () => {
       const [r, h] = await Promise.all([
         safeCall('openwrt.services', 'proc_list'),
-        safeCall('jiohome', 'hw_status'),
+        safeCall('openhome', 'hw_status'),
       ]);
       hw = h || null;
       procs = Array.isArray(r?.processes) ? r.processes : Array.isArray(r) ? r : [];
@@ -778,14 +778,14 @@ export function registerSystemPages(register) {
         const irqTg = el.querySelector('#hw-irq');
         if (irqTg) irqTg.onchange = async (e) => {
           const on = e.target.checked;
-          const res = await safeCall('jiohome', 'hw_set_irqbalance', { on });
+          const res = await safeCall('openhome', 'hw_set_irqbalance', { on });
           toast(res?.ok ? (on ? 'IRQ balance on' : 'IRQ balance off') : (res?.error || 'Could not change IRQ balance'));
           load();
         };
         const psTg = el.querySelector('#hw-ps');
         if (psTg) psTg.onchange = async (e) => {
           const on = e.target.checked;
-          const res = await safeCall('jiohome', 'hw_set_steering', { on, mode: Number(hw?.steering_mode) || 2 });
+          const res = await safeCall('openhome', 'hw_set_steering', { on, mode: Number(hw?.steering_mode) || 2 });
           toast(res?.ok ? (on ? 'Packet steering on' : 'Packet steering off') : (res?.error || 'Could not change packet steering'));
           load();
         };
@@ -793,7 +793,7 @@ export function registerSystemPages(register) {
         if (hwSave) hwSave.addEventListener('click', async (ev) => {
           const b = ev.currentTarget;
           b.disabled = true;
-          const res = await safeCall('jiohome', 'hw_apply_advanced', {
+          const res = await safeCall('openhome', 'hw_apply_advanced', {
             interval: Number(el.querySelector('#hw-int').value) || 10,
             deepest_cache: Number(el.querySelector('#hw-cache').value) || 2,
             banned_cpulist: el.querySelector('#hw-cpus').value.trim(),
@@ -804,7 +804,7 @@ export function registerSystemPages(register) {
           });
           if (!res?.ok) { b.disabled = false; toast(res?.error || 'Could not save settings'); return; }
           const mode = el.querySelector('#hw-mode').value;
-          await safeCall('jiohome', 'hw_set_steering', { on: String(hw?.packet_steering) !== '0', mode: Number(mode) });
+          await safeCall('openhome', 'hw_set_steering', { on: String(hw?.packet_steering) !== '0', mode: Number(mode) });
           toast('Advanced settings saved');
           load();
         });
@@ -836,7 +836,7 @@ export function registerSystemPages(register) {
         safeCall('openwrt.services', 'term_exec', { cmd: 'ping -c 2 -W 2 1.1.1.1' }).then((r) => r || fileExec('ping', ['-c', '2', '-W', '2', '1.1.1.1']).catch(() => null)),
         safeCall('openwrt.services', 'term_exec', { cmd: 'nslookup one.one.one.one' }).then((r) => r || fileExec('nslookup', ['one.one.one.one']).catch(() => null)),
         safeCall('openwrt.services', 'doctor_report'),
-        safeCall('jiohome', 'net_history'),
+        safeCall('openhome', 'net_history'),
       ]);
       if (!ctx.alive()) return;
 

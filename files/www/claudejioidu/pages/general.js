@@ -226,10 +226,10 @@ export function registerGeneralPages(register) {
         refreshSlow ? safeCall('luci.adguard_lan', 'getStatus') : Promise.resolve(slowCache.adgLan),
         refreshSlow ? safeCall('luci.ddns', 'get_services_status') : Promise.resolve(slowCache.ddnsSt),
         refreshSlow ? safeUci('ddns') : Promise.resolve(slowCache.ddnsCfg),
-        refreshSlow ? safeCall('jiohome', 'net_status') : Promise.resolve(slowCache.netRes),
-        refreshSlow ? safeCall('jiohome', 'nextdns_analytics') : Promise.resolve(slowCache.ndOv),
-        refreshSlow ? safeCall('jiohome', 'net_history') : Promise.resolve(slowCache.netHist),
-        refreshSlow ? safeCall('jiohome', 'latency_probes') : Promise.resolve(slowCache.probes),
+        refreshSlow ? safeCall('openhome', 'net_status') : Promise.resolve(slowCache.netRes),
+        refreshSlow ? safeCall('openhome', 'nextdns_analytics') : Promise.resolve(slowCache.ndOv),
+        refreshSlow ? safeCall('openhome', 'net_history') : Promise.resolve(slowCache.netHist),
+        refreshSlow ? safeCall('openhome', 'latency_probes') : Promise.resolve(slowCache.probes),
         refreshSlow ? safeCall('openwrt.services', 'tailscale_status') : Promise.resolve(slowCache.tsSt),
         refreshSlow ? safeCall('openwrt.services', 'mesh_status') : Promise.resolve(slowCache.meshSt),
       ]);
@@ -816,7 +816,7 @@ export function registerGeneralPages(register) {
         'ov-ddns-card'
       );
 
-      // System Optimizer (jiohome-sysopt) live daemon telemetry from sys_overview.sysopt
+      // System Optimizer (openhome-sysopt) live daemon telemetry from sys_overview.sysopt
       const so = ov?.sysopt || {};
       const soRunning = so.running === true;
       const soRaw = String(so.state || '').toLowerCase();
@@ -852,7 +852,7 @@ export function registerGeneralPages(register) {
             const label = b.innerHTML;
             b.textContent = 'Disabling…';
             try {
-              const r = await ubusCall('jiohome', 'dns_disable', {});
+              const r = await ubusCall('openhome', 'dns_disable', {});
               if (!r?.ok) throw new Error(r?.error || 'Disable failed');
               toast('DNS disabled; ISP Default is active');
               await renderView();
@@ -1157,7 +1157,7 @@ export function registerGeneralPages(register) {
       };
       if (netRes?.stale) {
         setTimeout(async () => {
-          const fresh = await safeCall('jiohome', 'net_status');
+          const fresh = await safeCall('openhome', 'net_status');
           if (fresh) slowCache.netRes = fresh;
           if (ctx.alive()) applyNet(fresh);
         }, 2500);

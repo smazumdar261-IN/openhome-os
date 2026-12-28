@@ -1,10 +1,10 @@
 #!/bin/sh
-# Jio Home OS: real outbound internet reachability check.
-# Writes /tmp/jiohome-net.state so the web UI reads a cached result.
+# OpenHome OS: real outbound internet reachability check.
+# Writes /tmp/openhome-net.state so the web UI reads a cached result.
 # No ICMP ping: many ISPs drop ping while TCP still works.
 
-STATE=/tmp/jiohome-net.state
-LOCK=/tmp/jiohome-net.lock
+STATE=/tmp/openhome-net.state
+LOCK=/tmp/openhome-net.lock
 FAIL_THRESHOLD=2
 
 release_lock() { rm -f "$LOCK"; }
@@ -308,8 +308,8 @@ tmp="$STATE.new.$$"
 rm -f "$tmp"
 
 # Rolling /tmp history for latency heatmap & outage timeline (zero flash wear)
-HIST=/tmp/jiohome-net-history.log
-OUTAGES=/tmp/jiohome-outages.log
+HIST=/tmp/openhome-net-history.log
+OUTAGES=/tmp/openhome-outages.log
 printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$checked_at" "$ok" "$reachable" "$latency_ms" "$dns_ok" "$dns_ms" "$probe" >> "$HIST" 2>/dev/null
 if [ -r "$HIST" ]; then
     _hl=$(wc -l < "$HIST" 2>/dev/null || echo 0)

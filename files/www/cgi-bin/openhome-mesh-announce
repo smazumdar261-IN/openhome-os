@@ -57,16 +57,16 @@ end
 
 -- ---- Mode 1: Authenticated Controller -> Node band-matched Wi-Fi sync ----
 if body.action == "sync_wifi" then
-    local role = uci_get("jiohome_mesh.state.role")
+    local role = uci_get("openhome_mesh.state.role")
     if role ~= "node" then
         reply("403 Forbidden", { ok = false, error = "Target router is not in Mesh Node mode" })
         return
     end
-    if uci_get("jiohome_mesh.sync.allow") == "0" then
+    if uci_get("openhome_mesh.sync.allow") == "0" then
         reply("403 Forbidden", { ok = false, error = "Main Router Wi-Fi sync is disabled on this Node" })
         return
     end
-    local expected_pin = uci_get("jiohome_mesh.sync.pin")
+    local expected_pin = uci_get("openhome_mesh.sync.pin")
     local got_pin = trim(body.pin or "")
     if not got_pin:match("^%d%d%d%d%d%d$") or not const_eq(expected_pin, got_pin) then
         os.execute("sleep 1")
@@ -147,10 +147,10 @@ if body.action == "sync_wifi" then
     end
 
     if updated > 0 then
-        uci_set("jiohome_mesh.sync", "sync_cfg")
-        uci_set("jiohome_mesh.sync.last_sync_at", tostring(os.time()))
-        uci_set("jiohome_mesh.sync.last_from", remote)
-        os.execute("uci -q commit wireless >/dev/null 2>&1; uci -q commit jiohome_mesh >/dev/null 2>&1")
+        uci_set("openhome_mesh.sync", "sync_cfg")
+        uci_set("openhome_mesh.sync.last_sync_at", tostring(os.time()))
+        uci_set("openhome_mesh.sync.last_from", remote)
+        os.execute("uci -q commit wireless >/dev/null 2>&1; uci -q commit openhome_mesh >/dev/null 2>&1")
         if uci_get("usteer.@usteer[0]") ~= "" then
             uci_set("usteer.@usteer[0].enabled", "1")
             uci_set("usteer.@usteer[0].network", "lan")
@@ -180,16 +180,16 @@ end
 
 -- ---- Mode 1b: Authenticated Controller -> Node unique MAC assignment (fixes cloned-MAC collisions) ----
 if body.action == "fix_mac" then
-    local role = uci_get("jiohome_mesh.state.role")
+    local role = uci_get("openhome_mesh.state.role")
     if role ~= "node" then
         reply("403 Forbidden", { ok = false, error = "Target router is not in Mesh Node mode" })
         return
     end
-    if uci_get("jiohome_mesh.sync.allow") == "0" then
+    if uci_get("openhome_mesh.sync.allow") == "0" then
         reply("403 Forbidden", { ok = false, error = "Main Router sync is disabled on this Node" })
         return
     end
-    local expected_pin = uci_get("jiohome_mesh.sync.pin")
+    local expected_pin = uci_get("openhome_mesh.sync.pin")
     local got_pin = trim(body.pin or "")
     if not got_pin:match("^%d%d%d%d%d%d$") or not const_eq(expected_pin, got_pin) then
         os.execute("sleep 1")

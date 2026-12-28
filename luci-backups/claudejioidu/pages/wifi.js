@@ -974,7 +974,7 @@ export function registerWifiPages(registerRoute) {
         if (master) {
           const vals = { enabled: '1', ssid_list: [name], band_steering_interval: '10000', assoc_steering: '1' };
           if (data.usteerSec) await uciSet('usteer', data.usteerSec, vals);
-          else await uciAdd('usteer', 'usteer', 'jiohome', vals);
+          else await uciAdd('usteer', 'usteer', 'openhome', vals);
         } else if (data.usteerSec) {
           await uciSet('usteer', data.usteerSec, { enabled: '0' });
           await uciDelete('usteer', data.usteerSec, 'ssid_list').catch(() => null);

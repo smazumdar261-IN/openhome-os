@@ -17,14 +17,14 @@ and it does not enable services or restart rpcd/uhttpd.
 
 - [ ] `ssh root@<ROUTER_IP>` works.
 - [ ] `apk --version` or `opkg --version` shows a package manager.
-- [ ] You made a backup: `sysupgrade -b /tmp/pre-jiohome.tar.gz`.
+- [ ] You made a backup: `sysupgrade -b /tmp/pre-openhome.tar.gz`.
 - [ ] `deploy.conf` has your real `JIO_WG_IP` and `JIO_ONT_IP` (or you accept placeholders).
 
 ## Install
 
 - [ ] Installer prints "Install complete."
 - [ ] No required package failed (only optional warnings are fine).
-- [ ] `ls /www/claudejioidu/app.js /usr/libexec/openhome-backend.lua /usr/libexec/rpcd/jiohome` all exist.
+- [ ] `ls /www/claudejioidu/app.js /usr/libexec/openhome-backend.lua /usr/libexec/rpcd/openhome` all exist.
 
 ## Frontend
 
@@ -36,16 +36,16 @@ and it does not enable services or restart rpcd/uhttpd.
 
 ## Backend / rpcd
 
-- [ ] `ubus -v list jiohome` lists the jiohome methods (net_status, dns_status, wg_list, ...).
-- [ ] `ubus call jiohome net_status` returns JSON.
-- [ ] The UI pages that use jiohome (DNS, QoS, hardware) fill with data.
+- [ ] `ubus -v list openhome` lists the openhome methods (net_status, dns_status, wg_list, ...).
+- [ ] `ubus call openhome net_status` returns JSON.
+- [ ] The UI pages that use openhome (DNS, QoS, hardware) fill with data.
 
 ## Services and automation
 
-- [ ] `ls /etc/rc.d/ | grep jiohome` shows the start links.
-- [ ] `/etc/init.d/jiohome-qos status` shows running.
-- [ ] `/usr/libexec/jiohome-monitor.sh` exists with mode 755.
-- [ ] `/etc/init.d/jiohome-monitor status` shows running.
+- [ ] `ls /etc/rc.d/ | grep openhome` shows the start links.
+- [ ] `/etc/init.d/openhome-qos status` shows running.
+- [ ] `/usr/libexec/openhome-monitor.sh` exists with mode 755.
+- [ ] `/etc/init.d/openhome-monitor status` shows running.
   If the helper is missing, the installer skips the service and warns.
 - [ ] `/usr/bin/wifi_schedule.sh` exists with mode 755.
 - [ ] `/etc/init.d/wifi_schedule status` shows running when `wifi_schedule` is enabled in `/etc/config/wifi_schedule`.
@@ -72,7 +72,7 @@ and it does not enable services or restart rpcd/uhttpd.
 
 ## Sysupgrade persistence
 
-- [ ] `grep -E 'claudejioidu|luci-backups|jiohome-backend' /etc/sysupgrade.conf` shows the entries.
+- [ ] `grep -E 'claudejioidu|luci-backups|openhome-backend' /etc/sysupgrade.conf` shows the entries.
 - [ ] No line in `/etc/sysupgrade.conf` is duplicated.
 
 ## Negative checks

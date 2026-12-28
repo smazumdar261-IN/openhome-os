@@ -1,7 +1,7 @@
 #!/bin/sh
-# Jio Home / Claude JioHome health check.
-#   jiohome-check        report only (no change)
-#   jiohome-check fix    install missing packages, fix file modes, start uhttpd
+# OpenHome OS health check.
+#   openhome-check        report only (no change)
+#   openhome-check fix    install missing packages, fix file modes, start uhttpd
 #
 # It does NOT touch /www/index.html, uhttpd index_page, sysupgrade.conf or
 # any update cron job.
@@ -12,7 +12,7 @@ DO_FIX=0
 WEB_ROOT="/www/openhomeos"
 PROTECTED_FILES="
 /usr/sbin/wg-watchdog.sh
-/usr/sbin/jiohome-check
+/usr/sbin/openhome-check
 /usr/sbin/openhome-version-check
 /etc/hotplug.d/iface/99-wg-dns-failover
 /etc/init.d/wg-watchdog
@@ -83,14 +83,14 @@ for f in $PROTECTED_FILES; do
     MODE=$(ls -l "$f" 2>/dev/null | awk '{print $1}')
     BAD=0
     case "$f" in
-        *.sh|*/init.d/*|*/jiohome-check|*/openhome-version-check) [ -x "$f" ] || BAD=1 ;;
+        *.sh|*/init.d/*|*/openhome-check|*/openhome-version-check) [ -x "$f" ] || BAD=1 ;;
         *) [ -r "$f" ] || BAD=1 ;;
     esac
     if [ "$BAD" -eq 1 ]; then
         say "  bad:   $f ($MODE)"
         if [ "$DO_FIX" -eq 1 ]; then
             case "$f" in
-                *.sh|*/init.d/*|*/jiohome-check|*/openhome-version-check) chmod 755 "$f" ;;
+                *.sh|*/init.d/*|*/openhome-check|*/openhome-version-check) chmod 755 "$f" ;;
                 *) chmod 644 "$f" ;;
             esac
             say "  fixed: $f"

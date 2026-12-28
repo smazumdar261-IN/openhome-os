@@ -1,5 +1,5 @@
 #!/bin/sh
-# jiohome-sysoptd - low-CPU system optimizer daemon for JioHome routers.
+# openhome-sysoptd - low-CPU system optimizer daemon for OpenHome routers.
 #
 # Samples CPU (idle %), RAM (MemAvailable vs MemTotal) and the hottest
 # valid thermal_zone temperature once per cycle, then paces cycles at
@@ -24,9 +24,9 @@
 #   * live telemetry is written only to /tmp, atomically (temp file +
 #     mv); syslog logging happens only on startup and real transitions.
 
-TAG=jiohome-sysopt
-STATE=/tmp/jiohome-sysopt.state
-STATE_JSON=/tmp/jiohome-sysopt.state.json
+TAG=openhome-sysopt
+STATE=/tmp/openhome-sysopt.state
+STATE_JSON=/tmp/openhome-sysopt.state.json
 
 TEMP_WARM=72
 TEMP_HOT=82
@@ -304,7 +304,7 @@ startup() {
 	mem_low=0
 	tstate="cool"
 	tstate_since=$(now)
-	logmsg "jiohome-sysoptd started (pid $$)"
+	logmsg "openhome-sysoptd started (pid $$)"
 	write_state
 }
 

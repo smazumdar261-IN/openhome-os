@@ -5,7 +5,7 @@ local uci = require("uci").cursor()
 local CLIENTS_FILE = "/etc/adguard_lan_clients.json"
 local NFT_FILE     = "/etc/nftables.d/25-adguard-lan.nft"
 local SERVERS_FILE = "/tmp/dnsmasq.servers"
-local ADGUARD_CFG  = "/etc/jiohome_adguard.json"
+local ADGUARD_CFG  = "/etc/openhome_adguard.json"
 local WG_IFACE     = "wg_vps"
 
 local action = arg[1] or "status"
@@ -21,8 +21,8 @@ local function valid_host(s)
     return s
 end
 
--- AdGuard VPS address is saved by the Web UI in /etc/jiohome_adguard.json
--- (UCI jiohome_dns mirrors the same values). Treat missing/placeholder
+-- AdGuard VPS address is saved by the Web UI in /etc/openhome_adguard.json
+-- (UCI openhome_dns mirrors the same values). Treat missing/placeholder
 -- addresses, and Local-on-router mode, as not configured in the VPS chain
 -- instead of probing an invalid host.
 local function get_adguard_config()
@@ -43,7 +43,7 @@ local function get_adguard_config()
             if wi:match("^[%w_%-]+$") then iface = wi end
         end
     end
-    local ucimode = uci:get("jiohome_dns", "settings", "adguard_mode")
+    local ucimode = uci:get("openhome_dns", "settings", "adguard_mode")
     if type(ucimode) == "table" then ucimode = ucimode[1] end
     ucimode = trim(tostring(ucimode or ""))
     if mode == "" then mode = ucimode end
@@ -53,7 +53,7 @@ local function get_adguard_config()
     if use_vps then
         host = json_host
         if host == "" then
-            local v = uci:get("jiohome_dns", "settings", "adguard_host")
+            local v = uci:get("openhome_dns", "settings", "adguard_host")
             if type(v) == "table" then v = v[1] end
             host = valid_host(v)
         end
@@ -80,14 +80,14 @@ local function get_adguard_config()
     else
         host = json_host
         if host == "" then
-            local v = uci:get("jiohome_dns", "settings", "adguard_host")
+            local v = uci:get("openhome_dns", "settings", "adguard_host")
             if type(v) == "table" then v = v[1] end
             host = valid_host(v)
         end
         if host == "" then host = "127.0.0.1" end
     end
     if port <= 0 then
-        local v = uci:get("jiohome_dns", "settings", "adguard_port")
+        local v = uci:get("openhome_dns", "settings", "adguard_port")
         if type(v) == "table" then v = v[1] end
         port = tonumber(v) or 0
     end

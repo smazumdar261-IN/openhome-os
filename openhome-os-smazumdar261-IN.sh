@@ -22,8 +22,8 @@
 #   JIO_ISP_IP=<example static ISP IP placeholder, optional>
 #   JIO_DEVICE_IP=<example device IP placeholder, optional>
 #   JIO_MAC=<example device MAC placeholder, optional>
-# Any value you leave empty stays as its <YOUR_...> placeholder (except jiohome_qos,
-# which stays empty when JIO_MAC is unset so jiohome-qos-apply emits no warning).
+# Any value you leave empty stays as its <YOUR_...> placeholder (except openhome_qos,
+# which stays empty when JIO_MAC is unset so openhome-qos-apply emits no warning).
 #
 # Feature registry (parsed by install_openhome_router.py and --list-features):
 # Format: # @FEATURE <id>|<default:on|off>|<required:0|1>|<label>|<packages>|<description>
@@ -115,13 +115,15 @@ while [ $# -gt 0 ]; do
             ;;
         --uninstall)
             say "Removing OpenHome OS custom UI/scripts (keeping /etc/config/* intact)"
-            rm -rf /www/openhomeos /www/jiohomeos /www/luci /usr/libexec/rpcd/jiohome /usr/libexec/rpcd/openwrt.services \
+            rm -rf /www/openhomeos /www/jiohomeos /www/luci /usr/libexec/rpcd/openhome /usr/libexec/rpcd/jiohome /usr/libexec/rpcd/openwrt.services \
+                   /usr/share/rpcd/acl.d/openhome.json /usr/share/rpcd/acl.d/jiohome.json \
+                   /usr/local/sbin/openhome-apply.sh /usr/local/sbin/jiohome-apply.sh \
                    /usr/libexec/openhome-backend.lua /usr/libexec/openwrt-services-backend.lua \
                    /usr/libexec/openhome-oui-lookup.lua /usr/libexec/openhome-redact.lua /usr/libexec/openhome-board-profile.lua \
                    /usr/sbin/openhome-led-sync /etc/hotplug.d/iface/98-openhome-led /etc/hotplug.d/iface/97-openhome-mesh-failover \
                    /etc/init.d/rogue-dhcp-guard /etc/hotplug.d/iface/15-rogue-dhcp-guard /etc/hotplug.d/net/15-rogue-dhcp-guard \
                    /www/cgi-bin/openhome-mesh-announce 2>/dev/null || true
-            [ -f /etc/jiohome/backup/www/index.html ] && cp -f /etc/jiohome/backup/www/index.html /www/index.html 2>/dev/null || true
+            [ -f /etc/openhome/backup/www/index.html ] && cp -f /etc/openhome/backup/www/index.html /www/index.html 2>/dev/null || true
             /etc/init.d/rpcd restart >/dev/null 2>&1 || true
             /etc/init.d/uhttpd restart >/dev/null 2>&1 || true
             say "Uninstall complete. Stock LuCI remains at /cgi-bin/luci/ and /etc/config/* was preserved."
@@ -265,7 +267,7 @@ else
 fi
 say "Package manager: ${PKG:-none found}"
 
-PKG_LOG="${TMPDIR:-/tmp}/jiohome-pkg-install.log"
+PKG_LOG="${TMPDIR:-/tmp}/openhome-pkg-install.log"
 
 pkg_present() {
     p="$1"
@@ -455,9 +457,9 @@ src_has_placeholder_after_sed() {
     fi
 }
 
-# Store backups in /etc/jiohome/backup/<relpath> instead of inline *.pre-jiohome.bak
+# Store backups in /etc/openhome/backup/<relpath> instead of inline *.pre-openhome.bak
 # inside /etc/init.d, /etc/hotplug.d, or /usr/libexec/rpcd where OpenWrt scans all files.
-BACKUP_ROOT=$(target /etc/jiohome/backup)
+BACKUP_ROOT=$(target /etc/openhome/backup)
 
 backup_if_diff() {
     dst="$1"
@@ -481,7 +483,7 @@ is_exec_file() {
             return 0 ;;
     esac
     case "${dst##*/}" in
-        rogue-dhcp-guard|15-rogue-dhcp-guard-*|97-openhome-mesh-failover|openhome-mesh-announce|restore_luci_mods|wifi-channel-optimizer|jiohome-check|jiohome-netcheck|openhome-led-sync|98-openhome-led|jiohome-qos|jiohome-qos-apply|jiohome-sysopt|jiohome-sysoptd|openhome-version-check|wg-dns-init|wg-watchdog|wg-watchdog.sh|40-jiohome-qos|99-wg-dns-failover|10-clientmonitor-quarantine|20-clientmonitor-vendor)
+        rogue-dhcp-guard|15-rogue-dhcp-guard-*|97-openhome-mesh-failover|openhome-mesh-announce|restore_luci_mods|wifi-channel-optimizer|openhome-check|openhome-netcheck|openhome-led-sync|98-openhome-led|openhome-qos|openhome-qos-apply|openhome-sysopt|openhome-sysoptd|openhome-version-check|wg-dns-init|wg-watchdog|wg-watchdog.sh|40-openhome-qos|99-wg-dns-failover|10-clientmonitor-quarantine|20-clientmonitor-vendor)
             return 0 ;;
     esac
     case "$(sed -n '1p' "$src" 2>/dev/null)" in
@@ -557,13 +559,102 @@ if [ -z "$DESTDIR" ] && [ "$DRY_RUN" -eq 0 ] && [ -d /overlay ]; then
     esac
 fi
 
+# ---- migrate legacy jiohome_* files/configs to openhome_* (zero data loss) ---
+migrate_jiohome_to_openhome() {
+    _etc_old=$(target /etc/jiohome)
+    _etc_new=$(target /etc/openhome)
+    if [ -d "$_etc_old" ] && [ ! -L "$_etc_old" ]; then
+        if [ "$DRY_RUN" -eq 1 ]; then
+            printf '   [dry-run] migrate %s -> %s (and leave compat symlink)\n' "$_etc_old" "$_etc_new"
+        else
+            mkdir -p "$_etc_new"
+            # Copy only missing files so existing openhome data is never overwritten
+            (cd "$_etc_old" && find . -mindepth 1) | while IFS= read -r _rel; do
+                _s="$_etc_old/${_rel#./}"
+                _d="$_etc_new/${_rel#./}"
+                if [ -d "$_s" ]; then
+                    mkdir -p "$_d"
+                elif [ -f "$_s" ] && [ ! -e "$_d" ]; then
+                    mkdir -p "$(dirname "$_d")"
+                    cp -a "$_s" "$_d" 2>/dev/null || cp -f "$_s" "$_d" 2>/dev/null || true
+                fi
+            done
+            rm -rf "$_etc_old"
+            ln -sfn openhome "$_etc_old" 2>/dev/null || true
+            say "Migrated /etc/jiohome -> /etc/openhome (compat symlink kept)"
+        fi
+    fi
+
+    for _cname in openhome openhome_dns openhome_qos openhome_mesh; do
+        _oldn="jiohome${_cname#openhome}"
+        _c_old=$(target "/etc/config/$_oldn")
+        _c_new=$(target "/etc/config/$_cname")
+        if [ -f "$_c_old" ] && [ ! -f "$_c_new" ]; then
+            if [ "$DRY_RUN" -eq 1 ]; then
+                printf '   [dry-run] migrate %s -> %s\n' "$_c_old" "$_c_new"
+            else
+                mkdir -p "$(dirname "$_c_new")"
+                sed -e "s/^config ${_oldn}\$/config ${_cname}/" -e "s/^config ${_oldn}\\([[:space:]]\\)/config ${_cname}\\1/" "$_c_old" > "$_c_new"
+                chmod 644 "$_c_new" 2>/dev/null || true
+                say "Migrated UCI config /etc/config/$_oldn -> /etc/config/$_cname"
+            fi
+        fi
+    done
+
+    for _pair in \
+        "jiohome_update.conf:openhome_update.conf" \
+        "jiohome_version:openhome_version" \
+        "jiohome_adguard.json:openhome_adguard.json"
+    do
+        _fo=$(target "/etc/${_pair%%:*}")
+        _fn=$(target "/etc/${_pair#*:}")
+        if [ -f "$_fo" ] && [ ! -f "$_fn" ]; then
+            if [ "$DRY_RUN" -eq 1 ]; then
+                printf '   [dry-run] migrate %s -> %s\n' "$_fo" "$_fn"
+            else
+                mkdir -p "$(dirname "$_fn")"
+                cp -a "$_fo" "$_fn" 2>/dev/null || cp -f "$_fo" "$_fn" 2>/dev/null || true
+                if [ "${_pair#*:}" = "openhome_update.conf" ]; then
+                    sed 's|^repo=smazumdar261-IN/jiohome-os$|repo=smazumdar261-IN/openhome-os|' "$_fn" > "${_fn}.tmp" && mv -f "${_fn}.tmp" "$_fn"
+                fi
+                say "Migrated /etc/${_pair%%:*} -> /etc/${_pair#*:}"
+            fi
+        fi
+    done
+
+    _cron=$(target /etc/crontabs/root)
+    if [ -f "$_cron" ] && grep -q 'jiohome-' "$_cron" 2>/dev/null; then
+        if [ "$DRY_RUN" -eq 1 ]; then
+            printf '   [dry-run] rewrite jiohome-* entries in %s\n' "$_cron"
+        else
+            sed 's/jiohome-daily-update/openhome-daily-update/g; s/jiohome-auto-reboot/openhome-auto-reboot/g; s/jiohome-check/openhome-check/g; s/jiohome-qos-apply/openhome-qos-apply/g' "$_cron" > "${_cron}.tmp" && mv -f "${_cron}.tmp" "$_cron"
+            say "Updated crontab entries from jiohome-* to openhome-*"
+        fi
+    fi
+
+    # On live routers, migrate usteer section name & stop obsolete jiohome-* init services
+    if [ -z "$DESTDIR" ] && [ "$DRY_RUN" -ne 1 ]; then
+        if command -v uci >/dev/null 2>&1 && uci -q get usteer.jiohome >/dev/null 2>&1 && ! uci -q get usteer.openhome >/dev/null 2>&1; then
+            uci rename usteer.jiohome=openhome >/dev/null 2>&1 && uci commit usteer >/dev/null 2>&1 || true
+        fi
+        for _osvc in jiohome-monitor jiohome-perf jiohome-qos jiohome-sysopt; do
+            if [ -x "/etc/init.d/$_osvc" ]; then
+                /etc/init.d/"$_osvc" stop >/dev/null 2>&1 || true
+                /etc/init.d/"$_osvc" disable >/dev/null 2>&1 || true
+                rm -f "/etc/init.d/$_osvc" 2>/dev/null || true
+            fi
+        done
+    fi
+}
+migrate_jiohome_to_openhome
+
 # Persist selected hardware profile for backends, updater, and UI
 if [ "$DRY_RUN" -eq 1 ]; then
-    printf '   [dry-run] write profile=%s to %s\n' "$HW_PROFILE" "$(target /etc/jiohome/profile)"
+    printf '   [dry-run] write profile=%s to %s\n' "$HW_PROFILE" "$(target /etc/openhome/profile)"
 else
-    mkdir -p "$(target /etc/jiohome)"
-    printf '%s\n' "$HW_PROFILE" > "$(target /etc/jiohome/profile)"
-    chmod 644 "$(target /etc/jiohome/profile)" 2>/dev/null || true
+    mkdir -p "$(target /etc/openhome)"
+    printf '%s\n' "$HW_PROFILE" > "$(target /etc/openhome/profile)"
+    chmod 644 "$(target /etc/openhome/profile)" 2>/dev/null || true
 fi
 
 # ---- deploy frontend, backend, scripts and hotplug hooks by feature -------
@@ -595,7 +686,7 @@ else
     fi
     ln -sfn openhomeos "$_jlnk" || warn "Could not create $_jlnk symlink"
     _clnk="$(target /www/claudejioidu)"
-    _en_cl="${JIOHOME_ENABLE_CLAUDEJIOIDU:-$(uci -q get jiohome.web.enable_claudejioidu 2>/dev/null || echo 0)}"
+    _en_cl="${OPENHOME_ENABLE_CLAUDEJIOIDU:-$(uci -q get openhome.web.enable_claudejioidu 2>/dev/null || echo 0)}"
     if [ "$_en_cl" = "1" ]; then
         [ -d "$_clnk" ] && [ ! -L "$_clnk" ] && rm -rf "$_clnk"
         ln -sfn openhomeos "$_clnk" || warn "Could not create $_clnk symlink"
@@ -624,36 +715,54 @@ for f in \
     /usr/libexec/openhome-oui-lookup.lua \
     /usr/libexec/openhome-redact.lua \
     /usr/libexec/openhome-board-profile.lua \
-    /usr/libexec/rpcd/jiohome \
-    /usr/share/rpcd/acl.d/jiohome.json \
+    /usr/libexec/rpcd/openhome \
+    /usr/share/rpcd/acl.d/openhome.json \
     /www/cgi-bin/openhome-mesh-announce \
     /etc/init.d/rogue-dhcp-guard \
     /etc/hotplug.d/iface/15-rogue-dhcp-guard \
     /etc/hotplug.d/net/15-rogue-dhcp-guard \
-    /usr/libexec/jiohome-monitor.sh \
-    /etc/init.d/jiohome-monitor \
-    /etc/init.d/jiohome-perf \
-    /etc/init.d/jiohome-sysopt \
+    /usr/libexec/openhome-monitor.sh \
+    /etc/init.d/openhome-monitor \
+    /etc/init.d/openhome-perf \
+    /etc/init.d/openhome-sysopt \
     /etc/sysctl.d/99-performance-buffers.conf \
-    /usr/sbin/jiohome-check \
-    /usr/sbin/jiohome-netcheck \
+    /usr/sbin/openhome-check \
+    /usr/sbin/openhome-netcheck \
     /usr/sbin/openhome-led-sync \
     /etc/hotplug.d/iface/98-openhome-led \
     /etc/hotplug.d/iface/97-openhome-mesh-failover \
     /usr/sbin/openhome-version-check \
-    /usr/sbin/jiohome-sysoptd
+    /usr/sbin/openhome-sysoptd
 do
     deploy_file "$FILES$f" "$(target "$f")"
 done
 for l in \
-    openhome-backend.lua rpcd/jiohome acl/jiohome.json \
+    openhome-backend.lua rpcd/openhome acl/openhome.json \
     openhome-mesh-announce \
     rogue-dhcp-guard 15-rogue-dhcp-guard-iface 15-rogue-dhcp-guard-net \
-    jiohome-check jiohome-netcheck openhome-led-sync 98-openhome-led 97-openhome-mesh-failover openhome-version-check \
-    jiohome-sysopt jiohome-sysoptd jiohome-monitor.sh
+    openhome-check openhome-netcheck openhome-led-sync 98-openhome-led 97-openhome-mesh-failover openhome-version-check \
+    openhome-sysopt openhome-sysoptd openhome-monitor.sh
 do
     sync_lbu_only "$l"
 done
+# Transition compat shims so already-open tabs / older clients calling `ubus call jiohome` keep working
+if [ "$DRY_RUN" -eq 1 ]; then
+    printf '   [dry-run] create rpcd/jiohome -> openhome symlink and compat acl.d/jiohome.json\n'
+else
+    mkdir -p "$(target /usr/libexec/rpcd)" "$(target /usr/share/rpcd/acl.d)"
+    ln -sfn openhome "$(target /usr/libexec/rpcd/jiohome)" || warn "Could not create rpcd/jiohome compat symlink"
+    sed -e 's/"openhome": {/"jiohome": {/' -e 's/"openhome": \[/"jiohome": \[/g' \
+        "$FILES/usr/share/rpcd/acl.d/openhome.json" > "$(target /usr/share/rpcd/acl.d/jiohome.json)"
+    chmod 644 "$(target /usr/share/rpcd/acl.d/jiohome.json)" 2>/dev/null || true
+    # Clean retired pre-rename scripts (now replaced by openhome-* above)
+    for _obsolete in \
+        /usr/libexec/jiohome-monitor.sh \
+        /usr/sbin/jiohome-check /usr/sbin/jiohome-netcheck /usr/sbin/jiohome-sysoptd /usr/sbin/jiohome-qos-apply \
+        /etc/hotplug.d/dhcp/99-jiohome-qos /etc/hotplug.d/iface/40-jiohome-qos /etc/hotplug.d/iface/99-jiohome-qos
+    do
+        rm -f "$(target "$_obsolete")" 2>/dev/null || true
+    done
+fi
 
 # Core LuCI status + easy-network + openwrt.services backends (used by UI pages)
 deploy_lbu_pair easy-network-backend.lua /usr/libexec/easy-network-backend.lua
@@ -719,17 +828,17 @@ fi
 if feature_enabled qos_sqm; then
     say "Deploying Per-Device QoS"
     for f in \
-        /etc/init.d/jiohome-qos \
-        /usr/sbin/jiohome-qos-apply \
-        /etc/hotplug.d/iface/40-jiohome-qos \
-        /etc/hotplug.d/iface/99-jiohome-qos \
-        /etc/hotplug.d/dhcp/99-jiohome-qos
+        /etc/init.d/openhome-qos \
+        /usr/sbin/openhome-qos-apply \
+        /etc/hotplug.d/iface/40-openhome-qos \
+        /etc/hotplug.d/iface/99-openhome-qos \
+        /etc/hotplug.d/dhcp/99-openhome-qos
     do
         deploy_file "$FILES$f" "$(target "$f")"
     done
-    sync_lbu_only jiohome-qos
-    sync_lbu_only jiohome-qos-apply
-    sync_lbu_only 40-jiohome-qos
+    sync_lbu_only openhome-qos
+    sync_lbu_only openhome-qos-apply
+    sync_lbu_only 40-openhome-qos
 fi
 
 if feature_enabled core_ui || feature_enabled wireguard_vps || feature_enabled dns_filtering || feature_enabled adguard_lan; then
@@ -765,9 +874,16 @@ fi
 if feature_enabled auto_updater; then
     say "Deploying OpenHome OS updater & rollback helpers"
     deploy_tree_dir "$FILES/usr/local/sbin" "$(target /usr/local/sbin)"
-    UPD_CONF=$(target /etc/jiohome_update.conf)
-    VER_SHARE=$(target /usr/local/share/jiohome/version)
-    VER_SHA=$(target /etc/jiohome_version)
+    # Compat wrapper so an older running updater calling jiohome-apply.sh completes cleanly
+    if [ "$DRY_RUN" -ne 1 ]; then
+        _japp=$(target /usr/local/sbin/jiohome-apply.sh)
+        mkdir -p "$(dirname "$_japp")"
+        printf '#!/bin/sh\nexec /usr/local/sbin/openhome-apply.sh "$@"\n' > "$_japp"
+        chmod 755 "$_japp" 2>/dev/null || true
+    fi
+    UPD_CONF=$(target /etc/openhome_update.conf)
+    VER_SHARE=$(target /usr/local/share/openhome/version)
+    VER_SHA=$(target /etc/openhome_version)
     if [ "$DRY_RUN" -eq 1 ]; then
         [ -f "$UPD_CONF" ] || printf '   [dry-run] create %s (auto_update=1)\n' "$UPD_CONF"
         printf '   [dry-run] write build version to %s\n' "$VER_SHARE"
@@ -786,8 +902,9 @@ if feature_enabled auto_updater; then
             date +%Y.%m.%d > "$VER_SHARE"
         fi
         chmod 644 "$VER_SHARE" 2>/dev/null || true
-        if [ -n "${JIOHOME_TARGET_SHA:-}" ]; then
-            printf '%s\n' "$JIOHOME_TARGET_SHA" > "$VER_SHA"
+        _tgt_sha="${OPENHOME_TARGET_SHA:-${JIOHOME_TARGET_SHA:-}}"
+        if [ -n "$_tgt_sha" ]; then
+            printf '%s\n' "$_tgt_sha" > "$VER_SHA"
         elif [ ! -s "$VER_SHA" ]; then
             printf 'local\n' > "$VER_SHA"
         fi
@@ -808,8 +925,8 @@ install_cfg_if_absent() {
         warn "Kept existing $dst"
     fi
 }
-install_cfg_if_absent jiohome
-MESH_DST=$(target /etc/config/jiohome_mesh)
+install_cfg_if_absent openhome
+MESH_DST=$(target /etc/config/openhome_mesh)
 if [ ! -f "$MESH_DST" ]; then
     if [ "$DRY_RUN" -eq 1 ]; then
         printf '   [dry-run] create clean empty %s\n' "$MESH_DST"
@@ -821,13 +938,13 @@ if [ ! -f "$MESH_DST" ]; then
 else
     warn "Kept existing $MESH_DST"
 fi
-feature_enabled dns_filtering && install_cfg_if_absent jiohome_dns
+feature_enabled dns_filtering && install_cfg_if_absent openhome_dns
 feature_enabled wifi_schedule && install_cfg_if_absent wifi_schedule
 if feature_enabled qos_sqm; then
-    QOS_DST=$(target /etc/config/jiohome_qos)
+    QOS_DST=$(target /etc/config/openhome_qos)
     if [ ! -f "$QOS_DST" ]; then
         if [ -n "$JIO_MAC" ]; then
-            deploy_file "$FILES/etc/config/jiohome_qos" "$QOS_DST"
+            deploy_file "$FILES/etc/config/openhome_qos" "$QOS_DST"
         elif [ "$DRY_RUN" -eq 1 ]; then
             printf '   [dry-run] create clean empty %s (no placeholder MAC)\n' "$QOS_DST"
         else
@@ -868,7 +985,7 @@ if feature_enabled adguard_lan || feature_enabled dns_filtering; then
 fi
 
 # ---- AdGuard Home VPS seed (from deploy.conf) ----------------------------
-ADG_CFG=$(target /etc/jiohome_adguard.json)
+ADG_CFG=$(target /etc/openhome_adguard.json)
 if feature_enabled adguard_lan && [ -n "$JIO_WG_IP" ] && [ ! -f "$ADG_CFG" ]; then
     if [ "$DRY_RUN" -eq 1 ]; then
         printf '   [dry-run] seed %s with the AdGuard VPS DNS from deploy.conf\n' "$ADG_CFG"
@@ -926,10 +1043,10 @@ else
             *wifi-channel-optimizer*) ;;
             *restore_luci_mods*)      feature_enabled restore_guard || continue ;;
             *zram*)                   feature_enabled restore_guard || continue ;;
-            *openhome-daily-update*|*jiohome-daily-update*)
+            *openhome-daily-update*|*openhome-daily-update*)
                 feature_enabled auto_updater || continue
-                if grep -q 'jiohome-daily-update\.sh' "$CRON" 2>/dev/null; then
-                    grep -v 'jiohome-daily-update\.sh' "$CRON" > "$CRON.tmp" && mv -f "$CRON.tmp" "$CRON"
+                if grep -q 'openhome-daily-update\.sh' "$CRON" 2>/dev/null; then
+                    grep -v 'openhome-daily-update\.sh' "$CRON" > "$CRON.tmp" && mv -f "$CRON.tmp" "$CRON"
                 fi
                 grep -q 'openhome-daily-update\.sh' "$CRON" 2>/dev/null && continue
                 ;;
@@ -1029,17 +1146,17 @@ else
             sysctl -p /etc/sysctl.d/99-performance-buffers.conf >/dev/null 2>&1 || true
             say "   sysctl buffers applied: /etc/sysctl.d/99-performance-buffers.conf"
         else
-            say "   low-RAM (${HW_MEM_KB} KB): dynamic buffer scaling delegated to jiohome-sysoptd / jiohome-perf"
+            say "   low-RAM (${HW_MEM_KB} KB): dynamic buffer scaling delegated to openhome-sysoptd / openhome-perf"
         fi
     fi
 fi
 
 svc_purpose() {
     case "$1" in
-        jiohome-monitor)       echo "monitors router CPU & temperature every 30s" ;;
-        jiohome-perf)          echo "applies kernel/network buffer tuning at boot" ;;
-        jiohome-sysopt)        echo "low-CPU RAM/cache & thermal optimizer daemon" ;;
-        jiohome-qos)           echo "applies per-device QoS bandwidth limits & DSCP" ;;
+        openhome-monitor)       echo "monitors router CPU & temperature every 30s" ;;
+        openhome-perf)          echo "applies kernel/network buffer tuning at boot" ;;
+        openhome-sysopt)        echo "low-CPU RAM/cache & thermal optimizer daemon" ;;
+        openhome-qos)           echo "applies per-device QoS bandwidth limits & DSCP" ;;
         wg-dns-init)           echo "seeds /tmp/dnsmasq.servers early at boot" ;;
         wg-watchdog)           echo "auto DNS failover to ISP DNS & loop-free recovery" ;;
         restore_luci_mods)     echo "keeps custom OpenHome OS UI/RPCD/ACL files intact" ;;
@@ -1051,7 +1168,7 @@ svc_purpose() {
         network)               echo "manages LAN, WAN & tunnel interfaces" ;;
         odhcpd)                echo "IPv6 DHCPv6 & router advertisements" ;;
         rpcd)                  echo "handles ubus RPC calls for the OpenHome OS web UI" ;;
-        uhttpd)                echo "serves /jiohomeos, root / redirect & /cgi-bin/luci/" ;;
+        uhttpd)                echo "serves /openhomeos, root / redirect & /cgi-bin/luci/" ;;
         wpad)                  echo "runs Wi-Fi AP & WPA2/WPA3 security" ;;
         sysntpd)               echo "keeps router clock synced for schedules & logs" ;;
         packet_steering)       echo "spreads network packet handling across CPU cores" ;;
@@ -1074,8 +1191,8 @@ svc_purpose() {
 
 # ---- enable and start custom services ------------------------------------
 say "Enabling and starting custom services"
-CUSTOM_SVCS="jiohome-monitor jiohome-perf jiohome-sysopt"
-feature_enabled qos_sqm && CUSTOM_SVCS="$CUSTOM_SVCS jiohome-qos"
+CUSTOM_SVCS="openhome-monitor openhome-perf openhome-sysopt"
+feature_enabled qos_sqm && CUSTOM_SVCS="$CUSTOM_SVCS openhome-qos"
 if feature_enabled wireguard_vps || feature_enabled dns_filtering || feature_enabled adguard_lan; then
     CUSTOM_SVCS="$CUSTOM_SVCS wg-dns-init wg-watchdog"
 fi
@@ -1090,18 +1207,18 @@ for svc in $CUSTOM_SVCS; do
         continue
     fi
     case "$svc" in
-        jiohome-monitor)
-            [ -x /usr/libexec/jiohome-monitor.sh ] || { warn "Skipped $svc: /usr/libexec/jiohome-monitor.sh is missing"; continue; }
+        openhome-monitor)
+            [ -x /usr/libexec/openhome-monitor.sh ] || { warn "Skipped $svc: /usr/libexec/openhome-monitor.sh is missing"; continue; }
             ;;
-        jiohome-sysopt)
-            [ -x /usr/sbin/jiohome-sysoptd ] || { warn "Skipped $svc: /usr/sbin/jiohome-sysoptd is missing"; continue; }
+        openhome-sysopt)
+            [ -x /usr/sbin/openhome-sysoptd ] || { warn "Skipped $svc: /usr/sbin/openhome-sysoptd is missing"; continue; }
             ;;
         wifi_schedule)
             [ -x /usr/bin/wifi_schedule.sh ] || { warn "Skipped $svc: /usr/bin/wifi_schedule.sh is missing"; continue; }
             [ "$HAVE_LOCK_CMD" -eq 1 ] || { warn "Skipped $svc: lock command is missing"; continue; }
             ;;
         wg-dns-init|wg-watchdog)
-            _jpreset=$(uci -q get jiohome_dns.settings.preset 2>/dev/null || echo "")
+            _jpreset=$(uci -q get openhome_dns.settings.preset 2>/dev/null || echo "")
             if [ -z "$JIO_WG_IP" ]; then
                 case "$_jpreset" in
                     nextdns|cloudflare|quad9|adguard|adguard-home) ;;
@@ -1115,7 +1232,7 @@ for svc in $CUSTOM_SVCS; do
     esac
     if [ -x "/etc/init.d/$svc" ]; then
         /etc/init.d/"$svc" enable >/dev/null 2>&1 || true
-        if [ "$svc" = "jiohome-monitor" ] || [ "$svc" = "jiohome-sysopt" ] || [ "$svc" = "jiohome-qos" ] || [ "$svc" = "wg-watchdog" ]; then
+        if [ "$svc" = "openhome-monitor" ] || [ "$svc" = "openhome-sysopt" ] || [ "$svc" = "openhome-qos" ] || [ "$svc" = "wg-watchdog" ]; then
             /etc/init.d/"$svc" restart >/dev/null 2>&1 || /etc/init.d/"$svc" start >/dev/null 2>&1 || warn "Could not start $svc (check logs)"
         else
             /etc/init.d/"$svc" start >/dev/null 2>&1 || warn "Could not start $svc (check logs)"
@@ -1133,7 +1250,7 @@ say "Enabling stock boot services (guarded)"
 _is_mesh_node=0
 if [ -z "$DESTDIR" ] && [ "$DRY_RUN" -eq 0 ] && command -v uci >/dev/null 2>&1; then
     [ "$(uci -q get dhcp.lan.ignore 2>/dev/null || echo 0)" = "1" ] && _is_mesh_node=1
-    [ "$(uci -q get jiohome_mesh.state.role 2>/dev/null || echo main)" = "node" ] && _is_mesh_node=1
+    [ "$(uci -q get openhome_mesh.state.role 2>/dev/null || echo main)" = "node" ] && _is_mesh_node=1
 fi
 if [ "$_is_mesh_node" -eq 1 ]; then
     BOOT_SVCS="cron network rpcd uhttpd wpad sysntpd packet_steering"
@@ -1214,7 +1331,7 @@ for svc in $BOOT_SVCS; do
     fi
 done
 
-_jpreset_boot=$(uci -q get jiohome_dns.settings.preset 2>/dev/null || echo "")
+_jpreset_boot=$(uci -q get openhome_dns.settings.preset 2>/dev/null || echo "")
 for pair in "https-dns-proxy https-dns-proxy.@https-dns-proxy[0].enabled" \
             "mwan3 mwan3.wanb.enabled" \
             "miniupnpd miniupnpd.config.enabled" \
@@ -1303,11 +1420,11 @@ else
     fi
     say "Restarting rpcd and uhttpd"
     rm -f /tmp/luci-indexcache* /tmp/luci-modulecache/* /tmp/nextdns-analytics-*.json 2>/dev/null || true
-    rm -f /tmp/jiohome-net.state 2>/dev/null || true
+    rm -f /tmp/openhome-net.state 2>/dev/null || true
     /etc/init.d/rpcd restart   >/dev/null 2>&1 || warn "rpcd restart failed"
     _w=0
     while [ "$_w" -lt 6 ]; do
-        ubus list jiohome >/dev/null 2>&1 && ubus list openwrt.services >/dev/null 2>&1 && break
+        ubus list openhome >/dev/null 2>&1 && ubus list openwrt.services >/dev/null 2>&1 && break
         sleep 1
         _w=$((_w + 1))
     done
@@ -1342,5 +1459,5 @@ if [ -z "$DESTDIR" ] && [ "$DRY_RUN" -eq 0 ]; then
 fi
 echo "Open:  http://<ROUTER_LAN_IP>/openhomeos (or http://<ROUTER_LAN_IP>/)"
 echo "LuCI:  http://<ROUTER_LAN_IP>/cgi-bin/luci/ (fallback)"
-echo "Check: ubus -v list jiohome   (should list the jiohome methods)"
+echo "Check: ubus -v list openhome   (should list the openhome methods)"
 echo "If a placeholder is still present, edit the file or rerun with deploy.conf."

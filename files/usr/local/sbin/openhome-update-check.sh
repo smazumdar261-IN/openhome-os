@@ -3,12 +3,12 @@
 # has a newer commit than the installed build. Read-only: never downloads or applies.
 # Uses GitHub git-upload-pack (no API rate limit) with API fallback, and verifies
 # that the remote branch contains openhome-os-smazumdar261-IN.sh before flagging OTA.
-. "$(dirname "$0")/jiohome-lib.sh"
+. "$(dirname "$0")/openhome-lib.sh"
 
-CONF="/etc/jiohome_update.conf"
-VER_SHA_FILE="/etc/jiohome_version"
-VER_DATE_FILE="/usr/local/share/jiohome/version"
-STATE_FILE="/tmp/jiohome_ota_state"
+CONF="/etc/openhome_update.conf"
+VER_SHA_FILE="/etc/openhome_version"
+VER_DATE_FILE="/usr/local/share/openhome/version"
+STATE_FILE="/tmp/openhome_ota_state"
 
 REPO="smazumdar261-IN/openhome-os"
 BRANCH="main"

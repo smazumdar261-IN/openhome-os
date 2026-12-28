@@ -220,7 +220,7 @@ export async function fetchSnapshot({ period = 'current', includePeriod = false 
     ubusList().catch(() => ({})),
     safeCall('usteer', 'get_clients'),
     safeCall('usteer', 'remote_info'),
-    safeUci('jiohome_mesh'),
+    safeUci('openhome_mesh'),
   ]);
   const wireless = await getWirelessStatus(uciWifi);
 

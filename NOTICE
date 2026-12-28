@@ -1,0 +1,32 @@
+OpenHome OS — Copyright (c) 2026 smazumdar261-IN (https://github.com/smazumdar261-IN/openhome-os)
+
+OpenHome OS is licensed under the GNU General Public License v3.0 or later
+(SPDX-License-Identifier: GPL-3.0-or-later). See the LICENSE file for the
+full license text.
+
+Attribution Request
+-------------------
+If you fork, redistribute, or build a derivative Web UI from OpenHome OS,
+please visibly credit the original project as:
+
+  Based on OpenHome OS by smazumdar261-IN (https://github.com/smazumdar261-IN/openhome-os)
+
+and clearly document your modifications (consistent with GPL-3.0 Section 5).
+Please also keep this NOTICE file and existing copyright headers intact.
+
+This attribution note is a community courtesy request alongside GPL-3.0 and
+does not impose any additional restrictions beyond the terms of GPL-3.0.
+
+Third-Party Acknowledgments
+---------------------------
+- Upstream OpenWrt / LuCI helpers and shims (such as restore_luci_mods and
+  files under luci-backups/view/ or rpcd integrations) remain governed by
+  their respective upstream OpenWrt / LuCI licenses (Apache-2.0 / GPL-2.0).
+
+- files/usr/bin/wifi_schedule.sh
+  License: ISC
+  Copyright (c) 2016, prpl Foundation
+  Copyright 2024, Jan Chren ~rindeal <dev.rindeal{a}gmail.com>
+  Author: Nils Koenig <openwrt@newk.it>
+  The original ISC copyright and permission notice is preserved at the top
+  of that file.

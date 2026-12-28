@@ -1,5 +1,5 @@
 // 2-Pane Time Machine (Timeline) — category counts + device filter rail + day-grouped events.
-// Merges real jiohome.net_history outages and OpenWrt logread events; zero backend changes.
+// Merges real openhome.net_history outages and OpenWrt logread events; zero backend changes.
 
 import { fileExec } from '../ubus.js?v=11';
 import { esc, ic, head, panel, bd } from '../ui.js?v=9';
@@ -143,7 +143,7 @@ export function registerTimelinePage(register) {
 
     const load = async () => {
       const [netHist, logRes, leasesRes] = await Promise.all([
-        safeCall('jiohome', 'net_history'),
+        safeCall('openhome', 'net_history'),
         fileExec('logread', ['-l', '220']).catch(() => null),
         safeCall('luci-rpc', 'getDHCPLeases'),
       ]);

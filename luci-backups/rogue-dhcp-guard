@@ -4,7 +4,7 @@ STOP=90
 
 is_mesh_node() {
     [ "$(uci -q get dhcp.lan.ignore 2>/dev/null)" = "1" ] && return 0
-    [ "$(uci -q get jiohome_mesh.state.role 2>/dev/null)" = "node" ] && return 0
+    [ "$(uci -q get openhome_mesh.state.role 2>/dev/null)" = "node" ] && return 0
     return 1
 }
 

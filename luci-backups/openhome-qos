@@ -5,15 +5,15 @@ STOP=01
 USE_PROCD=1
 
 service_triggers() {
-	procd_add_reload_trigger "network" "firewall" "sqm" "jiohome_qos"
+	procd_add_reload_trigger "network" "firewall" "sqm" "openhome_qos"
 }
 
 start_service() {
-	/usr/sbin/jiohome-qos-apply
+	/usr/sbin/openhome-qos-apply
 }
 
 reload_service() {
-	/usr/sbin/jiohome-qos-apply
+	/usr/sbin/openhome-qos-apply
 }
 
 stop_service() {

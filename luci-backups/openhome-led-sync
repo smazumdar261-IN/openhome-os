@@ -1,15 +1,15 @@
 #!/bin/sh
 # OpenHome OS: automatic front-panel Internet & DNS status LED controller.
-# Modes (jiohome.led.mode): auto (default) | manual
+# Modes (openhome.led.mode): auto (default) | manual
 # States:
 #   ok   (Internet + DNS OK) -> Green
 #   dns  (Internet OK, DNS issue) -> Yellow/Amber (or Red+Green RGB blend)
 #   down (Internet / WAN down) -> Red (or blink Green if no Red LED exists)
 
-[ "$(uci -q get jiohome.led.mode 2>/dev/null || echo auto)" = "manual" ] && exit 0
+[ "$(uci -q get openhome.led.mode 2>/dev/null || echo auto)" = "manual" ] && exit 0
 
-STATE_NET="/tmp/jiohome-net.state"
-STATE_LED="/tmp/jiohome-led.state"
+STATE_NET="/tmp/openhome-net.state"
+STATE_LED="/tmp/openhome-led.state"
 
 find_led() {
     # Prefer exact *:color:status (like green:status/red:status), ignoring Wi-Fi radio LEDs.

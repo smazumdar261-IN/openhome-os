@@ -1,45 +1,45 @@
-# jiohome-lib.sh - shared helpers for the Jio Home OS updater / rollback scripts.
-# POSIX sh (busybox ash on OpenWrt). Root override via JIOHOME_ROOT for testing.
-JIOHOME_ROOT="${JIOHOME_ROOT:-/}"
-STATE_DIR="${JIOHOME_STATE_DIR:-/etc/jiohome}"
+# openhome-lib.sh - shared helpers for the OpenHome OS updater / rollback scripts.
+# POSIX sh (busybox ash on OpenWrt). Root override via OPENHOME_ROOT for testing.
+OPENHOME_ROOT="${OPENHOME_ROOT:-${JIOHOME_ROOT:-/}}"
+STATE_DIR="${OPENHOME_STATE_DIR:-${JIOHOME_STATE_DIR:-/etc/openhome}}"
 MANIFEST="$STATE_DIR/manifest"
 mkdir -p "$STATE_DIR" 2>/dev/null || true
 PREV_TGZ="$STATE_DIR/previous.tar.gz"
 PREV_MANIFEST="$STATE_DIR/previous.manifest"
 
-# Managed (custom jiohome) file list: explicit files + directories (walked recursively).
-JIOHOME_MANAGED_DIRS="/www/openhomeos /etc/luci-backups/claudejioidu"
-JIOHOME_MANAGED_FILES="/usr/libexec/clientmonitor-backend.lua /usr/libexec/adguard-lan-backend.lua /usr/libexec/openwrt-services-backend.lua /usr/libexec/openhome-backend.lua /usr/libexec/jiohome-monitor.sh /usr/bin/wifi_schedule.sh /etc/hotplug.d/dhcp/10-clientmonitor-quarantine /usr/libexec/rpcd/adguard-overview /usr/libexec/rpcd/jiohome /usr/libexec/rpcd/luci.adguard_lan /usr/libexec/rpcd/luci.clientmonitor /usr/libexec/rpcd/openwrt.services /usr/share/rpcd/acl.d/clientmonitor.json /usr/share/rpcd/acl.d/adguard-overview.json /usr/share/rpcd/acl.d/luci-app-adguard-lan.json /usr/share/rpcd/acl.d/openwrt-services.json /usr/share/rpcd/acl.d/jiohome.json /usr/local/sbin/jiohome-apply.sh /usr/local/sbin/jiohome-backup.sh /usr/local/sbin/openhome-daily-update.sh /usr/local/sbin/jiohome-install-archive.sh /usr/local/sbin/jiohome-lib.sh /usr/local/sbin/jiohome-restore-previous.sh /usr/local/sbin/openhome-update-check.sh"
+# Managed (custom openhome) file list: explicit files + directories (walked recursively).
+OPENHOME_MANAGED_DIRS="/www/openhomeos /etc/luci-backups/claudejioidu"
+OPENHOME_MANAGED_FILES="/usr/libexec/clientmonitor-backend.lua /usr/libexec/adguard-lan-backend.lua /usr/libexec/openwrt-services-backend.lua /usr/libexec/openhome-backend.lua /usr/libexec/openhome-monitor.sh /usr/bin/wifi_schedule.sh /etc/hotplug.d/dhcp/10-clientmonitor-quarantine /usr/libexec/rpcd/adguard-overview /usr/libexec/rpcd/openhome /usr/libexec/rpcd/luci.adguard_lan /usr/libexec/rpcd/luci.clientmonitor /usr/libexec/rpcd/openwrt.services /usr/share/rpcd/acl.d/clientmonitor.json /usr/share/rpcd/acl.d/adguard-overview.json /usr/share/rpcd/acl.d/luci-app-adguard-lan.json /usr/share/rpcd/acl.d/openwrt-services.json /usr/share/rpcd/acl.d/openhome.json /usr/local/sbin/openhome-apply.sh /usr/local/sbin/openhome-backup.sh /usr/local/sbin/openhome-daily-update.sh /usr/local/sbin/openhome-install-archive.sh /usr/local/sbin/openhome-lib.sh /usr/local/sbin/openhome-restore-previous.sh /usr/local/sbin/openhome-update-check.sh"
 log() { printf '[openhome] %s\n' "$*"; }
 warn() { printf '[openhome][WARN] %s\n' "$*" >&2; }
 die() { printf '[openhome][ERR] %s\n' "$*" >&2; exit 1; }
 
-# rel_of <abs-path> -> path relative to JIOHOME_ROOT
+# rel_of <abs-path> -> path relative to OPENHOME_ROOT
 rel_of() {
     p="$1"
     case "$p" in
-        "$JIOHOME_ROOT"|"$JIOHOME_ROOT"/*) p="${p#"$JIOHOME_ROOT"}" ;;
+        "$OPENHOME_ROOT"|"$OPENHOME_ROOT"/*) p="${p#"$OPENHOME_ROOT"}" ;;
     esac
     printf '%s\n' "${p#/}"
 }
 
-# avail_kb -> free KB on the filesystem holding JIOHOME_ROOT
+# avail_kb -> free KB on the filesystem holding OPENHOME_ROOT
 avail_kb() {
-    df -k "$JIOHOME_ROOT" 2>/dev/null | awk 'NR==2{print $4}'
+    df -k "$OPENHOME_ROOT" 2>/dev/null | awk 'NR==2{print $4}'
 }
 
 # collect_manifest <outfile> -> write sorted list of managed files (relative paths)
 collect_manifest() {
     out="$1"
     : > "$out"
-    for d in $JIOHOME_MANAGED_DIRS; do
-        [ -d "$JIOHOME_ROOT$d" ] || continue
-        (cd "$JIOHOME_ROOT$d" && find . -type f) | sed 's|^\./||' | while IFS= read -r f; do
+    for d in $OPENHOME_MANAGED_DIRS; do
+        [ -d "$OPENHOME_ROOT$d" ] || continue
+        (cd "$OPENHOME_ROOT$d" && find . -type f) | sed 's|^\./||' | while IFS= read -r f; do
             printf '%s\n' "$(rel_of "$d/$f")"
         done >> "$out"
     done
-    for f in $JIOHOME_MANAGED_FILES; do
-        [ -f "$JIOHOME_ROOT$f" ] && printf '%s\n' "$(rel_of "$f")" >> "$out"
+    for f in $OPENHOME_MANAGED_FILES; do
+        [ -f "$OPENHOME_ROOT$f" ] && printf '%s\n' "$(rel_of "$f")" >> "$out"
     done
     sort -u "$out"
 }
@@ -85,11 +85,11 @@ previous_save() {
     bad=0
     while IFS= read -r p; do
         [ -n "$p" ] || continue
-        [ -f "$JIOHOME_ROOT/$p" ] || { warn "previous_save: missing file $p (skip)"; bad=1; }
+        [ -f "$OPENHOME_ROOT/$p" ] || { warn "previous_save: missing file $p (skip)"; bad=1; }
     done < "$curtmp"
     rm -f "$PREV_TGZ" "$PREV_MANIFEST"
     if [ -s "$curtmp" ]; then
-        tar -C "$JIOHOME_ROOT" -czf "$PREV_TGZ" -T "$curtmp" || die "tar failed"
+        tar -C "$OPENHOME_ROOT" -czf "$PREV_TGZ" -T "$curtmp" || die "tar failed"
     else
         tar -czf "$PREV_TGZ" -T /dev/null || true
     fi
@@ -109,7 +109,7 @@ remove_stale() {
     while IFS= read -r p; do
         [ -n "$p" ] || continue
         if ! grep -qxF "$p" "$newtmp"; then
-            rm -f -- "$JIOHOME_ROOT/$p"
+            rm -f -- "$OPENHOME_ROOT/$p"
         fi
     done < "$curtmp"
     rm -f "$curtmp" "$newtmp"
@@ -122,7 +122,7 @@ install_from_stage() {
         [ -n "$rel" ] || continue
         src="$stage/$rel"
         [ -f "$src" ] || { warn "install_from_stage: missing staged file $rel"; continue; }
-        dest="$JIOHOME_ROOT/$rel"
+        dest="$OPENHOME_ROOT/$rel"
         mkdir -p "$(dirname "$dest")"
         cp -a "$src" "$dest" || die "copy failed for $rel"
     done < "$list"
@@ -132,7 +132,7 @@ install_from_stage() {
 free_space_check() {
     stage="$1"
     avail="$(avail_kb)"
-    [ -n "$avail" ] || die "cannot determine free space on $JIOHOME_ROOT"
+    [ -n "$avail" ] || die "cannot determine free space on $OPENHOME_ROOT"
     need_kb="$(du -sk "$stage" 2>/dev/null | awk '{print $1}')"
     need_kb="${need_kb:-0}"
     min=$(( need_kb + need_kb / 4 ))

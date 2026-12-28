@@ -1,12 +1,12 @@
 #!/bin/sh
-# Jio Home OS hardware monitor.
+# OpenHome OS hardware monitor.
 # Logs a warning when the SoC runs hot or one CPU core stays pinned.
 # Logs an emergency alert and reboots when the critical temperature is reached.
 # It never opens /dev/watchdog, so the procd hardware watchdog keeps its role.
 
-TAG=jiohome-monitor
-STATE=/tmp/jiohome-monitor.state
-LOCK=/var/lock/jiohome-monitor.lock
+TAG=openhome-monitor
+STATE=/tmp/openhome-monitor.state
+LOCK=/var/lock/openhome-monitor.lock
 
 # Only one monitor at a time. A stale lock from a killed process is taken over.
 if ! mkdir "$LOCK" 2>/dev/null; then
@@ -17,11 +17,11 @@ if ! mkdir "$LOCK" 2>/dev/null; then
 fi
 echo $$ > "$LOCK/pid"
 trap 'rm -rf "$LOCK"' EXIT
-HIGH=/tmp/jiohome-monitor.high
-CACHE=/tmp/jiohome-monitor.cache
+HIGH=/tmp/openhome-monitor.high
+CACHE=/tmp/openhome-monitor.cache
 
 get_opt() {
-    v="$(uci -q get "jiohome.monitor.$1" 2>/dev/null)"
+    v="$(uci -q get "openhome.monitor.$1" 2>/dev/null)"
     case "$v" in
         ''|*[!0-9]*) echo "$2" ;;
         *) echo "$v" ;;
@@ -99,9 +99,9 @@ while true; do
     fi
 
     # --- critical temperature: log, sync, reboot once
-    if [ "$MAXT" -ge "$TEMP_CRIT" ] && [ ! -e /tmp/jiohome-monitor.rebooted ]; then
+    if [ "$MAXT" -ge "$TEMP_CRIT" ] && [ ! -e /tmp/openhome-monitor.rebooted ]; then
         logger -t "$TAG" -p daemon.crit "SoC temperature ${MAXT}C reached the ${TEMP_CRIT}C safety limit. Rebooting now to protect the hardware."
-        : > /tmp/jiohome-monitor.rebooted
+        : > /tmp/openhome-monitor.rebooted
         LAST_ALERT="critical-reboot"
         LAST_ALERT_AT=$NOW
         write_state "$MAXT" "$MAXZ" "$LAST_ALERT" "$LAST_ALERT_AT" "$IRQ_ON"
@@ -133,12 +133,12 @@ while true; do
     write_state "$MAXT" "$MAXZ" "$LAST_ALERT" "$LAST_ALERT_AT" "$IRQ_ON"
 
     # Keep internet/DNS status LED fresh without adding an extra background daemon.
-    if [ "$(uci -q get jiohome.led.mode 2>/dev/null || echo auto)" != "manual" ]; then
+    if [ "$(uci -q get openhome.led.mode 2>/dev/null || echo auto)" != "manual" ]; then
         _nc_at=0
-        [ -r /tmp/jiohome-net.state ] && _nc_at=$(sed -n 's/^checked_at=//p' /tmp/jiohome-net.state 2>/dev/null | head -n1)
+        [ -r /tmp/openhome-net.state ] && _nc_at=$(sed -n 's/^checked_at=//p' /tmp/openhome-net.state 2>/dev/null | head -n1)
         case "$_nc_at" in ''|*[!0-9]*) _nc_at=0 ;; esac
-        if [ $((NOW - _nc_at)) -ge 25 ] && [ -x /usr/sbin/jiohome-netcheck ]; then
-            /usr/sbin/jiohome-netcheck >/dev/null 2>&1 &
+        if [ $((NOW - _nc_at)) -ge 25 ] && [ -x /usr/sbin/openhome-netcheck ]; then
+            /usr/sbin/openhome-netcheck >/dev/null 2>&1 &
         elif [ -x /usr/sbin/openhome-led-sync ]; then
             /usr/sbin/openhome-led-sync >/dev/null 2>&1 || true
         fi

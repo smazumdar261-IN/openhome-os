@@ -1,9 +1,9 @@
 {
-  "jiohome": {
+  "openhome": {
     "description": "OpenHome OS Web UI full permissions: QoS, SQM, DNS presets, WireGuard, schedules, packages and system settings",
     "read": {
       "ubus": {
-        "jiohome": [
+        "openhome": [
           "net_status",
           "net_history",
           "latency_probes",
@@ -66,7 +66,7 @@
         "/proc/stat": [ "read" ],
         "/tmp/dhcp.leases": [ "read" ],
         "/tmp/sysinfo/model": [ "read" ],
-        "/etc/jiohome/*": [ "read" ],
+        "/etc/openhome/*": [ "read" ],
         "/tmp/*": [ "read" ]
       },
       "uci": [
@@ -78,9 +78,9 @@
         "firewall",
         "fstab",
         "https-dns-proxy",
-        "jiohome",
-        "jiohome_dns",
-        "jiohome_qos",
+        "openhome",
+        "openhome_dns",
+        "openhome_qos",
         "ksmbd",
         "luci",
         "minidlna",
@@ -104,7 +104,7 @@
     },
     "write": {
       "ubus": {
-        "jiohome": [
+        "openhome": [
           "sqm_apply",
           "speedtest",
           "speedtest_start",
@@ -187,9 +187,9 @@
         "firewall",
         "fstab",
         "https-dns-proxy",
-        "jiohome",
-        "jiohome_dns",
-        "jiohome_qos",
+        "openhome",
+        "openhome_dns",
+        "openhome_qos",
         "ksmbd",
         "luci",
         "minidlna",

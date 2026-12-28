@@ -1551,19 +1551,19 @@ if p_us then
     end
 end
 
--- From /etc/config/jiohome_mesh saved nodes
-local p_jm = io.popen("uci -q show jiohome_mesh 2>/dev/null", "r")
+-- From /etc/config/openhome_mesh saved nodes
+local p_jm = io.popen("uci -q show openhome_mesh 2>/dev/null", "r")
 if p_jm then
     local raw_jm = p_jm:read("*a") or ""
     p_jm:close()
     local secs = {}
     for line in raw_jm:gmatch("[^\r\n]+") do
-        local s = line:match("^jiohome_mesh%.([^.=]+)=node$")
+        local s = line:match("^openhome_mesh%.([^.=]+)=node$")
         if s then secs[#secs + 1] = s end
     end
     for _, s in ipairs(secs) do
         local function jget(opt)
-            local p = io.popen("uci -q get jiohome_mesh." .. s .. "." .. opt .. " 2>/dev/null", "r")
+            local p = io.popen("uci -q get openhome_mesh." .. s .. "." .. opt .. " 2>/dev/null", "r")
             local v = p and (p:read("*a") or ""):gsub("%s+$", "") or ""
             if p then p:close() end
             return v

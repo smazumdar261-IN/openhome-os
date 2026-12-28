@@ -1,11 +1,11 @@
 #!/bin/sh
-# jiohome-apply.sh -- apply a new version of OpenHome OS or a custom files archive.
-# Usage: jiohome-apply.sh --source <tar.gz or directory> [--sha <commit_sha>] [--dry-run]
+# openhome-apply.sh -- apply a new version of OpenHome OS or a custom files archive.
+# Usage: openhome-apply.sh --source <tar.gz or directory> [--sha <commit_sha>] [--dry-run]
 # Supports:
 #   1) Full GitHub/bundle tarball or directory containing openhome-os-smazumdar261-IN.sh + files/
 #      (saves single-slot previous snapshot, checks free space, invokes installer --no-packages)
 #   2) Root-relative .tar.gz or directory (and <top>/files/ or <top>/rootfs/ archives)
-. "$(dirname "$0")/jiohome-lib.sh"
+. "$(dirname "$0")/openhome-lib.sh"
 
 DRY=0
 SOURCE=""
@@ -24,7 +24,7 @@ while [ $# -gt 0 ]; do
         *) die "unknown argument: $1" ;;
     esac
 done
-[ -n "$SOURCE" ] || die "usage: jiohome-apply.sh --source <tar.gz|dir> [--sha <sha>] [--dry-run]"
+[ -n "$SOURCE" ] || die "usage: openhome-apply.sh --source <tar.gz|dir> [--sha <sha>] [--dry-run]"
 
 STAGE=""
 case "$SOURCE" in
@@ -76,7 +76,7 @@ if [ -f "$INST_SH" ] && [ -d "$BUNDLE_DIR/files" ]; then
         warn "Skipping previous.tar.gz snapshot (free /overlay=${_ov_kb} KB < 6144 KB)"
     fi
     log "Running OpenHome OS bundle installer (--no-packages)..."
-    JIOHOME_TARGET_SHA="$TARGET_SHA" sh "$INST_SH" --no-packages || die "bundle installer failed"
+    OPENHOME_TARGET_SHA="$TARGET_SHA" sh "$INST_SH" --no-packages || die "bundle installer failed"
     write_manifest
     log "Bundle apply complete."
     exit 0

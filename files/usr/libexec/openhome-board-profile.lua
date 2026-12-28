@@ -98,7 +98,7 @@ function M.detect(target_override, board_override, model_override)
     local mem_kb = detect_mem_kb()
     local overlay_kb = detect_overlay_free_kb()
     local cores = detect_cpu_cores()
-    local saved_tier = read_line("/etc/jiohome/profile")
+    local saved_tier = read_line("/etc/openhome/profile")
     local tier = M.classify_tier(mem_kb, overlay_kb, saved_tier)
 
     local wed_sys = read_line("/sys/module/mt7915e/parameters/wed_enable")

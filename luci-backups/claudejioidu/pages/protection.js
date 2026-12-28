@@ -59,10 +59,10 @@ export function registerProtectionPage(register) {
       const [adgOv, adgLan, adgHome, extraRes, dnsSt, profRaw] = await Promise.all([
         safeCall('adguard-overview', 'get'),
         safeCall('luci.adguard_lan', 'getStatus'),
-        safeCall('jiohome', 'adguard_home_status'),
-        safeCall('jiohome', 'extra_pkgs_status'),
-        safeCall('jiohome', 'dns_status'),
-        fileRead('/etc/jiohome/profile').catch(() => ''),
+        safeCall('openhome', 'adguard_home_status'),
+        safeCall('openhome', 'extra_pkgs_status'),
+        safeCall('openhome', 'dns_status'),
+        fileRead('/etc/openhome/profile').catch(() => ''),
       ]);
       const pkgMap = Object.fromEntries((extraRes?.packages || []).map((p) => [p.id, p]));
       const local = await Promise.all(LOCAL_DEFS.map((d) => probeLocal(d, pkgMap)));

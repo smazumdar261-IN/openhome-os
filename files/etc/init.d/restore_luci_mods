@@ -127,43 +127,44 @@ do_restore() {
     restore_file "$BACKUP_DIR/rogue-dhcp-guard" "/etc/init.d/rogue-dhcp-guard" 755
     restore_file "$BACKUP_DIR/15-rogue-dhcp-guard-iface" "/etc/hotplug.d/iface/15-rogue-dhcp-guard" 755
     restore_file "$BACKUP_DIR/15-rogue-dhcp-guard-net" "/etc/hotplug.d/net/15-rogue-dhcp-guard" 755
-    if [ -x /etc/init.d/rogue-dhcp-guard ] && [ "$(uci -q get dhcp.lan.ignore 2>/dev/null || echo 0)" != "1" ] && [ "$(uci -q get jiohome_mesh.state.role 2>/dev/null || echo main)" != "node" ]; then
+    if [ -x /etc/init.d/rogue-dhcp-guard ] && [ "$(uci -q get dhcp.lan.ignore 2>/dev/null || echo 0)" != "1" ] && [ "$(uci -q get openhome_mesh.state.role 2>/dev/null || echo main)" != "node" ]; then
         if ! /etc/init.d/rogue-dhcp-guard enabled >/dev/null 2>&1; then
             /etc/init.d/rogue-dhcp-guard enable >/dev/null 2>&1 || true
             /etc/init.d/rogue-dhcp-guard start >/dev/null 2>&1 || true
         fi
     fi
 
-    # OpenHome OS web UI and jiohome backend (/claudejioidu stays disabled unless UCI enables it)
+    # OpenHome OS web UI and openhome backend (/claudejioidu stays disabled unless UCI enables it)
     [ -L /www/openhomeos ] && { rm -f /www/openhomeos; RESTORED=1; }
     restore_tree "$BACKUP_DIR/claudejioidu" "/www/openhomeos"
     restore_file "$BACKUP_DIR/root-index.html" "/www/index.html" 644
     if [ -d /www/openhomeos ]; then
         [ ! -L /www/jiohomeos ] && [ ! -e /www/jiohomeos ] && { ln -s openhomeos /www/jiohomeos 2>/dev/null || true; RESTORED=1; }
-        if [ "$(uci -q get jiohome.web.enable_claudejioidu 2>/dev/null)" = "1" ]; then
+        if [ "$(uci -q get openhome.web.enable_claudejioidu 2>/dev/null)" = "1" ]; then
             [ ! -L /www/claudejioidu ] && [ ! -e /www/claudejioidu ] && { ln -s openhomeos /www/claudejioidu 2>/dev/null || true; RESTORED=1; }
         fi
     fi
     restore_file "$BACKUP_DIR/openhome-backend.lua" "/usr/libexec/openhome-backend.lua" 755
-    restore_file "$BACKUP_DIR/rpcd/jiohome" "/usr/libexec/rpcd/jiohome" 755
-    restore_file "$BACKUP_DIR/acl/jiohome.json" "/usr/share/rpcd/acl.d/jiohome.json" 644
+    restore_file "$BACKUP_DIR/rpcd/openhome" "/usr/libexec/rpcd/openhome" 755
+    restore_file "$BACKUP_DIR/acl/openhome.json" "/usr/share/rpcd/acl.d/openhome.json" 644
+    [ ! -L /usr/libexec/rpcd/jiohome ] && [ ! -e /usr/libexec/rpcd/jiohome ] && { ln -sfn openhome /usr/libexec/rpcd/jiohome 2>/dev/null || true; RESTORED=1; }
 
     # DNS failover, watchdog and health checks
     restore_file "$BACKUP_DIR/wg-watchdog.sh" "/usr/sbin/wg-watchdog.sh" 755
     restore_file "$BACKUP_DIR/99-wg-dns-failover" "/etc/hotplug.d/iface/99-wg-dns-failover" 755
     restore_file "$BACKUP_DIR/wg-watchdog" "/etc/init.d/wg-watchdog" 755
-    restore_file "$BACKUP_DIR/jiohome-qos-apply" "/usr/sbin/jiohome-qos-apply" 755
-    restore_file "$BACKUP_DIR/jiohome-qos" "/etc/init.d/jiohome-qos" 755
-    restore_file "$BACKUP_DIR/40-jiohome-qos" "/etc/hotplug.d/iface/40-jiohome-qos" 755
-    restore_file "$BACKUP_DIR/jiohome-check" "/usr/sbin/jiohome-check" 755
+    restore_file "$BACKUP_DIR/openhome-qos-apply" "/usr/sbin/openhome-qos-apply" 755
+    restore_file "$BACKUP_DIR/openhome-qos" "/etc/init.d/openhome-qos" 755
+    restore_file "$BACKUP_DIR/40-openhome-qos" "/etc/hotplug.d/iface/40-openhome-qos" 755
+    restore_file "$BACKUP_DIR/openhome-check" "/usr/sbin/openhome-check" 755
     restore_file "$BACKUP_DIR/openhome-version-check" "/usr/sbin/openhome-version-check" 755
-    restore_file "$BACKUP_DIR/jiohome-netcheck" "/usr/sbin/jiohome-netcheck" 755
+    restore_file "$BACKUP_DIR/openhome-netcheck" "/usr/sbin/openhome-netcheck" 755
     restore_file "$BACKUP_DIR/openhome-led-sync" "/usr/sbin/openhome-led-sync" 755
     restore_file "$BACKUP_DIR/98-openhome-led" "/etc/hotplug.d/iface/98-openhome-led" 755
     restore_file "$BACKUP_DIR/97-openhome-mesh-failover" "/etc/hotplug.d/iface/97-openhome-mesh-failover" 755
-    restore_file "$BACKUP_DIR/jiohome-monitor.sh" "/usr/libexec/jiohome-monitor.sh" 755
-    restore_file "$BACKUP_DIR/jiohome-sysopt" "/etc/init.d/jiohome-sysopt" 755
-    restore_file "$BACKUP_DIR/jiohome-sysoptd" "/usr/sbin/jiohome-sysoptd" 755
+    restore_file "$BACKUP_DIR/openhome-monitor.sh" "/usr/libexec/openhome-monitor.sh" 755
+    restore_file "$BACKUP_DIR/openhome-sysopt" "/etc/init.d/openhome-sysopt" 755
+    restore_file "$BACKUP_DIR/openhome-sysoptd" "/usr/sbin/openhome-sysoptd" 755
 
     if [ "$RESTORED" -eq 1 ]; then
         rm -f /tmp/luci-indexcache* /tmp/luci-modulecache/* /var/luci-* 2>/dev/null || true
@@ -227,7 +228,7 @@ backup() {
     [ -f /etc/init.d/rogue-dhcp-guard ] && cp -f /etc/init.d/rogue-dhcp-guard "$BACKUP_DIR/rogue-dhcp-guard"
     [ -f /etc/hotplug.d/iface/15-rogue-dhcp-guard ] && cp -f /etc/hotplug.d/iface/15-rogue-dhcp-guard "$BACKUP_DIR/15-rogue-dhcp-guard-iface"
     [ -f /etc/hotplug.d/net/15-rogue-dhcp-guard ] && cp -f /etc/hotplug.d/net/15-rogue-dhcp-guard "$BACKUP_DIR/15-rogue-dhcp-guard-net"
-    # OpenHome OS web UI and jiohome backend
+    # OpenHome OS web UI and openhome backend
     rm -rf "$BACKUP_DIR/claudejioidu"
     mkdir -p "$BACKUP_DIR/claudejioidu"
     if [ -d /www/openhomeos ]; then
@@ -237,10 +238,10 @@ backup() {
     fi
     [ -f /www/index.html ] && cp -f /www/index.html "$BACKUP_DIR/root-index.html"
     [ -f /usr/libexec/openhome-backend.lua ] && cp -f /usr/libexec/openhome-backend.lua "$BACKUP_DIR/openhome-backend.lua"
-    [ -f /usr/libexec/rpcd/jiohome ] && cp -f /usr/libexec/rpcd/jiohome "$BACKUP_DIR/rpcd/jiohome"
-    [ -f /usr/share/rpcd/acl.d/jiohome.json ] && cp -f /usr/share/rpcd/acl.d/jiohome.json "$BACKUP_DIR/acl/jiohome.json"
+    [ -f /usr/libexec/rpcd/openhome ] && cp -f /usr/libexec/rpcd/openhome "$BACKUP_DIR/rpcd/openhome"
+    [ -f /usr/share/rpcd/acl.d/openhome.json ] && cp -f /usr/share/rpcd/acl.d/openhome.json "$BACKUP_DIR/acl/openhome.json"
     # DNS failover, watchdog and health checks
-    for f in /usr/sbin/wg-watchdog.sh /etc/hotplug.d/iface/99-wg-dns-failover /etc/init.d/wg-watchdog /usr/sbin/jiohome-check /usr/sbin/openhome-version-check /usr/sbin/jiohome-netcheck /usr/sbin/openhome-led-sync /etc/hotplug.d/iface/98-openhome-led /etc/hotplug.d/iface/97-openhome-mesh-failover /usr/libexec/jiohome-monitor.sh /usr/sbin/jiohome-qos-apply /etc/init.d/jiohome-qos /etc/hotplug.d/iface/40-jiohome-qos /etc/init.d/jiohome-sysopt /usr/sbin/jiohome-sysoptd; do
+    for f in /usr/sbin/wg-watchdog.sh /etc/hotplug.d/iface/99-wg-dns-failover /etc/init.d/wg-watchdog /usr/sbin/openhome-check /usr/sbin/openhome-version-check /usr/sbin/openhome-netcheck /usr/sbin/openhome-led-sync /etc/hotplug.d/iface/98-openhome-led /etc/hotplug.d/iface/97-openhome-mesh-failover /usr/libexec/openhome-monitor.sh /usr/sbin/openhome-qos-apply /etc/init.d/openhome-qos /etc/hotplug.d/iface/40-openhome-qos /etc/init.d/openhome-sysopt /usr/sbin/openhome-sysoptd; do
         [ -f "$f" ] && cp -f "$f" "$BACKUP_DIR/$(basename "$f")"
     done
     cp -f /etc/config/* "$BACKUP_DIR/config/"

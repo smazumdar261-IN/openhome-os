@@ -67,8 +67,8 @@ apply_net_buffers() {
 # Set the performance defaults one time only. After that the values in
 # System -> Processes are the source of truth, so an OFF toggle stays off.
 apply_defaults() {
-    [ -f /etc/jiohome/perf-defaults.done ] && return 0
-    mkdir -p /etc/jiohome
+    [ -f /etc/openhome/perf-defaults.done ] && return 0
+    mkdir -p /etc/openhome
 
     local cores changed=0
     cores=$(hw_cpu_cores)
@@ -100,7 +100,7 @@ apply_defaults() {
             [ -x /etc/init.d/irqbalance ] && /etc/init.d/irqbalance restart >/dev/null 2>&1
         fi
     fi
-    touch /etc/jiohome/perf-defaults.done
+    touch /etc/openhome/perf-defaults.done
     return 0
 }
 

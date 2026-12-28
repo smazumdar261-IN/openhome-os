@@ -610,7 +610,7 @@ export async function renderShell() {
   // Fetch mesh_status & hw_status on boot so Mesh Node lockdown and tier gating apply immediately
   await Promise.all([
     ubusCall('openwrt.services', 'mesh_status', {}).then((ms) => updateMeshStateFromStatus(ms)).catch(() => null),
-    ubusCall('jiohome', 'hw_status', {}).then((hs) => updateHwState(hs)).catch(() => null),
+    ubusCall('openhome', 'hw_status', {}).then((hs) => updateHwState(hs)).catch(() => null),
   ]);
   applyMeshLockdown();
 

@@ -7,7 +7,7 @@ boot() {
 }
 
 start() {
-	PRESET=$(uci -q get jiohome_dns.settings.preset 2>/dev/null || echo "")
+	PRESET=$(uci -q get openhome_dns.settings.preset 2>/dev/null || echo "")
 	case "$PRESET" in
 		nextdns|cloudflare|quad9|adguard)
 			if [ ! -f /tmp/dnsmasq.servers ]; then
@@ -20,13 +20,13 @@ start() {
 
 	ADGUARD_IP=""
 	ADGUARD_PORT="53"
-	ADGUARD_MODE=$(uci -q get jiohome_dns.settings.adguard_mode 2>/dev/null || echo "")
-	if [ -z "$ADGUARD_MODE" ] && [ -r /etc/jiohome_adguard.json ]; then
-		ADGUARD_MODE=$(jsonfilter -i /etc/jiohome_adguard.json -e '@.mode' 2>/dev/null || echo "")
+	ADGUARD_MODE=$(uci -q get openhome_dns.settings.adguard_mode 2>/dev/null || echo "")
+	if [ -z "$ADGUARD_MODE" ] && [ -r /etc/openhome_adguard.json ]; then
+		ADGUARD_MODE=$(jsonfilter -i /etc/openhome_adguard.json -e '@.mode' 2>/dev/null || echo "")
 	fi
 	if [ "$PRESET" = "adguard-home" ] && [ "$ADGUARD_MODE" = "local" ]; then
-		P=$(uci -q get jiohome_dns.settings.adguard_port 2>/dev/null || echo "")
-		[ -z "$P" ] && [ -r /etc/jiohome_adguard.json ] && P=$(jsonfilter -i /etc/jiohome_adguard.json -e '@.port' 2>/dev/null || echo "")
+		P=$(uci -q get openhome_dns.settings.adguard_port 2>/dev/null || echo "")
+		[ -z "$P" ] && [ -r /etc/openhome_adguard.json ] && P=$(jsonfilter -i /etc/openhome_adguard.json -e '@.port' 2>/dev/null || echo "")
 		case "$P" in ''|*[!0-9]*) P="5335" ;; esac
 		[ "$P" -ge 1 ] && [ "$P" -le 65535 ] || P="5335"
 		if [ ! -f /tmp/dnsmasq.servers ]; then
@@ -37,21 +37,21 @@ start() {
 	fi
 
 	USE_JSON=0
-	if [ -r /etc/jiohome_adguard.json ]; then
-		MODE=$(jsonfilter -i /etc/jiohome_adguard.json -e '@.mode' 2>/dev/null)
-		EN=$(jsonfilter -i /etc/jiohome_adguard.json -e '@.enabled' 2>/dev/null)
+	if [ -r /etc/openhome_adguard.json ]; then
+		MODE=$(jsonfilter -i /etc/openhome_adguard.json -e '@.mode' 2>/dev/null)
+		EN=$(jsonfilter -i /etc/openhome_adguard.json -e '@.enabled' 2>/dev/null)
 		case "$MODE" in
 			vps) USE_JSON=1 ;;
 			local) USE_JSON=0 ;;
 			*) [ "$EN" = "false" ] || USE_JSON=1 ;;
 		esac
 		if [ "$USE_JSON" = "1" ]; then
-			V=$(jsonfilter -i /etc/jiohome_adguard.json -e '@.dns_ip' 2>/dev/null)
+			V=$(jsonfilter -i /etc/openhome_adguard.json -e '@.dns_ip' 2>/dev/null)
 			case "$V" in
 				''|*'<'*) ;;
 				*) ADGUARD_IP="$V" ;;
 			esac
-			P=$(jsonfilter -i /etc/jiohome_adguard.json -e '@.port' 2>/dev/null)
+			P=$(jsonfilter -i /etc/openhome_adguard.json -e '@.port' 2>/dev/null)
 			case "$P" in
 				''|*[!0-9]*) ;;
 				*) [ "$P" -ge 1 ] && [ "$P" -le 65535 ] && ADGUARD_PORT="$P" ;;
@@ -60,12 +60,12 @@ start() {
 	fi
 	if [ -z "$ADGUARD_IP" ]; then
 		if [ "$ADGUARD_MODE" != "local" ]; then
-			V=$(uci -q get jiohome_dns.settings.adguard_host 2>/dev/null)
+			V=$(uci -q get openhome_dns.settings.adguard_host 2>/dev/null)
 			case "$V" in
 				''|*'<'*) ;;
 				*) ADGUARD_IP="$V" ;;
 			esac
-			P=$(uci -q get jiohome_dns.settings.adguard_port 2>/dev/null)
+			P=$(uci -q get openhome_dns.settings.adguard_port 2>/dev/null)
 			case "$P" in
 				''|*[!0-9]*) ;;
 				*) [ "$P" -ge 1 ] && [ "$P" -le 65535 ] && ADGUARD_PORT="$P" ;;

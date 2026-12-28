@@ -1,4 +1,4 @@
-# Deep Audit — Jio Home OS on JIDU6801 (OpenWrt 6.18.60, aarch64)
+# Deep Audit — OpenHome OS on JIDU6801 (OpenWrt 6.18.60, aarch64)
 
 Source: live router `root@<ROUTER_LAN_IP>`, read-only inspection. Nothing on the running
 router was changed.
@@ -29,7 +29,7 @@ router was changed.
 | `pages/icons.js` | Extra icon set | Yes |
 | `pages/services.js` | **Services tab (stock-style passthrough)** | Excluded from feature scope; shipped only because `app.js` imports it |
 | `pages/system.js` | **System tab (stock-style passthrough)** | Excluded from feature scope; shipped only because `app.js` imports it |
-| `assets/jio-home-light-mode.png`, `assets/jio-home-dark-mode.png` | Brand logos | Yes |
+| `assets/openhome-light-mode.png`, `assets/openhome-dark-mode.png` | Brand logos | Yes |
 
 `app.js` imports and calls `registerServicePages` and `registerSystemPages`. The brief says
 not to alter those calls, so `services.js` and `system.js` are kept in the bundle to keep the
@@ -43,8 +43,8 @@ Workspace copies: `~/claudejioidu-workspace/redesign/*` are working drafts. The 
 | Path | Role |
 |---|---|
 | `/usr/libexec/openhome-backend.lua` (2277 lines) | Main backend: net/SQM/offload/DNS/NextDNS/WG/hardware/QoS |
-| `/usr/libexec/rpcd/jiohome` | rpcd method map for `jiohome` |
-| `/usr/share/rpcd/acl.d/jiohome.json` | ACL for the `jiohome` ubus object |
+| `/usr/libexec/rpcd/openhome` | rpcd method map for `openhome` |
+| `/usr/share/rpcd/acl.d/openhome.json` | ACL for the `openhome` ubus object |
 
 Related backends found (shipped via `luci-backups/`):
 `clientmonitor-backend.lua`, `adguard-lan-backend.lua`, `openwrt-services-backend.lua`,
@@ -61,11 +61,11 @@ and are deliberately **not** shipped. The bundle ships the custom mod files only
 ## 4. Startup and background automation
 
 Init scripts (custom):
-`/etc/init.d/{jiohome-monitor, jiohome-perf, jiohome-qos, wg-dns-init, wg-watchdog,
+`/etc/init.d/{openhome-monitor, openhome-perf, openhome-qos, wg-dns-init, wg-watchdog,
 restore_luci_mods, wifi_schedule}`
 
 rc.d enabled custom links: `S18wg-dns-init`, `S50sqm`, `S50tinyproxy`, `S60nlbwmon`,
-`S90irqbalance`, `S95wg-watchdog`, `S98jiohome-monitor`, `S99jiohome-perf`, `S99jiohome-qos`,
+`S90irqbalance`, `S95wg-watchdog`, `S98openhome-monitor`, `S99openhome-perf`, `S99openhome-qos`,
 `S99restore_luci_mods`, `S99ttyd`, `S99wifi_schedule`.
 
 Cron (`/etc/crontabs/root`):
@@ -78,15 +78,15 @@ Cron (`/etc/crontabs/root`):
 ```
 
 Hotplug (custom): `iface/99-wg-dns-failover`, `iface/99-wg-vps-wan`, `iface/99-tinyproxy-wg`,
-`iface/99-jiohome-qos`, `iface/40-jiohome-qos`, `dhcp/99-jiohome-qos`,
+`iface/99-openhome-qos`, `iface/40-openhome-qos`, `dhcp/99-openhome-qos`,
 `dhcp/20-clientmonitor-vendor`, `dhcp/10-clientmonitor-quarantine`.
 
-`/usr/local/sbin/`: `jiohome-apply.sh`, `jiohome-backup.sh`, `openhome-daily-update.sh`,
-`jiohome-install-archive.sh`, `jiohome-lib.sh`, `jiohome-restore-previous.sh`,
+`/usr/local/sbin/`: `openhome-apply.sh`, `openhome-backup.sh`, `openhome-daily-update.sh`,
+`openhome-install-archive.sh`, `openhome-lib.sh`, `openhome-restore-previous.sh`,
 `openhome-update-check.sh`.
 
 Watchdogs / task scripts (`/usr/sbin/`): `wifi-channel-optimizer` (with `wifi-scan-adjust`
-symlink), `wg-watchdog.sh`, `jiohome-check`, `jiohome-netcheck`, `jiohome-qos-apply`,
+symlink), `wg-watchdog.sh`, `openhome-check`, `openhome-netcheck`, `openhome-qos-apply`,
 `openhome-version-check`.
 
 `/etc/rc.local`: swap enable, blocked-MAC Wi-Fi ban replay, `restore_luci_mods start`.
@@ -116,7 +116,7 @@ Protection page expects `adblock`).
 Observed installed extras: `luci-app-{ddns,firewall,irqbalance,nlbwmon,package-manager,
 sqm,statistics,ttyd,usteer,watchcat,wifischedule,wol}`, `ipq-wifi-jiorouter_ax6000-jidu6j11`.
 
-## 6. Custom ubus methods (`jiohome`)
+## 6. Custom ubus methods (`openhome`)
 
 `net_status`, `sqm_status`, `sqm_apply`, `offload_status`, `speedtest`, `dns_status`,
 `dns_apply`, `dns_pause_adguard`, `dns_resume_adguard`, `dns_nextdns`, `nextdns_accounts`,
@@ -127,8 +127,8 @@ sqm,statistics,ttyd,usteer,watchcat,wifischedule,wol}`, `ipq-wifi-jiorouter_ax60
 
 ## 7. UCI config
 
-- `/etc/config/jiohome` — monitor thresholds (temp/cpu/interval).
-- `/etc/config/jiohome_qos` — per-device QoS (contains a real device MAC).
+- `/etc/config/openhome` — monitor thresholds (temp/cpu/interval).
+- `/etc/config/openhome_qos` — per-device QoS (contains a real device MAC).
 - `/etc/config/wifi_schedule` — schedule entries (disabled).
 - `/etc/config/fluent` — theme mode.
 
@@ -139,7 +139,7 @@ sqm,statistics,ttyd,usteer,watchcat,wifischedule,wol}`, `ipq-wifi-jiorouter_ax60
 Exact addresses and keys were removed from this report. The Value column shows the
 placeholder that replaced them.
 |---|---|---|---|
-| WireGuard tunnel IP | `wg-watchdog.sh`, `99-wg-dns-failover`, `wg-dns-init`, `jiohome-netcheck`, `adguard-lan-backend.lua`, frontend pages | `<YOUR_WG_IP>` | replaced |
+| WireGuard tunnel IP | `wg-watchdog.sh`, `99-wg-dns-failover`, `wg-dns-init`, `openhome-netcheck`, `adguard-lan-backend.lua`, frontend pages | `<YOUR_WG_IP>` | replaced |
 | WireGuard peer/subnet | `config/network` (luci-backups, not shipped) | WG peer address, WG subnet | excluded |
 | WG private/preshared/public keys | `config/network` | long base64 keys | **excluded** |
 | VPS endpoint (public IP) | `config/network` | `<YOUR_VPS_IP>:<PORT>` | **excluded** |
@@ -147,7 +147,7 @@ placeholder that replaced them.
 | Example ISP IP | `view/network/easy-setup.js` | `<YOUR_ISP_IP>` | replaced |
 | Client device IP | `25-adguard-lan.nft` | `<YOUR_DEVICE_IP>` | replaced |
 | Router WAN MAC | `view/status/index.js` | `<YOUR_MAC>` | replaced |
-| QoS device MAC | `config/jiohome_qos` | `<YOUR_MAC>` | replaced |
+| QoS device MAC | `config/openhome_qos` | `<YOUR_MAC>` | replaced |
 | Static leases (MAC+IP+hostname) | `config/dhcp` | several | **excluded** |
 | Guest subnet | `config/network`, `config/dhcp` | a separate guest subnet | excluded |
 | Statistics subnets | `config/luci_statistics` | LAN subnet, second subnet | excluded |

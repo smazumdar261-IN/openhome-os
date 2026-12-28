@@ -1,8 +1,8 @@
 #!/bin/sh
-# jiohome-restore-previous.sh -- restore the single-slot previous snapshot.
-# Restores files from /etc/jiohome/previous.tar.gz, removes obsolete
+# openhome-restore-previous.sh -- restore the single-slot previous snapshot.
+# Restores files from /etc/openhome/previous.tar.gz, removes obsolete
 # files (manifest-based stale removal), and restarts rpcd.
-. "$(dirname "$0")/jiohome-lib.sh"
+. "$(dirname "$0")/openhome-lib.sh"
 
 [ -f "$PREV_TGZ" ] || die "no previous snapshot at $PREV_TGZ"
 

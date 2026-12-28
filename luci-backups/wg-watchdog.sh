@@ -1,5 +1,5 @@
 #!/bin/sh
-# JioHome DNS Failover Watchdog v3 (loop-free hysteresis + multi-mode)
+# OpenHome DNS Failover Watchdog v3 (loop-free hysteresis + multi-mode)
 #
 # Automatically protects whichever active DNS provider the user selected:
 #   - NextDNS / DoH (https-dns-proxy on 127.0.0.1:5053)
@@ -13,11 +13,11 @@
 #   3. Service restarts / WireGuard bounces are gated by a 120s cooldown.
 #   4. /tmp/dnsmasq.servers is diff-guarded so dnsmasq reloads only on change.
 #   5. Fallback order: live WAN/ISP DNS first, public DNS second, gateway last.
-#   6. Idle no-op when jiohome_mesh.state.role='node' (main router owns DNS).
+#   6. Idle no-op when openhome_mesh.state.role='node' (main router owns DNS).
 
 SERVERS_FILE="/tmp/dnsmasq.servers"
-STATE_FILE="/tmp/jiohome-dns-failover.state"
-CFG_FILE="/etc/jiohome_adguard.json"
+STATE_FILE="/tmp/openhome-dns-failover.state"
+CFG_FILE="/etc/openhome_adguard.json"
 
 MODE=""
 ADGUARD_IP=""
@@ -60,7 +60,7 @@ read_cfg() {
     WG_IFACE="wg_vps"
     PRIMARY_LINE=""
 
-    PRESET=$(uci -q get jiohome_dns.settings.preset 2>/dev/null || echo "")
+    PRESET=$(uci -q get openhome_dns.settings.preset 2>/dev/null || echo "")
     case "$PRESET" in
         nextdns|cloudflare|quad9|adguard)
             MODE="doh"
@@ -68,18 +68,18 @@ read_cfg() {
             return 0
             ;;
         adguard-home)
-            UMODE=$(uci -q get jiohome_dns.settings.adguard_mode 2>/dev/null || echo "")
+            UMODE=$(uci -q get openhome_dns.settings.adguard_mode 2>/dev/null || echo "")
             if [ -z "$UMODE" ] && [ -r "$CFG_FILE" ]; then
                 UMODE=$(jsonfilter -i "$CFG_FILE" -e '@.mode' 2>/dev/null || echo "")
             fi
             if [ "$UMODE" = "local" ]; then
                 MODE="adguard_local"
-                LH=$(uci -q get jiohome_dns.settings.adguard_host 2>/dev/null || echo "")
+                LH=$(uci -q get openhome_dns.settings.adguard_host 2>/dev/null || echo "")
                 if [ -z "$LH" ] && [ -r "$CFG_FILE" ]; then
                     LH=$(jsonfilter -i "$CFG_FILE" -e '@.dns_ip' 2>/dev/null || echo "")
                 fi
                 case "$LH" in ''|*'<'*|'127.0.0.1') ADGUARD_IP="127.0.0.1" ;; *) ADGUARD_IP="$LH" ;; esac
-                ADGUARD_PORT=$(uci -q get jiohome_dns.settings.adguard_port 2>/dev/null || echo "")
+                ADGUARD_PORT=$(uci -q get openhome_dns.settings.adguard_port 2>/dev/null || echo "")
                 if [ -z "$ADGUARD_PORT" ] && [ -r "$CFG_FILE" ]; then
                     ADGUARD_PORT=$(jsonfilter -i "$CFG_FILE" -e '@.port' 2>/dev/null || echo "")
                 fi
@@ -146,9 +146,9 @@ read_cfg() {
         fi
         case "$ADGUARD_IP" in
             ''|*'<'*)
-                V=$(uci -q get jiohome_dns.settings.adguard_host 2>/dev/null)
+                V=$(uci -q get openhome_dns.settings.adguard_host 2>/dev/null)
                 case "$V" in ''|*'<'*) ;; *) ADGUARD_IP="$V" ;; esac
-                V=$(uci -q get jiohome_dns.settings.adguard_port 2>/dev/null)
+                V=$(uci -q get openhome_dns.settings.adguard_port 2>/dev/null)
                 case "$V" in
                     ''|*[!0-9]*) ;;
                     *) [ "$V" -ge 1 ] && [ "$V" -le 65535 ] && ADGUARD_PORT="$V" ;;
@@ -350,7 +350,7 @@ primary_healthy() {
 }
 
 is_mesh_node() {
-    [ "$(uci -q get jiohome_mesh.state.role 2>/dev/null)" = "node" ]
+    [ "$(uci -q get openhome_mesh.state.role 2>/dev/null)" = "node" ]
 }
 
 read_cfg

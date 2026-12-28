@@ -24,7 +24,7 @@ export function registerSecurityPages(register) {
     let ag = null;            // luci.adguard_lan getStatus
     let ov = null;            // adguard-overview stats
     let nd = null;            // luci.adguard_lan nextdnsStatus
-    let adgHome = null;       // jiohome adguard_home_status
+    let adgHome = null;       // openhome adguard_home_status
     let iconByMac = new Map();
 
     const loadIcons = async () => {
@@ -70,7 +70,7 @@ export function registerSecurityPages(register) {
       const jobs = [loadIcons()];
       if (tab === 'adguard') {
         jobs.push(safeCall('luci.adguard_lan', 'getStatus').then((r) => { ag = r; }));
-        jobs.push(safeCall('jiohome', 'adguard_home_status').then((r) => { adgHome = r; }));
+        jobs.push(safeCall('openhome', 'adguard_home_status').then((r) => { adgHome = r; }));
         jobs.push(safeCall('adguard-overview', 'get').then((r) => { ov = r; }));
       } else {
         jobs.push(safeCall('luci.adguard_lan', 'nextdnsStatus').then((r) => { nd = r; }));
@@ -286,8 +286,8 @@ export function registerSecurityPages(register) {
     let tab = defaultTab;
     const load = async () => {
       const [wgListRes, wgVpsRes, tsStat, ovpnCfg] = await Promise.all([
-        tab === 'wg' ? safeCall('jiohome', 'wg_list') : null,
-        tab === 'wg' ? safeCall('jiohome', 'wg_vps_status') : null,
+        tab === 'wg' ? safeCall('openhome', 'wg_list') : null,
+        tab === 'wg' ? safeCall('openhome', 'wg_vps_status') : null,
         tab === 'ts' ? fileExec('tailscale', ['status', '--json']).catch(() => null) : null,
         tab === 'ovpn' ? safeUci('openvpn') : null,
       ]);
@@ -425,7 +425,7 @@ export function registerSecurityPages(register) {
           const on = c.checked;
           c.disabled = true;
           try {
-            const r = await ubusCall('jiohome', 'wg_toggle', { name, on });
+            const r = await ubusCall('openhome', 'wg_toggle', { name, on });
             if (!r?.ok) throw new Error(r?.error || 'Toggle failed');
             toast(`${name} ${on ? 'on' : 'off'}`);
             setTimeout(load, 900);
@@ -452,9 +452,9 @@ export function registerSecurityPages(register) {
           b.disabled = true;
           b.textContent = 'Importing…';
           try {
-            await uploadToTmp(wgFile, '/tmp/jiohome-wg-import.conf');
+            await uploadToTmp(wgFile, '/tmp/openhome-wg-import.conf');
             const name = wgFile.name.replace(/\.conf$/i, '');
-            const r = await ubusCall('jiohome', 'wg_import', { path: '/tmp/jiohome-wg-import.conf', name });
+            const r = await ubusCall('openhome', 'wg_import', { path: '/tmp/openhome-wg-import.conf', name });
             if (!r?.ok) throw new Error(r?.error || 'Import failed');
             toast(`Tunnel ${r.name} imported`);
             load();
@@ -481,9 +481,9 @@ export function registerSecurityPages(register) {
           b.disabled = true;
           b.textContent = 'Importing…';
           try {
-            await uploadToTmp(wvFile, '/tmp/jiohome-wg-vps-import.conf');
+            await uploadToTmp(wvFile, '/tmp/openhome-wg-vps-import.conf');
             const setupFirewall = Boolean(el.querySelector('#wv-fw')?.checked);
-            const r = await ubusCall('jiohome', 'wg_vps_import', { path: '/tmp/jiohome-wg-vps-import.conf', setup_firewall: setupFirewall });
+            const r = await ubusCall('openhome', 'wg_vps_import', { path: '/tmp/openhome-wg-vps-import.conf', setup_firewall: setupFirewall });
             if (!r?.ok) throw new Error(r?.error || 'Import failed');
             toast('wg_vps imported');
             load();
@@ -501,7 +501,7 @@ export function registerSecurityPages(register) {
         b.disabled = true;
         b.textContent = 'Saving…';
         try {
-          const r = await ubusCall('jiohome', 'wg_vps_save', {
+          const r = await ubusCall('openhome', 'wg_vps_save', {
             addresses: val('#wv-addr'),
             listen_port: Number(val('#wv-lp') || 0),
             private_key: val('#wv-priv'),

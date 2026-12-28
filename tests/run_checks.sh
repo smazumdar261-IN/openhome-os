@@ -50,16 +50,16 @@ with tempfile.TemporaryDirectory() as td:
     for r, _, fs in os.walk(stripped):
         for fn in fs:
             os.chmod(Path(r) / fn, 0o644)
-    (stripped / "files/usr/libexec/rpcd/._jiohome").write_bytes(b"junk")
+    (stripped / "files/usr/libexec/rpcd/._openhome").write_bytes(b"junk")
     tgz = mod.build_tar_gz_bytes(stripped)
     with tarfile.open(fileobj=io.BytesIO(tgz), mode="r:gz") as tf:
         modes = {m.name: stat.S_IMODE(m.mode) for m in tf.getmembers()}
-    assert "files/usr/libexec/rpcd/._jiohome" not in modes
-    for p in ["files/usr/libexec/rpcd/jiohome", "luci-backups/rpcd/openwrt.services", "files/etc/init.d/rogue-dhcp-guard", "files/etc/hotplug.d/iface/97-openhome-mesh-failover", "files/usr/sbin/openhome-led-sync", "files/www/cgi-bin/openhome-mesh-announce"]:
+    assert "files/usr/libexec/rpcd/._openhome" not in modes
+    for p in ["files/usr/libexec/rpcd/openhome", "luci-backups/rpcd/openwrt.services", "files/etc/init.d/rogue-dhcp-guard", "files/etc/hotplug.d/iface/97-openhome-mesh-failover", "files/usr/sbin/openhome-led-sync", "files/www/cgi-bin/openhome-mesh-announce"]:
         assert modes.get(p) == 0o755, f"tar mode wrong for {p}: {oct(modes.get(p, 0))}"
     stage = td_p / "stage"
     subprocess.run(["sh", str(stripped / "openhome-os-smazumdar261-IN.sh"), "--destdir", str(stage), "--no-packages"], check=True, stdout=subprocess.DEVNULL)
-    for rp in ["usr/libexec/rpcd/jiohome", "usr/libexec/rpcd/openwrt.services", "usr/sbin/openhome-led-sync", "etc/hotplug.d/iface/97-openhome-mesh-failover", "www/cgi-bin/openhome-mesh-announce"]:
+    for rp in ["usr/libexec/rpcd/openhome", "usr/libexec/rpcd/openwrt.services", "usr/sbin/openhome-led-sync", "etc/hotplug.d/iface/97-openhome-mesh-failover", "www/cgi-bin/openhome-mesh-announce"]:
         assert stat.S_IMODE(os.stat(stage / rp).st_mode) == 0o755, f"stage mode wrong: {rp}"
 PY
 
@@ -113,6 +113,53 @@ for p in glob.glob("files/www/claudejioidu/*.js") + glob.glob("files/www/claudej
 if len(vers) != 1:
     print(f"FAIL: mixed shared.js?v= versions found: {sorted(vers)}", file=sys.stderr)
     sys.exit(1)
+PY
+
+echo "[8/8] Checking legacy jiohome -> openhome upgrade migration..."
+python3 - <<'PY'
+import json, os, stat, subprocess, tempfile
+from pathlib import Path
+
+with tempfile.TemporaryDirectory() as td:
+    st = Path(td) / "legacy"
+    (st / "etc/config").mkdir(parents=True)
+    (st / "etc/jiohome/backup").mkdir(parents=True)
+    (st / "etc/crontabs").mkdir(parents=True)
+    (st / "etc/init.d").mkdir(parents=True)
+    (st / "usr/sbin").mkdir(parents=True)
+    (st / "etc/config/jiohome").write_text("config led 'led'\n\toption mode 'night'\n")
+    (st / "etc/config/jiohome_dns").write_text("config jiohome_dns 'settings'\n\toption preset 'nextdns'\n\toption nextdns_id 'abc123'\n")
+    (st / "etc/config/jiohome_qos").write_text("config qos 'device'\n\toption mac 'AA:BB:CC:DD:EE:FF'\n\toption down '50'\n")
+    (st / "etc/config/jiohome_mesh").write_text("config state 'state'\n\toption role 'node'\n")
+    (st / "etc/jiohome/profile").write_text("core-node\n")
+    (st / "etc/jiohome/backup/keep.txt").write_text("ok\n")
+    (st / "etc/jiohome_update.conf").write_text("auto_update=1\nrepo=smazumdar261-IN/jiohome-os\nbranch=main\n")
+    (st / "etc/jiohome_version").write_text("deadbeef\n")
+    (st / "etc/jiohome_adguard.json").write_text('{"mode":"lan","host":"10.0.0.2"}\n')
+    (st / "etc/crontabs/root").write_text("0 4 * * * /sbin/reboot # jiohome-auto-reboot\n0 */6 * * * /usr/local/sbin/jiohome-daily-update.sh\n")
+    (st / "usr/sbin/jiohome-check").write_text("#!/bin/sh\n")
+
+    subprocess.run(["sh", "openhome-os-smazumdar261-IN.sh", "--destdir", str(st), "--no-packages"], check=True, stdout=subprocess.DEVNULL)
+
+    assert "option mode 'night'" in (st / "etc/config/openhome").read_text()
+    dns_txt = (st / "etc/config/openhome_dns").read_text()
+    assert "config openhome_dns 'settings'" in dns_txt and "nextdns_id 'abc123'" in dns_txt
+    assert "AA:BB:CC:DD:EE:FF" in (st / "etc/config/openhome_qos").read_text()
+    assert "option role 'node'" in (st / "etc/config/openhome_mesh").read_text()
+    assert (st / "etc/openhome/backup/keep.txt").read_text() == "ok\n"
+    assert (st / "etc/jiohome").is_symlink()
+    assert "repo=smazumdar261-IN/openhome-os" in (st / "etc/openhome_update.conf").read_text()
+    assert (st / "etc/openhome_version").read_text().strip() == "deadbeef"
+    assert "10.0.0.2" in (st / "etc/openhome_adguard.json").read_text()
+    cron_txt = (st / "etc/crontabs/root").read_text()
+    assert "openhome-auto-reboot" in cron_txt and "openhome-daily-update" in cron_txt and "jiohome-" not in cron_txt
+    assert (st / "usr/libexec/rpcd/jiohome").is_symlink()
+    assert os.readlink(st / "usr/libexec/rpcd/jiohome") == "openhome"
+    acl = json.loads((st / "usr/share/rpcd/acl.d/jiohome.json").read_text())
+    assert "jiohome" in acl and "jiohome" in acl["jiohome"]["read"]["ubus"] and "jiohome" in acl["jiohome"]["write"]["ubus"]
+    assert (st / "usr/local/sbin/jiohome-apply.sh").is_file()
+    assert stat.S_IMODE(os.stat(st / "usr/local/sbin/jiohome-apply.sh").st_mode) == 0o755
+    assert not (st / "usr/sbin/jiohome-check").exists()
 PY
 
 echo "ALL_OPENHOME_CHECKS_OK"

@@ -8,11 +8,11 @@
 SERVERS_FILE="/tmp/dnsmasq.servers"
 
 # NextDNS/DoH or Local AdGuard mode: the WireGuard interface failover must not touch it.
-_PRESET=$(uci -q get jiohome_dns.settings.preset 2>/dev/null || echo "")
+_PRESET=$(uci -q get openhome_dns.settings.preset 2>/dev/null || echo "")
 case "$_PRESET" in
     nextdns|cloudflare|quad9|adguard) exit 0 ;;
     adguard-home)
-        [ "$(uci -q get jiohome_dns.settings.adguard_mode 2>/dev/null)" = "local" ] && exit 0
+        [ "$(uci -q get openhome_dns.settings.adguard_mode 2>/dev/null)" = "local" ] && exit 0
         ;;
 esac
 if [ -r "$SERVERS_FILE" ] && grep -q '^server=127[.]0[.]0[.]1#' "$SERVERS_FILE" 2>/dev/null; then
@@ -21,9 +21,9 @@ fi
 RESOLV_AUTO="/tmp/resolv.conf.d/resolv.conf.auto"
 PUBLIC_DNS="1.1.1.1 8.8.8.8 9.9.9.9"
 ADGUARD_IP=""
-if [ -r /etc/jiohome_adguard.json ]; then
-    MODE=$(jsonfilter -i /etc/jiohome_adguard.json -e '@.mode' 2>/dev/null)
-    EN=$(jsonfilter -i /etc/jiohome_adguard.json -e '@.enabled' 2>/dev/null)
+if [ -r /etc/openhome_adguard.json ]; then
+    MODE=$(jsonfilter -i /etc/openhome_adguard.json -e '@.mode' 2>/dev/null)
+    EN=$(jsonfilter -i /etc/openhome_adguard.json -e '@.enabled' 2>/dev/null)
     USE_JSON=0
     case "$MODE" in
         vps) USE_JSON=1 ;;
@@ -31,14 +31,14 @@ if [ -r /etc/jiohome_adguard.json ]; then
         *) [ "$EN" = "false" ] || USE_JSON=1 ;;
     esac
     if [ "$USE_JSON" = "1" ]; then
-        V=$(jsonfilter -i /etc/jiohome_adguard.json -e '@.dns_ip' 2>/dev/null)
+        V=$(jsonfilter -i /etc/openhome_adguard.json -e '@.dns_ip' 2>/dev/null)
         case "$V" in ''|*'<'*) ;; *) ADGUARD_IP="$V" ;; esac
     fi
 fi
 if [ -z "$ADGUARD_IP" ]; then
-    UMODE=$(uci -q get jiohome_dns.settings.adguard_mode 2>/dev/null)
+    UMODE=$(uci -q get openhome_dns.settings.adguard_mode 2>/dev/null)
     if [ "$UMODE" != "local" ]; then
-        V=$(uci -q get jiohome_dns.settings.adguard_host 2>/dev/null)
+        V=$(uci -q get openhome_dns.settings.adguard_host 2>/dev/null)
         case "$V" in ''|*'<'*) ;; *) ADGUARD_IP="$V" ;; esac
     fi
 fi

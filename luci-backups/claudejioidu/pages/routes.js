@@ -35,7 +35,7 @@ export function registerRoutesPage(register) {
   register('routes', async (el, ctx) => {
     const load = async () => {
       const [diagRes, ov] = await Promise.all([
-        safeCall('jiohome', 'net_diag'),
+        safeCall('openhome', 'net_diag'),
         safeCall('openwrt.services', 'sys_overview'),
       ]);
       let r4Raw = '', r6Raw = '', ruleRaw = '';

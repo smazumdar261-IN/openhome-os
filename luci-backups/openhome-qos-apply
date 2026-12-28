@@ -1,5 +1,5 @@
 #!/bin/sh
-# jiohome-qos-apply - apply per-device QoS from /etc/config/jiohome_qos
+# openhome-qos-apply - apply per-device QoS from /etc/config/openhome_qos
 #
 # Download: HTB tree on br-lan egress, filtered by destination IP.
 # Upload:   br-lan ingress redirected (mirred) to ifb4brlan, HTB tree
@@ -28,16 +28,16 @@ set -u
 QDEV="br-lan"
 IFB="ifb4brlan"
 TC="/sbin/tc"
-CONFIG="/etc/config/jiohome_qos"
+CONFIG="/etc/config/openhome_qos"
 LEASES="/tmp/dhcp.leases"
 
 fail() {
-	echo "jiohome-qos-apply: $*" >&2
+	echo "openhome-qos-apply: $*" >&2
 	exit 1
 }
 
 warn() {
-	echo "jiohome-qos-apply: $*" >&2
+	echo "openhome-qos-apply: $*" >&2
 }
 
 cleanup_all() {
@@ -46,7 +46,7 @@ cleanup_all() {
 	$TC qdisc del dev "$IFB" root 2>/dev/null || true
 	ip link set dev "$IFB" down 2>/dev/null || true
 	ip link del dev "$IFB" 2>/dev/null || true
-	nft delete table inet jiohome_qos 2>/dev/null || true
+	nft delete table inet openhome_qos 2>/dev/null || true
 }
 
 [ -f "$CONFIG" ] || fail "missing $CONFIG"
@@ -130,7 +130,7 @@ device_ceil() {
 
 # First pass: validate and resolve every device into a temp file of
 # mac ip down up prio prio_num dscp lines, before touching any qdisc.
-tmp="/tmp/jiohome-qos.$$"
+tmp="/tmp/openhome-qos.$$"
 trap 'rm -f "$tmp" "$tmp.raw"' 0 1 2 15
 : > "$tmp" || fail "cannot create temp file $tmp"
 printf '%s\n' "$devices" > "$tmp.raw"
@@ -193,11 +193,11 @@ $TC filter add dev "$QDEV" parent ffff: protocol ip prio 10 u32 \
 	|| fail "cannot add ingress redirect $QDEV -> $IFB"
 
 # DSCP marks (rebuilt from scratch each apply).
-nft delete table inet jiohome_qos 2>/dev/null || true
-nft add table inet jiohome_qos || fail "cannot create nft table inet jiohome_qos"
-nft add chain inet jiohome_qos prerouting \
+nft delete table inet openhome_qos 2>/dev/null || true
+nft add table inet openhome_qos || fail "cannot create nft table inet openhome_qos"
+nft add chain inet openhome_qos prerouting \
 	'{ type filter hook prerouting priority -150; policy accept; }' \
-	|| fail "cannot create nft chain jiohome_qos prerouting"
+	|| fail "cannot create nft chain openhome_qos prerouting"
 
 # Per-device classes, filters and DSCP rules.
 id=100
@@ -222,9 +222,9 @@ while read -r mac ip down up prio p dscp; do
 		match ip src "${ip}/32" flowid "1:$id" \
 		|| fail "cannot add upload filter for $mac"
 
-	nft add rule inet jiohome_qos prerouting ip daddr "$ip" ip dscp set "$dscp" \
+	nft add rule inet openhome_qos prerouting ip daddr "$ip" ip dscp set "$dscp" \
 		|| fail "cannot add DSCP rule (download) for $mac"
-	nft add rule inet jiohome_qos prerouting ip saddr "$ip" ip dscp set "$dscp" \
+	nft add rule inet openhome_qos prerouting ip saddr "$ip" ip dscp set "$dscp" \
 		|| fail "cannot add DSCP rule (upload) for $mac"
 
 	id=$((id + 1))

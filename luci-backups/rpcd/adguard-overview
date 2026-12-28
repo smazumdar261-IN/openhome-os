@@ -27,11 +27,11 @@ case "$1" in
                     esac
                 fi
 
-                ADG_MODE=$(uci -q get jiohome_dns.settings.adguard_mode 2>/dev/null || echo "")
-                ADMIN_URL=$(uci -q get jiohome_dns.settings.adguard_admin 2>/dev/null || echo "")
-                if [ -r /etc/jiohome_adguard.json ]; then
-                    [ -z "$ADG_MODE" ] && ADG_MODE=$(jsonfilter -i /etc/jiohome_adguard.json -e '@.mode' 2>/dev/null || echo "")
-                    J_ADMIN=$(jsonfilter -i /etc/jiohome_adguard.json -e '@.admin_url' 2>/dev/null || echo "")
+                ADG_MODE=$(uci -q get openhome_dns.settings.adguard_mode 2>/dev/null || echo "")
+                ADMIN_URL=$(uci -q get openhome_dns.settings.adguard_admin 2>/dev/null || echo "")
+                if [ -r /etc/openhome_adguard.json ]; then
+                    [ -z "$ADG_MODE" ] && ADG_MODE=$(jsonfilter -i /etc/openhome_adguard.json -e '@.mode' 2>/dev/null || echo "")
+                    J_ADMIN=$(jsonfilter -i /etc/openhome_adguard.json -e '@.admin_url' 2>/dev/null || echo "")
                     [ -n "$J_ADMIN" ] && ADMIN_URL="$J_ADMIN"
                 fi
                 ADMIN_URL=${ADMIN_URL%/}

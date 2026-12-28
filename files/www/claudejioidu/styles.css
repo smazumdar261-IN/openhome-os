@@ -1,4 +1,4 @@
-/* Jio Home OS — 100% Pure Claude Design System (Synthesized from the 4 Claude HTML Prototypes) */
+/* OpenHome OS — 100% Pure Claude Design System (Synthesized from the 4 Claude HTML Prototypes) */
 :root{
   --bg:#e7ecf3;--panel:#ffffff;--panel-2:#f1f5f9;--rail:#ffffff;--topbar:#ffffff;
   --line:#cfd8e6;--line-soft:#e2e8f0;
@@ -374,7 +374,7 @@ label.toggle input:disabled+.track{opacity:.45}
 .smart-card-h{display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap}
 .smart-card-h b{font-size:16px}
 
-/* Overview: reference grid layout (Jio Home OS Overview) */
+/* Overview: reference grid layout (OpenHome OS Overview) */
 .ov-wrap{max-width:1320px;margin:0 auto}
 .ov-top4{margin-bottom:0}
 .sec-h{margin:30px 0 12px;font-size:13px;font-weight:700;color:var(--muted)}
@@ -940,7 +940,7 @@ label.toggle input:disabled+.track{opacity:.45}
 @media (max-width:1100px){.ov2 .ov-svc-grid{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:699px){.ov2 .ov-dns-kv,.ov2 .ov-dns-cols,.ov2 .ov-ddns-grid{grid-template-columns:minmax(0,1fr)}}
 
-/* Per-device QoS limits (jiohome-qos) */
+/* Per-device QoS limits (openhome-qos) */
 .panel .qosdev-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:6px 0}
 .panel .qosdev-row input,
 .panel .qosdev-row select{width:90px}

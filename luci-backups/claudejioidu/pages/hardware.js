@@ -117,7 +117,7 @@ export function registerHardwarePage(register) {
         fileRead('/proc/stat').catch(() => null),
         safeCall('system', 'info'),
         safeCall('system', 'board'),
-        safeCall('jiohome', 'net_diag'),
+        safeCall('openhome', 'net_diag'),
         safeCall('luci-rpc', 'getDHCPLeases'),
       ]);
       if (!ctx.alive()) return;

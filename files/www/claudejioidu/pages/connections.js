@@ -106,7 +106,7 @@ export function registerConnectionsPage(register) {
     const load = async () => {
       const [luciCt, diagRes, leasesRes] = await Promise.all([
         safeCall('luci', 'getConntrackList'),
-        safeCall('jiohome', 'net_diag'),
+        safeCall('openhome', 'net_diag'),
         safeCall('luci-rpc', 'getDHCPLeases'),
       ]);
       if (!ctx.alive()) return;

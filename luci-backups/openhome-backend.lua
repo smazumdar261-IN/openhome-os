@@ -8,7 +8,7 @@ if raw_input ~= "" then
     if ok and type(parsed) == "table" then params = parsed end
 end
 
-local STATE_DIR = "/etc/jiohome"
+local STATE_DIR = "/etc/openhome"
 
 local function trim(s)
     return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", ""))
@@ -200,7 +200,7 @@ local function sqm_status()
         flow_offloading = uci_get("firewall.@defaults[0].flow_offloading"),
         flow_offloading_hw = uci_get("firewall.@defaults[0].flow_offloading_hw"),
     }
-    local cached = read_file("/tmp/jiohome-speedtest.json")
+    local cached = read_file("/tmp/openhome-speedtest.json")
     if cached then
         local ok, parsed = pcall(json.parse, cached)
         if ok and type(parsed) == "table" then out.speedtest = parsed end
@@ -225,14 +225,14 @@ local function sqm_resume_after_test(paused)
 end
 
 local ST = {}
-ST.ST_LOCKDIR = "/tmp/jiohome-speedtest.lockdir"
+ST.ST_LOCKDIR = "/tmp/openhome-speedtest.lockdir"
 ST.ST_LOCK_PID = ST.ST_LOCKDIR .. "/pid"
-ST.ST_STATE = "/tmp/jiohome-speedtest-state.json"
-ST.ST_LAST = "/tmp/jiohome-speedtest.json"
-ST.ST_CANCEL = "/tmp/jiohome-speedtest.cancel"
-ST.ST_HIST = "/tmp/jiohome-speedtest-history.json"
-ST.ST_PIDFILE = "/tmp/jiohome-speedtest.pids"
-ST.ST_SQM_SAVE = "/tmp/jiohome-speedtest-sqm.state"
+ST.ST_STATE = "/tmp/openhome-speedtest-state.json"
+ST.ST_LAST = "/tmp/openhome-speedtest.json"
+ST.ST_CANCEL = "/tmp/openhome-speedtest.cancel"
+ST.ST_HIST = "/tmp/openhome-speedtest-history.json"
+ST.ST_PIDFILE = "/tmp/openhome-speedtest.pids"
+ST.ST_SQM_SAVE = "/tmp/openhome-speedtest-sqm.state"
 
 function ST.st_is_finite_pos(n)
     return type(n) == "number" and n == n and n > 0 and n < 1e9
@@ -413,7 +413,7 @@ end
 -- Run N transfers at the same time and add their rates. One stream is limited
 -- by TCP window and distance, so a fast fibre line reads low with one stream.
 function ST.parallel_transfer(kind, url, streams, bytes, max_time, dev)
-    local base = "/tmp/jiohome-speedtest-" .. kind
+    local base = "/tmp/openhome-speedtest-" .. kind
     cmd_out("rm -f " .. base .. ".* " .. ST.ST_PIDFILE)
     local if_arg = (dev and dev ~= "" and valid_token(dev) and netdev_exists(dev)) and ("--interface " .. shq(dev) .. " ") or ""
     local jobs = { "pids=''" }
@@ -644,7 +644,7 @@ function ST.st_execute_job(req_iface, req_streams, job_id)
         ST.st_update_state(st, { phase = "restoring", progress_pct = 92, message = "Restoring SQM shaping…" })
     end
     restored = ST.st_restore_sqm_from_saved()
-    cmd_out("rm -f " .. shq(ST.ST_PIDFILE) .. " " .. shq(ST.ST_CANCEL) .. " /tmp/jiohome-speedtest-down.* /tmp/jiohome-speedtest-up.*")
+    cmd_out("rm -f " .. shq(ST.ST_PIDFILE) .. " " .. shq(ST.ST_CANCEL) .. " /tmp/openhome-speedtest-down.* /tmp/openhome-speedtest-up.*")
     ST.st_release_lock()
 
     if not ok_exec then
@@ -776,7 +776,7 @@ function ST.speedtest_cancel()
     if locked and lpid then
         cmd_out("kill " .. lpid .. " 2>/dev/null || true")
     end
-    cmd_out("rm -f " .. shq(ST.ST_PIDFILE) .. " /tmp/jiohome-speedtest-down.* /tmp/jiohome-speedtest-up.*")
+    cmd_out("rm -f " .. shq(ST.ST_PIDFILE) .. " /tmp/openhome-speedtest-down.* /tmp/openhome-speedtest-up.*")
     local restored = ST.st_restore_sqm_from_saved()
     ST.st_release_lock()
     cmd_out("rm -f " .. shq(ST.ST_CANCEL))
@@ -859,11 +859,11 @@ local function shaping_needed()
 end
 
 local function qos_apply_internal()
-    local rc, out = cmd_rc("/usr/sbin/jiohome-qos-apply 2>&1")
+    local rc, out = cmd_rc("/usr/sbin/openhome-qos-apply 2>&1")
     return rc, trim(out)
 end
 
-local OFFLOAD_PREV = "/etc/jiohome/offload.prev"
+local OFFLOAD_PREV = "/etc/openhome/offload.prev"
 
 local function load_offload_prev()
     local sw, hw = nil, nil
@@ -1041,7 +1041,7 @@ local PRESETS = {
     },
 }
 
-local ADGUARD_CFG = "/etc/jiohome_adguard.json"
+local ADGUARD_CFG = "/etc/openhome_adguard.json"
 local ADGUARD_WG_IFACE = "wg_vps"
 
 local function adguard_read_cfg()
@@ -1115,10 +1115,10 @@ local function adguard_home_config()
     local port = tonumber(cfg.port) or 0
     local admin = trim(tostring(cfg.admin_url or ""))
     -- UCI mirrors the same values so a fresh save survives a JSON reset.
-    if mode ~= "local" and mode ~= "vps" then mode = trim(uci_get("jiohome_dns.settings.adguard_mode") or "") end
-    if raw_host == "" then raw_host = valid_host_token(uci_get("jiohome_dns.settings.adguard_host")) end
-    if port <= 0 then port = tonumber(uci_get("jiohome_dns.settings.adguard_port") or "") or 0 end
-    if admin == "" then admin = trim(uci_get("jiohome_dns.settings.adguard_admin") or "") end
+    if mode ~= "local" and mode ~= "vps" then mode = trim(uci_get("openhome_dns.settings.adguard_mode") or "") end
+    if raw_host == "" then raw_host = valid_host_token(uci_get("openhome_dns.settings.adguard_host")) end
+    if port <= 0 then port = tonumber(uci_get("openhome_dns.settings.adguard_port") or "") or 0 end
+    if admin == "" then admin = trim(uci_get("openhome_dns.settings.adguard_admin") or "") end
     if admin:find("<", 1, true) then admin = "" end
     local vps_host = (mode == "local" and adguard_is_lan_ip(raw_host)) and "" or raw_host
     local local_host = (mode == "local" and adguard_is_lan_ip(raw_host)) and raw_host or "127.0.0.1"
@@ -1155,7 +1155,7 @@ local function adguard_local_running()
 end
 
 local function adguard_active()
-    local preset = trim(uci_get("jiohome_dns.settings.preset") or "")
+    local preset = trim(uci_get("openhome_dns.settings.preset") or "")
     -- Never report AdGuard active or lock presets when the user explicitly selected another preset.
     if preset ~= "" and preset ~= "adguard-home" then return false end
     local c = adguard_home_config()
@@ -1191,7 +1191,7 @@ local function adguard_home_status()
     local c = adguard_home_config()
     local is_lan_node = (c.mode == "local" and adguard_is_lan_ip(c.local_host))
     local installed = is_lan_node or adguard_local_installed()
-    local preset = trim(uci_get("jiohome_dns.settings.preset") or "")
+    local preset = trim(uci_get("openhome_dns.settings.preset") or "")
     local selected = (preset == "adguard-home")
     local reachable = false
     if c.mode == "vps" and c.vps_host ~= "" then
@@ -1278,14 +1278,14 @@ local function adguard_home_save()
         wg_iface = (mode == "vps") and ADGUARD_WG_IFACE or "",
     })
     if not saved then
-        reply({ ok = false, error = "Could not write /etc/jiohome_adguard.json" })
+        reply({ ok = false, error = "Could not write /etc/openhome_adguard.json" })
         return
     end
-    uci_set("jiohome_dns.settings.adguard_mode", mode)
-    uci_set("jiohome_dns.settings.adguard_host", save_host)
-    uci_set("jiohome_dns.settings.adguard_port", tostring(port))
-    uci_set("jiohome_dns.settings.adguard_admin", admin)
-    local rc, out = uci_commit("jiohome_dns")
+    uci_set("openhome_dns.settings.adguard_mode", mode)
+    uci_set("openhome_dns.settings.adguard_host", save_host)
+    uci_set("openhome_dns.settings.adguard_port", tostring(port))
+    uci_set("openhome_dns.settings.adguard_admin", admin)
+    local rc, out = uci_commit("openhome_dns")
     if rc ~= 0 then
         reply({ ok = false, error = out ~= "" and out or "Could not save DNS settings" })
         return
@@ -1303,7 +1303,7 @@ for k in pairs(PRESETS) do PRESET_IDS[k] = true end
 -- switching: activating one provider stops the current one first.
 local function dns_current_preset()
     if adguard_active() then return "adguard-home" end
-    local preset = trim(uci_get("jiohome_dns.settings.preset") or "")
+    local preset = trim(uci_get("openhome_dns.settings.preset") or "")
     -- Detect an actually-running NextDNS instance even when the stored
     -- preset drifted to "isp", so exclusive switching stops it first.
     if preset ~= "nextdns" then
@@ -1339,7 +1339,7 @@ local function detect_hw_tier()
     local mem_s = read_file("/proc/meminfo") or ""
     local mem_kb = tonumber(mem_s:match("MemTotal:%s*(%d+)")) or 0
     local free_kb = detect_overlay_free_kb()
-    local saved = trim(read_file("/etc/jiohome/profile") or "")
+    local saved = trim(read_file("/etc/openhome/profile") or "")
     local tier = saved
     if tier ~= "full" and tier ~= "core-node" and tier ~= "micro-node" then
         if mem_kb >= 262144 and free_kb >= 32768 then
@@ -1430,8 +1430,8 @@ local nextdns_summary
 local nextdns_apply
 
 local function nextdns_router_state()
-    local preset = uci_get("jiohome_dns.settings.preset")
-    local uci_id = trim(uci_get("jiohome_dns.settings.nextdns_id"))
+    local preset = uci_get("openhome_dns.settings.preset")
+    local uci_id = trim(uci_get("openhome_dns.settings.nextdns_id"))
     local proxy = uci_get("https-dns-proxy.@https-dns-proxy[0].resolver_url")
     if proxy == "" then proxy = uci_get("https-dns-proxy.@https-dns-proxy[0].url") end
     local proxy_id = trim(proxy):match("^https://dns%.nextdns%.io/([%w][%w%-]*)") or ""
@@ -1481,7 +1481,7 @@ local function backup_dns_once()
     local sf = uci_get("dhcp.@dnsmasq[0].serversfile")
     local srv = trim(uci_get("dhcp.@dnsmasq[0].server") or "")
     -- If stock https-dns-proxy already rewrote dnsmasq to 127.0.0.1#5053/5054
-    -- before JioHome ran, store clean ISP defaults so disabling DoH never
+    -- before OpenHome ran, store clean ISP defaults so disabling DoH never
     -- points dnsmasq at a stopped loopback proxy.
     if srv:match("127%.0%.0%.1#505[34]") then
         nr = "0"
@@ -1671,10 +1671,10 @@ local function dns_disable()
     dns_disable_failover()
     backup_dns_once()
     ensure_state_dir()
-    uci_set("jiohome_dns", "jiohome_dns")
-    uci_set("jiohome_dns.settings", "jiohome_dns")
-    uci_set("jiohome_dns.settings.preset", "isp")
-    uci_commit("jiohome_dns")
+    uci_set("openhome_dns", "openhome_dns")
+    uci_set("openhome_dns.settings", "openhome_dns")
+    uci_set("openhome_dns.settings.preset", "isp")
+    uci_commit("openhome_dns")
     local cfg = adguard_read_cfg()
     if cfg and cfg.enabled == true then
         cfg.enabled = false
@@ -1722,9 +1722,9 @@ local function dns_apply()
         dns_set_adguard_upstream(c.host, c.port)
         dns_cache_nextdns()
         uci_commit("dhcp")
-        uci_set("jiohome_dns.settings", "jiohome_dns")
-        uci_set("jiohome_dns.settings.preset", "adguard-home")
-        uci_commit("jiohome_dns")
+        uci_set("openhome_dns.settings", "openhome_dns")
+        uci_set("openhome_dns.settings.preset", "adguard-home")
+        uci_commit("openhome_dns")
         adguard_write_cfg({
             mode = c.mode,
             enabled = true,
@@ -1751,9 +1751,9 @@ local function dns_apply()
     end
     backup_dns_once()
     ensure_state_dir()
-    uci_set("jiohome_dns.settings", "jiohome_dns")
-    uci_set("jiohome_dns.settings.preset", name)
-    uci_commit("jiohome_dns")
+    uci_set("openhome_dns.settings", "openhome_dns")
+    uci_set("openhome_dns.settings.preset", name)
+    uci_commit("openhome_dns")
 
     if p.doh then
         if not package_present("https-dns-proxy") then
@@ -1918,7 +1918,7 @@ local function nextdns_public(data)
         quota_limit = NEXTDNS_QUOTA,
         configured = (act.profile or "") ~= "",
         has_key = act.has_key == true,
-        preset = uci_get("jiohome_dns.settings.preset"),
+        preset = uci_get("openhome_dns.settings.preset"),
         adguard_active = adguard_active(),
     }
 end
@@ -2019,10 +2019,10 @@ end
 local function nextdns_apply_profile(id)
     backup_dns_once()
     ensure_state_dir()
-    uci_set("jiohome_dns.settings", "jiohome_dns")
-    uci_set("jiohome_dns.settings.preset", "nextdns")
-    uci_set("jiohome_dns.settings.nextdns_id", id)
-    uci_commit("jiohome_dns")
+    uci_set("openhome_dns.settings", "openhome_dns")
+    uci_set("openhome_dns.settings.preset", "nextdns")
+    uci_set("openhome_dns.settings.nextdns_id", id)
+    uci_commit("openhome_dns")
 
     local url = "https://dns.nextdns.io/" .. id
     local installed = package_present("https-dns-proxy")
@@ -3012,7 +3012,7 @@ end
 
 -- ------------------------------------------- CPU load / hardware watchdog
 
-local MONITOR_STATE = "/tmp/jiohome-monitor.state"
+local MONITOR_STATE = "/tmp/openhome-monitor.state"
 
 local function irq_section()
     local sec = trim(cmd_out("uci -q show irqbalance | grep '=irqbalance$' | head -n1 | cut -d. -f2 | cut -d= -f1"))
@@ -3044,7 +3044,7 @@ local function temp_state(c)
 end
 
 local function mon_get(opt, def)
-    local v = uci_get("jiohome.monitor." .. opt)
+    local v = uci_get("openhome.monitor." .. opt)
     if v == "" then return def end
     return v
 end
@@ -3080,7 +3080,7 @@ local function hw_status()
     local wd = cmd_out("ubus call system watchdog 2>/dev/null")
     local wd_status = wd:match('"status"%s*:%s*"([^"]+)"') or "unknown"
     local wd_timeout = tonumber(wd:match('"timeout"%s*:%s*(%d+)') or "") or 0
-    local mon_enabled = trim(cmd_out("[ -x /etc/init.d/jiohome-monitor ] && /etc/init.d/jiohome-monitor enabled && echo 1")) == "1"
+    local mon_enabled = trim(cmd_out("[ -x /etc/init.d/openhome-monitor ] && /etc/init.d/openhome-monitor enabled && echo 1")) == "1"
     local caps = hw_capabilities()
     reply({
         irqbalance_enabled = enabled,
@@ -3100,7 +3100,7 @@ local function hw_status()
         temp_state = state,
         temp_severity = sev,
         monitor_enabled = mon_enabled,
-        monitor_running = trim(cmd_out("pgrep -f jiohome-monitor.sh")) ~= "",
+        monitor_running = trim(cmd_out("pgrep -f openhome-monitor.sh")) ~= "",
         last_alert = state_get("last_alert"),
         last_alert_at = tonumber(state_get("last_alert_at")) or 0,
         temp_warn = mon_get("temp_warn", "75"),
@@ -3226,27 +3226,27 @@ local function hw_apply_advanced()
         return
     end
 
-    if uci_get("jiohome.monitor") == "" then uci_set("jiohome.monitor", "monitor") end
-    uci_set("jiohome.monitor.temp_warn", tostring(warn))
-    uci_set("jiohome.monitor.temp_critical", tostring(crit))
-    uci_set("jiohome.monitor.cpu_high", tostring(cpu_high))
-    uci_set("jiohome.monitor.cpu_high_secs", tostring(cpu_secs))
-    uci_commit("jiohome")
+    if uci_get("openhome.monitor") == "" then uci_set("openhome.monitor", "monitor") end
+    uci_set("openhome.monitor.temp_warn", tostring(warn))
+    uci_set("openhome.monitor.temp_critical", tostring(crit))
+    uci_set("openhome.monitor.cpu_high", tostring(cpu_high))
+    uci_set("openhome.monitor.cpu_high_secs", tostring(cpu_secs))
+    uci_commit("openhome")
 
     if uci_get("irqbalance." .. isec .. ".enabled") == "1" then
         cmd_out("/etc/init.d/irqbalance restart 2>&1")
     end
-    if trim(cmd_out("[ -x /etc/init.d/jiohome-monitor ] && /etc/init.d/jiohome-monitor enabled && echo 1")) == "1" then
-        cmd_out("/etc/init.d/jiohome-monitor restart 2>&1")
+    if trim(cmd_out("[ -x /etc/init.d/openhome-monitor ] && /etc/init.d/openhome-monitor enabled && echo 1")) == "1" then
+        cmd_out("/etc/init.d/openhome-monitor restart 2>&1")
     end
     reply({ ok = true, interval = interval, deepest_cache = deepest, temp_warn = warn, temp_critical = crit })
 end
 
 -- ------------------------------------- real internet reachability
 
-local NET_STATE = "/tmp/jiohome-net.state"
+local NET_STATE = "/tmp/openhome-net.state"
 local NET_MAX_AGE = 8
-local NET_SCRIPT = "/usr/sbin/jiohome-netcheck"
+local NET_SCRIPT = "/usr/sbin/openhome-netcheck"
 
 local function net_state()
     local out = {}
@@ -3279,7 +3279,7 @@ local function net_probe_async()
 end
 
 -- OpenWrt images often omit the GNU timeout applet. Fall back to a direct run;
--- jiohome-netcheck bounds its own curl calls with -m 3.
+-- openhome-netcheck bounds its own curl calls with -m 3.
 local function net_probe_sync()
     local t = trim(cmd_out("command -v timeout 2>/dev/null"))
     if t ~= "" then
@@ -3330,11 +3330,11 @@ local function net_status()
     })
 end
 
--- ------------------------------------------------------------------ QoS per-device (jiohome_qos)
+-- ------------------------------------------------------------------ QoS per-device (openhome_qos)
 
 parse_qos_config = function()
     local devices = {}
-    local f = io.open("/etc/config/jiohome_qos", "r")
+    local f = io.open("/etc/config/openhome_qos", "r")
     if not f then return devices end
     local content = f:read("*a")
     f:close()
@@ -3366,7 +3366,7 @@ local function write_qos_config(devices)
         table.insert(lines, "\toption prio '" .. tostring(d.prio) .. "'")
         table.insert(lines, "")
     end
-    local f = io.open("/etc/config/jiohome_qos", "w")
+    local f = io.open("/etc/config/openhome_qos", "w")
     if f then
         f:write(table.concat(lines, "\n"))
         f:close()
@@ -3998,9 +3998,9 @@ end
 
 -- ------------------------------------------------------------------ GitHub OTA Auto-Updater
 
-local OTA_CONF = "/etc/jiohome_update.conf"
-local OTA_STATE = "/tmp/jiohome_ota_state"
-local OTA_LOCK = "/var/lock/jiohome-ota.lock"
+local OTA_CONF = "/etc/openhome_update.conf"
+local OTA_STATE = "/tmp/openhome_ota_state"
+local OTA_LOCK = "/var/lock/openhome-ota.lock"
 local OTA_CRON_BIN = "/usr/local/sbin/openhome-daily-update.sh"
 
 local function parse_kv(path)
@@ -4017,7 +4017,7 @@ end
 local function ota_cron_schedule()
     local c = read_file("/etc/crontabs/root") or ""
     for line in c:gmatch("[^\r\n]+") do
-        if line:find("openhome-daily-update.sh", 1, true) or line:find("jiohome-daily-update.sh", 1, true) then
+        if line:find("openhome-daily-update.sh", 1, true) or line:find("openhome-daily-update.sh", 1, true) then
             if line:match("^0%s+%*/6%s+") then return "6h", line end
             if line:match("^0%s+%*/12%s+") then return "12h", line end
             return "daily", line
@@ -4029,16 +4029,16 @@ end
 local function build_ota_status()
     local cfg = parse_kv(OTA_CONF)
     local st = parse_kv(OTA_STATE)
-    local local_sha = trim(read_file("/etc/jiohome_version") or "")
+    local local_sha = trim(read_file("/etc/openhome_version") or "")
     if local_sha == "" then local_sha = "local" end
-    local ver_date = trim(read_file("/usr/local/share/jiohome/version") or "")
+    local ver_date = trim(read_file("/usr/local/share/openhome/version") or "")
     local sched, cron_line = ota_cron_schedule()
     local remote_sha = trim(st.remote_sha or "")
     local running = trim(cmd_out("[ -d " .. OTA_LOCK .. " ] && echo 1")) == "1"
     local update_avail = (st.update_available == "1") and (remote_sha ~= "" and remote_sha ~= local_sha) and (st.legacy_layout ~= "1")
     local state = running and (st.state or "applying") or (st.state or "idle")
     if not running and (state == "downloading" or state == "applying") then state = "idle" end
-    local has_rollback = trim(cmd_out("[ -f /etc/jiohome/previous.tar.gz ] && echo 1")) == "1"
+    local has_rollback = trim(cmd_out("[ -f /etc/openhome/previous.tar.gz ] && echo 1")) == "1"
     local auto_on = (cfg.auto_update == nil or cfg.auto_update == "" or cfg.auto_update == "1" or cfg.auto_update == "true" or cfg.auto_update == "on")
     return {
         ok = true,
@@ -4070,7 +4070,7 @@ local function ota_check()
         reply({ ok = false, error = "Auto-updater script not installed" })
         return
     end
-    cmd_out("sh " .. OTA_CRON_BIN .. " --check-only >/tmp/jiohome_ota.log 2>&1")
+    cmd_out("sh " .. OTA_CRON_BIN .. " --check-only >/tmp/openhome_ota.log 2>&1")
     reply(build_ota_status())
 end
 
@@ -4079,16 +4079,16 @@ local function ota_apply()
         reply({ ok = false, error = "Auto-updater script not installed" })
         return
     end
-    cmd_out("( sh " .. OTA_CRON_BIN .. " --force >/tmp/jiohome_ota.log 2>&1 & )")
+    cmd_out("( sh " .. OTA_CRON_BIN .. " --force >/tmp/openhome_ota.log 2>&1 & )")
     reply({ ok = true, started = true })
 end
 
 local function ota_rollback()
-    if trim(cmd_out("[ -f /etc/jiohome/previous.tar.gz ] && [ -x /usr/local/sbin/jiohome-restore-previous.sh ] && echo 1")) ~= "1" then
+    if trim(cmd_out("[ -f /etc/openhome/previous.tar.gz ] && [ -x /usr/local/sbin/openhome-restore-previous.sh ] && echo 1")) ~= "1" then
         reply({ ok = false, error = "No previous snapshot available to restore" })
         return
     end
-    cmd_out("( sh /usr/local/sbin/jiohome-restore-previous.sh >/tmp/jiohome_ota.log 2>&1 & )")
+    cmd_out("( sh /usr/local/sbin/openhome-restore-previous.sh >/tmp/openhome_ota.log 2>&1 & )")
     reply({ ok = true, started = true })
 end
 
@@ -4123,7 +4123,7 @@ local function ota_config()
         local cur = read_file("/etc/crontabs/root") or ""
         local out = {}
         for line in cur:gmatch("[^\r\n]+") do
-            if not line:find("openhome-daily-update.sh", 1, true) and not line:find("jiohome-daily-update.sh", 1, true) then
+            if not line:find("openhome-daily-update.sh", 1, true) and not line:find("openhome-daily-update.sh", 1, true) then
                 table.insert(out, line)
             end
         end
@@ -4136,7 +4136,7 @@ end
 
 local function net_history()
     local samples = {}
-    local raw = read_file("/tmp/jiohome-net-history.log") or ""
+    local raw = read_file("/tmp/openhome-net-history.log") or ""
     for line in raw:gmatch("[^\r\n]+") do
         local ts, ok, reach, lat, dok, dms, probe = line:match("^(%d+)\t(%d+)\t(%d+)\t([%d%-]+)\t(%d+)\t([%d%-]+)\t?(.*)$")
         if ts then
@@ -4152,7 +4152,7 @@ local function net_history()
         end
     end
     local outages = {}
-    local oraw = read_file("/tmp/jiohome-outages.log") or ""
+    local oraw = read_file("/tmp/openhome-outages.log") or ""
     for line in oraw:gmatch("[^\r\n]+") do
         local ts, kind, msg = line:match("^(%d+)\t([%w_]+)|(.*)$")
         if ts then
@@ -4218,7 +4218,7 @@ local function latency_probes()
             if id then add_t(id, lbl, host) end
         end
     end
-    if (cmd_out("uci -q get jiohome_dns.main.preset 2>/dev/null") or ""):match("nextdns") then
+    if (cmd_out("uci -q get openhome_dns.main.preset 2>/dev/null") or ""):match("nextdns") then
         add_t("nextdns", "NextDNS", "dns.nextdns.io")
     end
     -- 3. Top external providers actually reached by user's devices (from live conntrack)

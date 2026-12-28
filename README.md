@@ -18,18 +18,44 @@
 
 ---
 
-## Why OpenHome OS?
+## Why I Built OpenHome OS
 
-OpenWrt is extraordinarily powerful, yet its default **LuCI** interface exposes raw Linux networking menus that can feel overwhelming for everyday households.
+OpenWrt is one of the most powerful router operating systems ever made — rock-solid uptime, full privacy, open source, and endless capability. Yet out of the box, its default **LuCI** interface feels built for network engineers: everyday features that take **one toggle on a consumer router** (like **Smart Connect**, **Mesh**, **Device Pause**, **Bedtime Limits**, or **Anti-Lag QoS**) require digging through `usteer`, `nftables`, `sqm-scripts`, `dnsmasq`, `cron`, or SSH commands.
 
-**OpenHome OS** pairs OpenWrt's stability and freedom with a fast, consumer-grade dashboard running **entirely on your router** using native `uhttpd`, `rpcd`, `ubus`, Lua, and lightweight vanilla ES modules:
+That gap is where **OpenHome OS** started: **what if anyone could unlock the full power of OpenWrt with the calm, effortless experience of a modern consumer router?**
 
+OpenHome OS keeps **100% of OpenWrt's power** (and leaves pure stock **LuCI** untouched at `/luci` as a safe-mode fallback) while wrapping complex Linux networking into guided, plain-English controls running **entirely on your router** using native `uhttpd`, `rpcd`, `ubus`, Lua, and lightweight vanilla ES modules:
+
+- **Zero-Knowledge Consumer UX:** Flip **Smart Connect** on once to merge `2.4 GHz` + `5 GHz` under one Wi-Fi name — OpenHome OS configures `usteer` band steering behind the scenes so you never have to think about radios or config files.
 - **100% Local & Private:** No cloud account required, no Electron, no analytics, zero telemetry.
 - **Built-in Screenshot Privacy Mode:** One click on the topbar eye icon (`redact-on`) blurs IPs, MACs/BSSIDs, VPS endpoints, NextDNS profile IDs, and traffic counters for safe sharing.
 - **Equally Crisp in Day & Night Modes:** Tuned cool-slate Day Mode (`#e7ecf3` canvas, pure-white elevated cards, soft teal active pills) and deep-navy Night Mode.
 - **Mobile-First Controls:** Fixed bottom navigation bar (**Overview · Map · Clients · Live · Menu**), single-row icon filter bars, compact `2×2` mobile KPI grids, and mobile Usage History cards.
 - **Hardware-Aware (3 Tiers):** Installs only what safely fits your router's RAM and flash (`Full`, `Core-Node`, or `Micro-Node`).
 - **Safe Recovery (`/luci`):** Stock OpenWrt **LuCI** stays **100% pure and untouched** at `/luci` as a safe-mode fallback.
+
+---
+
+## What You Get — At a Glance
+
+Everything below comes ready to use without writing a single UCI command:
+
+| Consumer Feature | What OpenHome OS Does For You |
+|---|---|
+| **Smart Connect** | Combines `2.4 GHz` & `5 GHz` under one Wi-Fi name (`TP-Link`-style) and automatically configures `usteer` band steering so phones move smoothly to the faster band. |
+| **Auto Channel Optimizer** | Scans neighboring Wi-Fi every **6 hours** and switches to a cleaner channel automatically (with 25% hysteresis to stop flapping, while protecting active repeater radios). |
+| **True Mesh & Roaming** | Wired LAN Mesh or Wireless Mesh (`802.11s SAE`), **6-digit Pairing PIN** Wi-Fi sync, automatic **duplicate/cloned MAC repair** for identical routers, reversible **Use WAN port as LAN port**, instant ping reachability, and read-only Mesh Node UI lockdown. |
+| **Extend Wi-Fi (Repeater)** | Turn a spare OpenWrt router into a Wi-Fi range extender with instant wrong-password feedback and reboot-safe 5 GHz channel sync. |
+| **Wi-Fi Sleep Timer & Auto-Reboot** | Schedule bedtime Wi-Fi shutoffs or quiet-hour automatic reboots — zero `cron` syntax required. |
+| **Auto-Quarantine (Approve New Devices)** | When turned on, every device already on your network stays approved — any **new unknown device** that joins later (even with your Wi-Fi password or via Ethernet) is **automatically blocked via DHCP hotplug** until you click **Approve**. |
+| **Device Pause & Parental Time Limits** | Pause/unpause any phone, TV, or console in 1 tap; set weekly bedtime schedules with live `Paused now` badges and a glowing time needle. |
+| **Client Monitor & Usage History** | Real names, duotone device icons, live per-device sparklines, automatic **Mesh Node hiding** (shows only real clients), instant subnet-safe online/offline status, and `7D / 15D / 1M / 6M` traffic history (`nlbwmon`). |
+| **One-Click DNS & Ad Blocking** | Switch instantly between AdGuard Public DNS, **NextDNS** (5 slots + 10,000-entry `dnsmasq` quota cache + analytics), **AdGuard Home** (Local, LAN host, or VPS over WireGuard), Quad9, Cloudflare, or ISP DNS — plus **Per-Device DNS Filter** and loop-free automatic failover (`wg-watchdog`). |
+| **Simple Anti-Lag QoS + Speed Test** | One hero **Smart Queue (`CAKE`)** toggle with **`Auto-fill via Speedtest`**, one-tap device presets (**`Game / Call` · `Normal` · `Background`**), full OpenWrt SQM controls tucked cleanly under **Advanced**, and a built-in RAM-only Speed Test with automatic SQM pause/restore. |
+| **3D Metallic RJ45 Ports & Health** | Live SVG Ethernet jacks showing real link speed (`1 Gbps+` green blink, `100 Mbps` green + amber, dark when unplugged), per-core CPU, RAM/ZRAM/USB storage, grouped temps, and live queue stats. |
+| **Network Map, Floor Plan & Timeline** | Interactive SVG topology, drag-and-drop **Floor Plan** (export/import JSON), real-time **Live Connections** with provider icons (`Google`, `Cloudflare`, `Meta`, `GitHub`, etc.), and a 2-pane **Time Machine** outage + log timeline. |
+| **Security & Protection** | **Rogue DHCP Guard** (`nftables` boot guard), visual **Zone Firewall Matrix**, Port Forwards & DMZ, **WireGuard / OpenVPN / Tailscale**, **BanIP**, **WAN MAC Clone / Custom** with 90s auto-rollback, and **Wake-on-LAN** (`⚡`). |
+| **Storage, Multi-WAN & Extras** | **USB Storage & DLNA** (`minidlna` / `ksmbd`), **Dual WAN** (`mwan3`), **Dynamic DNS**, **Auto Status LEDs & Night Mode**, **Router Doctor & Diagnostics**, **Web Terminal** (`ttyd`), and **6-hour GitHub OTA Updates with 1-click Rollback**. |
 
 ---
 
@@ -56,6 +82,7 @@ During installation you explicitly pick the tier matching your router's RAM and 
 - **Network Map (`#map`):** Interactive SVG **Topology** with animated breathing radar rings and inline `Active only` filter, plus a drag-and-drop **Floor Plan** tab (`localStorage` + JSON export/import).
 
 ### Client Monitor & Accuracy-First Networking
+- **Auto-Quarantine (`Approve new devices`):** One toggle keeps all currently connected devices approved while **instantly quarantining (blocking) any new device** that connects afterwards via the `dnsmasq` DHCP hotplug hook (`10-clientmonitor-quarantine`). Waiting devices show up in a dedicated approval banner and **Quarantine** filter tab; turning Auto-Quarantine off cleanly offers to approve and release any waiting devices.
 - **Dynamic Mesh Node Hiding (`#client-monitor` & `#overview`):** Automatically identifies mesh nodes from both `luci.clientmonitor` and live `openwrt.services mesh_status` (`nodes[]`) by normalized MAC/IP and excludes them from Client Monitor, Usage History, Live Traffic totals, and Active Clients so **only real client devices** appear.
 - **Instant Online/Offline Status:** Parallel ICMP reachability check (`<= 1s` total across all peers) in `mesh_status()` prevents `STALE` ARP or expiring `usteer` TTL ghosts on **Mesh & Roaming**; subnet-agnostic `STALE` unicast ARP probing (`nud probe`, never treating `PROBE` as online) keeps **Client Monitor** accurate on any OpenWrt LAN subnet (`192.168.x.x`, `10.x.x.x`, etc.).
 - **Devices & Protection, Fixed IP, Usage History & Time Limits:** Single-row icon filter bar on mobile (**`Online` · `5G` · `2.4G` · `Wired` · `Blocked` · `All`**), plain Wi-Fi icons beside `5G`/`2.4G` on desktop, per-row **52px mirrored sparklines**, modern duotone **Device Icon Picker**, animated **Usage History** stacked bar chart + mobile stat cards, and **Time Limits** schedule cards with live `Paused now` / `Scheduled` badge and glowing current-time needle.
@@ -227,7 +254,7 @@ sh openhome-os-smazumdar261-IN.sh
 | URL | Purpose |
 |---|---|
 | `http://<ROUTER_LAN_IP>/` | Opens OpenHome OS automatically |
-| `http://<ROUTER_LAN_IP>/openhomeos/` | Direct OpenHome OS URL (`/jiohomeos/` alias included) |
+| `http://<ROUTER_LAN_IP>/openhomeos/` | Direct OpenHome OS URL (legacy `/jiohomeos/` symlink kept for old bookmarks) |
 | `http://<ROUTER_LAN_IP>/luci` | Pure stock OpenWrt LuCI safe-mode diagnosis (`/cgi-bin/luci/admin/status/overview`) |
 
 Sign in as **`root`** with your router password (blank on fresh OpenWrt—set one in **System → Password & Access**). Hard-refresh with **`Ctrl+Shift+R`** after upgrades.
@@ -265,9 +292,9 @@ No personal router IPs, public/VPS IPs, MAC addresses, WireGuard keys, NextDNS p
 
 ## Non-Affiliation Notice & License
 
-> **Educational Purpose & Non-Affiliation:** **OpenHome OS** is an independent, non-commercial OpenWrt Web UI created strictly for educational, learning, and personal home-network use. It is **not** affiliated with, endorsed by, sponsored by, or an official firmware of Reliance Jio Infocomm Limited / Jio Platforms Limited. Third-party trademarks and hardware model names belong to their respective owners and are referenced solely for compatibility.
+> **Educational Purpose & Non-Affiliation:** **OpenHome OS** is an independent OpenWrt Web UI created for learning, community sharing, and personal home-network use. It is **not** affiliated with, endorsed by, sponsored by, or an official firmware of Reliance Jio Infocomm Limited / Jio Platforms Limited. Third-party trademarks and hardware model names belong to their respective owners and are referenced solely for compatibility.
 
-Original **OpenHome OS** code, UI, installers, and scripts are Copyright (c) 2026 **[@smazumdar261-IN](https://github.com/smazumdar261-IN)** under [`LICENSE`](./LICENSE):
-- **Free to use & enhance:** Fork, learn from, and build upon OpenHome OS.
-- **Required attribution:** Any fork or modified Web UI must visibly credit **OpenHome OS by [@smazumdar261-IN](https://github.com/smazumdar261-IN)** (`https://github.com/smazumdar261-IN/openhome-os`) on both its project page and in the web interface, with modifications clearly noted.
-- Upstream OpenWrt / LuCI helpers (`restore_luci_mods`, `luci-backups/view/*`) remain under their respective **Apache-2.0 / GPL-2.0** licenses.
+Original **OpenHome OS** code, UI, installers, and scripts are Copyright (c) 2026 **[@smazumdar261-IN](https://github.com/smazumdar261-IN)** and licensed under **[`GPL-3.0-or-later`](./LICENSE)** (GNU General Public License v3.0 or later):
+- **Open source & copyleft:** You may use, study, modify, and redistribute OpenHome OS under the terms of `GPL-3.0-or-later`; modified versions distributed to others must also remain open source under `GPL-3.0-or-later` and document changes.
+- **Attribution:** Please preserve [`LICENSE`](./LICENSE) and [`NOTICE`](./NOTICE), and credit **`Based on OpenHome OS by smazumdar261-IN`** (`https://github.com/smazumdar261-IN/openhome-os`) in forks and derivative Web UIs.
+- **Third-party components:** Upstream OpenWrt / LuCI helpers (`restore_luci_mods`, `luci-backups/view/*`) remain under their respective **Apache-2.0 / GPL-2.0** licenses, and `files/usr/bin/wifi_schedule.sh` remains under the **ISC** license (see [`NOTICE`](./NOTICE)).

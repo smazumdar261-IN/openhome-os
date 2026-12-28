@@ -56,7 +56,7 @@ function parseAutoReboot(cronText) {
 function buildAutoRebootLine(enabled, freqId, timeStr) {
   const [hh, mm] = hhmm(timeStr, '04:00').split(':').map((n) => String(Number(n)));
   const spec = REBOOT_FREQS.find(([id]) => id === freqId) || REBOOT_FREQS[0];
-  return `${enabled ? '' : '# '}${mm} ${hh} ${spec[2]} * ${spec[3]} sleep 70 && ${REBOOT_MARKER} # jiohome-auto-reboot`;
+  return `${enabled ? '' : '# '}${mm} ${hh} ${spec[2]} * ${spec[3]} sleep 70 && ${REBOOT_MARKER} # openhome-auto-reboot`;
 }
 
 function describeAutoReboot(enabled, freqId, timeStr) {

@@ -33,15 +33,15 @@ export function fmtAt(ts) {
 }
 
 export const speedtestStart = ({ iface = 'auto', streams = 4 } = {}) =>
-  ubusCall('jiohome', 'speedtest_start', {
+  ubusCall('openhome', 'speedtest_start', {
     iface: String(iface || 'auto'),
     streams: Math.max(1, Math.min(4, Math.floor(Number(streams) || 4))),
   });
 
-export const speedtestStatus = () => ubusCall('jiohome', 'speedtest_status', {}).catch(() => null);
-export const speedtestCancel = () => ubusCall('jiohome', 'speedtest_cancel', {}).catch(() => null);
-export const speedtestHistory = () => ubusCall('jiohome', 'speedtest_history', {}).catch(() => null);
-export const speedtestClearHistory = () => ubusCall('jiohome', 'speedtest_clear_history', {}).catch(() => null);
+export const speedtestStatus = () => ubusCall('openhome', 'speedtest_status', {}).catch(() => null);
+export const speedtestCancel = () => ubusCall('openhome', 'speedtest_cancel', {}).catch(() => null);
+export const speedtestHistory = () => ubusCall('openhome', 'speedtest_history', {}).catch(() => null);
+export const speedtestClearHistory = () => ubusCall('openhome', 'speedtest_clear_history', {}).catch(() => null);
 
 // Safe QoS ~89% auto-fill values. Returns null when invalid/0/NaN so existing QoS inputs are never overwritten.
 export function safeRecommendedMbps(res) {

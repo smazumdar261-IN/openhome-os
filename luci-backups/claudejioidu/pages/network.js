@@ -268,7 +268,7 @@ export function registerNetworkPages(register) {
         safeUci('network'),
         safeCall('network.interface', 'dump'),
         uciGet('mwan3').then((r) => r?.values ?? r ?? {}).catch(() => null),
-        safeCall('jiohome', 'extra_pkgs_status'),
+        safeCall('openhome', 'extra_pkgs_status'),
       ]);
       if (!ctx.alive()) return;
       const live = Object.fromEntries((dump?.interface || []).map((i) => [i.interface, i]));
@@ -700,12 +700,12 @@ apk add ddns-scripts</pre></div>`)
       stopPoll();
       const y = keepScroll ? window.scrollY : null;
       const [st, dump, qosDevs, netCfg, stStat, diagRes] = await Promise.all([
-        safeCall('jiohome', 'sqm_status'),
+        safeCall('openhome', 'sqm_status'),
         safeCall('network.interface', 'dump'),
-        safeCall('jiohome', 'qos_devices'),
+        safeCall('openhome', 'qos_devices'),
         safeUci('network'),
         speedtestStatus(),
-        safeCall('jiohome', 'net_diag'),
+        safeCall('openhome', 'net_diag'),
       ]);
       if (!ctx.alive()) return;
       const tcText = diagRes?.ok ? String(diagRes.tc || '') : String((await fileExec('tc', ['-s', 'qdisc', 'show']).catch(() => null))?.stdout || '');
@@ -866,7 +866,7 @@ apk add sqm-scripts</pre></div><p class="hint">Reload this page afterwards.</p>`
           card.classList.add('busy');
           card.querySelectorAll('input,select,button').forEach((x) => { x.disabled = true; });
           try {
-            const r = await ubusCall('jiohome', 'qos_set_device', { mac, down, up: upv, prio: pr.value });
+            const r = await ubusCall('openhome', 'qos_set_device', { mac, down, up: upv, prio: pr.value });
             if (!r?.ok) throw new Error(r?.error || 'Backend refused the change');
             toast('Device rule saved');
             if (r.offload && /off|disabled/i.test(r.offload)) setTimeout(() => load(true), 300);
@@ -892,7 +892,7 @@ apk add sqm-scripts</pre></div><p class="hint">Reload this page afterwards.</p>`
           const mac = b.dataset.qdRm;
           const nm = b.closest('.qd')?.querySelector('b')?.textContent || mac;
           confirmModal(`Remove QoS rule for ${nm}?`, 'This removes its per-device limits and priority. The device keeps working at normal speed.', 'Remove', true, async () => {
-            const r = await ubusCall('jiohome', 'qos_remove_device', { mac });
+            const r = await ubusCall('openhome', 'qos_remove_device', { mac });
             if (!r?.ok) throw new Error(r?.error || 'Failed to remove device');
             toast('QoS rule removed');
             load(true);
@@ -1029,7 +1029,7 @@ apk add sqm-scripts</pre></div><p class="hint">Reload this page afterwards.</p>`
         b.disabled = true;
         b.textContent = 'Applying…';
         try {
-          const r = await ubusCall('jiohome', 'sqm_apply', {
+          const r = await ubusCall('openhome', 'sqm_apply', {
             enabled,
             iface: el.querySelector('#q-if').value,
             down_mbps: Number(el.querySelector('#q-dl').value) || 0,

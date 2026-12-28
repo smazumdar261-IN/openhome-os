@@ -12,7 +12,7 @@
   - **Linux / macOS / Android Termux / Git Bash / WSL:** `curl -4 -sL https://github.com/smazumdar261-IN/openhome-os/raw/main/go | bash`
   - **Windows PowerShell:** `iwr -useb https://github.com/smazumdar261-IN/openhome-os/raw/main/go.ps1 | iex`
 - **Supported OpenWrt:** OpenWrt **23.05 / 24.10 / 25.12+** (`apk` and `opkg` both supported)
-- **License & Notice:** Free to use & enhance with attribution to `@smazumdar261-IN`. Independent, non-commercial OpenWrt Web UI created strictly for educational and personal home-network use. Not affiliated with any ISP or router manufacturer.
+- **License & Notice:** Licensed under **`GPL-3.0-or-later`** (GNU General Public License v3.0 or later); Copyright (c) 2026 `@smazumdar261-IN`. See `LICENSE` and `NOTICE` (attribution appreciated). Independent OpenWrt Web UI — not affiliated with any ISP or router manufacturer.
 
 ---
 
@@ -61,8 +61,8 @@
   - **Extend Wi-Fi (Repeater Bridge)** with instant wrong-password popup and reboot-persistent 5 GHz channel/country sync.
   - **Wi-Fi Sleep Timer**, **Channel Analysis** spectrum view, and scheduled auto-reboot.
 - **DNS, Ad Blocking & Failover:** AdGuard Public DNS, **NextDNS** (5 slots + 10,000-entry `dnsmasq` quota cache + analytics), **AdGuard Home** (Local, Dedicated LAN Host, or VPS over WireGuard), **Quad9**, **Cloudflare**, **ISP Default**, **Per-Device DNS Filter**, and loop-free **`wg-watchdog`** failover.
-- **Client Control & Protection:** Client Monitor (brand/name, live speeds, Mesh Node badges, pause/unpause, bedtime schedules), **`rogue-dhcp-guard`** (`nftables` `netdev` boot guard), **`CAKE` SQM** + per-device QoS, **`nlbwmon`** usage history.
-- **Performance, LEDs & Persistence:** `jiohome-monitor` (30s thermal/CPU watchdog), `jiohome-sysoptd` (RAM/governor/thermal card), `openhome-led-sync` (Green/Yellow/Red auto status LEDs + Night Mode), `zram-swap`, `restore_luci_mods` + `/etc/sysupgrade.conf`, and 6-hour GitHub **OTA updates with 1-click rollback**.
+- **Client Control & Protection:** **Auto-Quarantine (`Approve new devices`)** via `dnsmasq` DHCP hotplug (`10-clientmonitor-quarantine`) that keeps existing devices approved and blocks newly joining unknown devices until approved; Client Monitor (brand/name, live speeds, Mesh Node badges, pause/unpause, bedtime schedules), **`rogue-dhcp-guard`** (`nftables` `netdev` boot guard), **`CAKE` SQM** + per-device QoS, **`nlbwmon`** usage history.
+- **Performance, LEDs & Persistence:** `openhome-monitor` (30s thermal/CPU watchdog), `openhome-sysoptd` (RAM/governor/thermal card), `openhome-led-sync` (Green/Yellow/Red auto status LEDs + Night Mode), `zram-swap`, `restore_luci_mods` + `/etc/sysupgrade.conf`, and 6-hour GitHub **OTA updates with 1-click rollback**.
 - **Optional Add-ons:** WireGuard VPN client, Dual-WAN (`mwan3`), DDNS, Wake-on-LAN, UPnP, `banip`, `minidlna`, `ksmbd`, OpenVPN, Web Terminal (`ttyd`).
 
 ---

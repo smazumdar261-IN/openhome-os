@@ -48,12 +48,12 @@ local function sysopt_info()
         cpu_governor = nil,
     }
     -- Whether the procd service is running (rc.common 'running' exits 0 when up).
-    local rc = os.execute("/etc/init.d/jiohome-sysopt running >/dev/null 2>&1")
+    local rc = os.execute("/etc/init.d/openhome-sysopt running >/dev/null 2>&1")
     if rc == 0 or rc == true then
         info.running = true
     end
-    -- Telemetry from /tmp/jiohome-sysopt.state.json (daemon-written, atomic).
-    local content = read_file("/tmp/jiohome-sysopt.state.json")
+    -- Telemetry from /tmp/openhome-sysopt.state.json (daemon-written, atomic).
+    local content = read_file("/tmp/openhome-sysopt.state.json")
     if content then
         info.available = true
         local st_val = content:match('"sysopt_state"%s*:%s*"([^"]*)"')
@@ -358,10 +358,10 @@ local function led_list()
 end
 
 local function led_apply()
-    local mode = trim(cmd_out("uci -q get jiohome.led.mode 2>/dev/null"))
+    local mode = trim(cmd_out("uci -q get openhome.led.mode 2>/dev/null"))
     local out = ""
     if mode ~= "manual" and file_exists("/usr/sbin/openhome-led-sync") then
-        out = cmd_out("/usr/sbin/openhome-led-sync 2>&1; (/usr/sbin/jiohome-netcheck >/dev/null 2>&1 &)")
+        out = cmd_out("/usr/sbin/openhome-led-sync 2>&1; (/usr/sbin/openhome-netcheck >/dev/null 2>&1 &)")
     else
         out = cmd_out("/etc/init.d/led restart 2>&1")
     end
@@ -679,7 +679,7 @@ local function uci_commit(pkg, cfg_dir)
 end
 
 local function ensure_mesh_cfg(cfg_dir)
-    local path = (cfg_dir or "/etc/config") .. "/jiohome_mesh"
+    local path = (cfg_dir or "/etc/config") .. "/openhome_mesh"
     if not file_exists(path) then
         local f = io.open(path, "a")
         if f then f:close() end
@@ -704,7 +704,7 @@ end
 local function detect_wan_dev(br_ports, cfg_dir)
     local d = uci_get("network.wan.device", cfg_dir)
     if d ~= "" and valid_token(d) and not d:match("^br%-") then return d end
-    d = uci_get("jiohome_mesh.wan.device", cfg_dir)
+    d = uci_get("openhome_mesh.wan.device", cfg_dir)
     if d ~= "" and valid_token(d) and not d:match("^br%-") then return d end
     for _, p in ipairs(br_ports or {}) do
         if p == "wan" or p:match("^wan%d*$") then return p end
@@ -762,16 +762,16 @@ local function gen_pin_6()
 end
 
 local function ensure_sync_pin(regen)
-    local cur = uci_get("jiohome_mesh.sync.pin")
+    local cur = uci_get("openhome_mesh.sync.pin")
     if regen or not cur:match("^%d%d%d%d%d%d$") then
         ensure_mesh_cfg()
         cur = gen_pin_6()
-        uci_set("jiohome_mesh.sync", "sync_cfg")
-        uci_set("jiohome_mesh.sync.pin", cur)
-        if uci_get("jiohome_mesh.sync.allow") == "" then
-            uci_set("jiohome_mesh.sync.allow", "1")
+        uci_set("openhome_mesh.sync", "sync_cfg")
+        uci_set("openhome_mesh.sync.pin", cur)
+        if uci_get("openhome_mesh.sync.allow") == "" then
+            uci_set("openhome_mesh.sync.allow", "1")
         end
-        uci_commit("jiohome_mesh")
+        uci_commit("openhome_mesh")
     end
     return cur
 end
@@ -809,10 +809,10 @@ end
 
 local function saved_mesh_nodes()
     local nodes = {}
-    local out = cmd_out("uci -q show jiohome_mesh 2>/dev/null")
+    local out = cmd_out("uci -q show openhome_mesh 2>/dev/null")
     local order = {}
     for line in out:gmatch("[^\r\n]+") do
-        local sec = line:match("^jiohome_mesh%.([^.=]+)=node$")
+        local sec = line:match("^openhome_mesh%.([^.=]+)=node$")
         if sec and not nodes[sec] then
             nodes[sec] = { id = sec }
             order[#order + 1] = sec
@@ -820,16 +820,16 @@ local function saved_mesh_nodes()
     end
     local res = {}
     for _, sec in ipairs(order) do
-        local ip = uci_get("jiohome_mesh." .. sec .. ".ip")
+        local ip = uci_get("openhome_mesh." .. sec .. ".ip")
         if valid_ipv4(ip) then
             res[#res + 1] = {
                 id = sec,
                 ip = ip,
-                mac = uci_get("jiohome_mesh." .. sec .. ".mac"):upper(),
-                hostname = uci_get("jiohome_mesh." .. sec .. ".hostname"),
-                kind = uci_get("jiohome_mesh." .. sec .. ".kind"),
-                model = uci_get("jiohome_mesh." .. sec .. ".model"),
-                paired = (uci_get("jiohome_mesh." .. sec .. ".pin") ~= ""),
+                mac = uci_get("openhome_mesh." .. sec .. ".mac"):upper(),
+                hostname = uci_get("openhome_mesh." .. sec .. ".hostname"),
+                kind = uci_get("openhome_mesh." .. sec .. ".kind"),
+                model = uci_get("openhome_mesh." .. sec .. ".model"),
+                paired = (uci_get("openhome_mesh." .. sec .. ".pin") ~= ""),
                 source = "saved",
             }
         end
@@ -852,9 +852,9 @@ local function mesh_status()
     local dhcp_v6 = uci_get("dhcp.lan.dhcpv6")
     local dhcp_ra = uci_get("dhcp.lan.ra")
     local dhcp_disabled = (dhcp_ignore == "1" or dhcp_v4 == "disabled")
-    local dhcp_bak = uci_get("jiohome_mesh.dhcp_bak.saved") == "1"
+    local dhcp_bak = uci_get("openhome_mesh.dhcp_bak.saved") == "1"
 
-    local role = uci_get("jiohome_mesh.state.role")
+    local role = uci_get("openhome_mesh.state.role")
     if role ~= "main" and role ~= "node" then
         role = dhcp_disabled and "node" or "main"
     end
@@ -1000,7 +1000,7 @@ local function mesh_status()
     for _, p in pairs(peers_by_ip) do nodes[#nodes + 1] = p end
     table.sort(nodes, function(a, b) return (a.ip or "") < (b.ip or "") end)
 
-    local sync_allow = (uci_get("jiohome_mesh.sync.allow") ~= "0")
+    local sync_allow = (uci_get("openhome_mesh.sync.allow") ~= "0")
     local sync_pin = (role == "node") and ensure_sync_pin(false) or nil
 
     reply({
@@ -1010,7 +1010,7 @@ local function mesh_status()
         wan_as_lan = wan_as_lan,
         wan_device = wan_dev,
         wan_carrier = wan_carrier,
-        wan_backup = uci_get("jiohome_mesh.wan.device") ~= "",
+        wan_backup = uci_get("openhome_mesh.wan.device") ~= "",
         br_lan_section = br_sec or "",
         br_lan_ports = br_ports,
         dhcp = {
@@ -1028,15 +1028,15 @@ local function mesh_status()
             device = wmesh_dev,
         },
         lan_mesh = {
-            enabled = uci_get("jiohome_mesh.lan_mesh.enabled") == "1",
-            main_ip = uci_get("jiohome_mesh.lan_mesh.main_ip"),
-            announced_at = tonumber(uci_get("jiohome_mesh.lan_mesh.announced_at")) or 0,
+            enabled = uci_get("openhome_mesh.lan_mesh.enabled") == "1",
+            main_ip = uci_get("openhome_mesh.lan_mesh.main_ip"),
+            announced_at = tonumber(uci_get("openhome_mesh.lan_mesh.announced_at")) or 0,
         },
         sync = {
             allow = sync_allow,
             pin = sync_pin,
-            last_sync_at = tonumber(uci_get("jiohome_mesh.sync.last_sync_at")) or 0,
-            last_from = uci_get("jiohome_mesh.sync.last_from"),
+            last_sync_at = tonumber(uci_get("openhome_mesh.sync.last_sync_at")) or 0,
+            last_from = uci_get("openhome_mesh.sync.last_from"),
         },
         nodes = nodes,
     })
@@ -1048,7 +1048,7 @@ local function mesh_wan_as_lan()
     local cfg_dir = nil
     if dry_run then
         cfg_dir = "/tmp/mesh-wan-dryrun-" .. tostring(os.time())
-        os.execute("mkdir -p " .. shq(cfg_dir) .. " && cp /etc/config/network " .. shq(cfg_dir .. "/network") .. " && ([ -f /etc/config/jiohome_mesh ] && cp /etc/config/jiohome_mesh " .. shq(cfg_dir .. "/jiohome_mesh") .. " || touch " .. shq(cfg_dir .. "/jiohome_mesh") .. ")")
+        os.execute("mkdir -p " .. shq(cfg_dir) .. " && cp /etc/config/network " .. shq(cfg_dir .. "/network") .. " && ([ -f /etc/config/openhome_mesh ] && cp /etc/config/openhome_mesh " .. shq(cfg_dir .. "/openhome_mesh") .. " || touch " .. shq(cfg_dir .. "/openhome_mesh") .. ")")
     else
         ensure_mesh_cfg()
     end
@@ -1068,27 +1068,27 @@ local function mesh_wan_as_lan()
 
     if enable then
         if uci_get("network.wan", cfg_dir) ~= "" then
-            uci_set("jiohome_mesh.wan", "wan_backup", cfg_dir)
-            uci_set("jiohome_mesh.wan.device", wan_dev, cfg_dir)
+            uci_set("openhome_mesh.wan", "wan_backup", cfg_dir)
+            uci_set("openhome_mesh.wan.device", wan_dev, cfg_dir)
             local wp = uci_get("network.wan.proto", cfg_dir)
-            uci_set("jiohome_mesh.wan.proto", wp ~= "" and wp or "dhcp", cfg_dir)
+            uci_set("openhome_mesh.wan.proto", wp ~= "" and wp or "dhcp", cfg_dir)
             local w6p = uci_get("network.wan6.proto", cfg_dir)
-            uci_set("jiohome_mesh.wan.wan6_proto", w6p ~= "" and w6p or "dhcpv6", cfg_dir)
+            uci_set("openhome_mesh.wan.wan6_proto", w6p ~= "" and w6p or "dhcpv6", cfg_dir)
             uci_del("network.wan", cfg_dir)
             uci_del("network.wan6", cfg_dir)
-        elseif uci_get("jiohome_mesh.wan.device", cfg_dir) == "" then
-            uci_set("jiohome_mesh.wan", "wan_backup", cfg_dir)
-            uci_set("jiohome_mesh.wan.device", wan_dev, cfg_dir)
-            uci_set("jiohome_mesh.wan.proto", "dhcp", cfg_dir)
-            uci_set("jiohome_mesh.wan.wan6_proto", "dhcpv6", cfg_dir)
+        elseif uci_get("openhome_mesh.wan.device", cfg_dir) == "" then
+            uci_set("openhome_mesh.wan", "wan_backup", cfg_dir)
+            uci_set("openhome_mesh.wan.device", wan_dev, cfg_dir)
+            uci_set("openhome_mesh.wan.proto", "dhcp", cfg_dir)
+            uci_set("openhome_mesh.wan.wan6_proto", "dhcpv6", cfg_dir)
         end
         uci_del_list("network." .. br_sec .. ".ports", wan_dev, cfg_dir)
         uci_add_list("network." .. br_sec .. ".ports", wan_dev, cfg_dir)
     else
         uci_del_list("network." .. br_sec .. ".ports", wan_dev, cfg_dir)
-        local wp = uci_get("jiohome_mesh.wan.proto", cfg_dir)
+        local wp = uci_get("openhome_mesh.wan.proto", cfg_dir)
         if wp == "" then wp = "dhcp" end
-        local w6p = uci_get("jiohome_mesh.wan.wan6_proto", cfg_dir)
+        local w6p = uci_get("openhome_mesh.wan.wan6_proto", cfg_dir)
         if w6p == "" then w6p = "dhcpv6" end
         uci_set("network.wan", "interface", cfg_dir)
         uci_set("network.wan.device", wan_dev, cfg_dir)
@@ -1098,12 +1098,12 @@ local function mesh_wan_as_lan()
         uci_set("network.wan6.proto", w6p, cfg_dir)
     end
 
-    uci_commit("jiohome_mesh", cfg_dir)
+    uci_commit("openhome_mesh", cfg_dir)
     uci_commit("network", cfg_dir)
 
     if dry_run then
         local preview = cmd_out("uci -c " .. shq(cfg_dir) .. " -q show network 2>/dev/null")
-        local mesh_preview = cmd_out("uci -c " .. shq(cfg_dir) .. " -q show jiohome_mesh.wan 2>/dev/null")
+        local mesh_preview = cmd_out("uci -c " .. shq(cfg_dir) .. " -q show openhome_mesh.wan 2>/dev/null")
         os.execute("rm -rf " .. shq(cfg_dir))
         reply({ ok = true, dry_run = true, enable = enable, wan_device = wan_dev, uci_network = preview, uci_backup = mesh_preview })
         return
@@ -1132,8 +1132,8 @@ local function mesh_wireless_apply()
     local enable = (params.enable == true)
     local role = (params.role == "node") and "node" or "main"
     ensure_mesh_cfg()
-    uci_set("jiohome_mesh.state", "mesh_state")
-    uci_set("jiohome_mesh.state.role", role)
+    uci_set("openhome_mesh.state", "mesh_state")
+    uci_set("openhome_mesh.state.role", role)
 
     local net_changed = false
     if enable then
@@ -1171,13 +1171,13 @@ local function mesh_wireless_apply()
                     return
                 end
                 if cur_proto ~= "static" or cur_ip ~= static_ip or uci_get("network.lan.gateway") ~= gw then
-                    if uci_get("jiohome_mesh.net_bak.saved") ~= "1" then
-                        uci_set("jiohome_mesh.net_bak", "net_backup")
-                        uci_set("jiohome_mesh.net_bak.saved", "1")
-                        uci_set("jiohome_mesh.net_bak.proto", cur_proto)
-                        uci_set("jiohome_mesh.net_bak.ipaddr", uci_get("network.lan.ipaddr"))
-                        uci_set("jiohome_mesh.net_bak.netmask", uci_get("network.lan.netmask"))
-                        uci_set("jiohome_mesh.net_bak.gateway", uci_get("network.lan.gateway"))
+                    if uci_get("openhome_mesh.net_bak.saved") ~= "1" then
+                        uci_set("openhome_mesh.net_bak", "net_backup")
+                        uci_set("openhome_mesh.net_bak.saved", "1")
+                        uci_set("openhome_mesh.net_bak.proto", cur_proto)
+                        uci_set("openhome_mesh.net_bak.ipaddr", uci_get("network.lan.ipaddr"))
+                        uci_set("openhome_mesh.net_bak.netmask", uci_get("network.lan.netmask"))
+                        uci_set("openhome_mesh.net_bak.gateway", uci_get("network.lan.gateway"))
                     end
                     uci_del("network.lan.ipaddr")
                     uci_set("network.lan.proto", "static")
@@ -1191,13 +1191,13 @@ local function mesh_wireless_apply()
                 end
             else
                 if cur_proto ~= "dhcp" then
-                    if uci_get("jiohome_mesh.net_bak.saved") ~= "1" then
-                        uci_set("jiohome_mesh.net_bak", "net_backup")
-                        uci_set("jiohome_mesh.net_bak.saved", "1")
-                        uci_set("jiohome_mesh.net_bak.proto", cur_proto)
-                        uci_set("jiohome_mesh.net_bak.ipaddr", uci_get("network.lan.ipaddr"))
-                        uci_set("jiohome_mesh.net_bak.netmask", uci_get("network.lan.netmask"))
-                        uci_set("jiohome_mesh.net_bak.gateway", uci_get("network.lan.gateway"))
+                    if uci_get("openhome_mesh.net_bak.saved") ~= "1" then
+                        uci_set("openhome_mesh.net_bak", "net_backup")
+                        uci_set("openhome_mesh.net_bak.saved", "1")
+                        uci_set("openhome_mesh.net_bak.proto", cur_proto)
+                        uci_set("openhome_mesh.net_bak.ipaddr", uci_get("network.lan.ipaddr"))
+                        uci_set("openhome_mesh.net_bak.netmask", uci_get("network.lan.netmask"))
+                        uci_set("openhome_mesh.net_bak.gateway", uci_get("network.lan.gateway"))
                     end
                     uci_set("network.lan.proto", "dhcp")
                     uci_del("network.lan.ipaddr")
@@ -1210,13 +1210,13 @@ local function mesh_wireless_apply()
             end
 
             -- Auto-lock LAN DHCP on Mesh Node after saving prior values once
-            if uci_get("jiohome_mesh.dhcp_bak.saved") ~= "1" then
-                uci_set("jiohome_mesh.dhcp_bak", "dhcp_backup")
-                uci_set("jiohome_mesh.dhcp_bak.saved", "1")
-                uci_set("jiohome_mesh.dhcp_bak.ignore", uci_get("dhcp.lan.ignore"))
-                uci_set("jiohome_mesh.dhcp_bak.dhcpv4", uci_get("dhcp.lan.dhcpv4"))
-                uci_set("jiohome_mesh.dhcp_bak.dhcpv6", uci_get("dhcp.lan.dhcpv6"))
-                uci_set("jiohome_mesh.dhcp_bak.ra", uci_get("dhcp.lan.ra"))
+            if uci_get("openhome_mesh.dhcp_bak.saved") ~= "1" then
+                uci_set("openhome_mesh.dhcp_bak", "dhcp_backup")
+                uci_set("openhome_mesh.dhcp_bak.saved", "1")
+                uci_set("openhome_mesh.dhcp_bak.ignore", uci_get("dhcp.lan.ignore"))
+                uci_set("openhome_mesh.dhcp_bak.dhcpv4", uci_get("dhcp.lan.dhcpv4"))
+                uci_set("openhome_mesh.dhcp_bak.dhcpv6", uci_get("dhcp.lan.dhcpv6"))
+                uci_set("openhome_mesh.dhcp_bak.ra", uci_get("dhcp.lan.ra"))
             end
             uci_set("dhcp.lan.ignore", "1")
             uci_set("dhcp.lan.dhcpv4", "disabled")
@@ -1282,7 +1282,7 @@ local function mesh_wireless_apply()
             uci_commit("usteer")
         end
 
-        uci_commit("jiohome_mesh")
+        uci_commit("openhome_mesh")
         uci_commit("dhcp")
         uci_commit("network")
         uci_commit("wireless")
@@ -1299,20 +1299,20 @@ local function mesh_wireless_apply()
         uci_del("wireless.mesh0")
         uci_commit("wireless")
         local dhcp_reverted = false
-        if uci_get("jiohome_mesh.dhcp_bak.saved") == "1" then
+        if uci_get("openhome_mesh.dhcp_bak.saved") == "1" then
             local function restore_opt(opt)
-                local v = uci_get("jiohome_mesh.dhcp_bak." .. opt)
+                local v = uci_get("openhome_mesh.dhcp_bak." .. opt)
                 if v ~= "" then uci_set("dhcp.lan." .. opt, v) else uci_del("dhcp.lan." .. opt) end
             end
             restore_opt("ignore")
             restore_opt("dhcpv4")
             restore_opt("dhcpv6")
             restore_opt("ra")
-            uci_del("jiohome_mesh.dhcp_bak")
+            uci_del("openhome_mesh.dhcp_bak")
             uci_commit("dhcp")
             dhcp_reverted = true
         end
-        uci_commit("jiohome_mesh")
+        uci_commit("openhome_mesh")
         os.execute("(sleep 1; /etc/init.d/dnsmasq restart >/dev/null 2>&1; /etc/init.d/odhcpd restart >/dev/null 2>&1; [ -x /etc/init.d/rogue-dhcp-guard ] && { /etc/init.d/rogue-dhcp-guard enable >/dev/null 2>&1; /etc/init.d/rogue-dhcp-guard restart >/dev/null 2>&1; }; wifi reload >/dev/null 2>&1) >/dev/null 2>&1 &")
         reply({ ok = true, enabled = false, role = role, dhcp_reverted = dhcp_reverted })
     end
@@ -1325,13 +1325,13 @@ local function mesh_lan_announce()
     if target_ip ~= "" and not valid_ipv4(target_ip) then target_ip = "" end
 
     ensure_mesh_cfg()
-    uci_set("jiohome_mesh.state", "mesh_state")
-    uci_set("jiohome_mesh.state.role", role)
-    uci_set("jiohome_mesh.lan_mesh", "lan_mesh_cfg")
-    uci_set("jiohome_mesh.lan_mesh.enabled", enabled and "1" or "0")
-    if target_ip ~= "" then uci_set("jiohome_mesh.lan_mesh.main_ip", target_ip) end
-    uci_set("jiohome_mesh.lan_mesh.announced_at", tostring(os.time()))
-    uci_commit("jiohome_mesh")
+    uci_set("openhome_mesh.state", "mesh_state")
+    uci_set("openhome_mesh.state.role", role)
+    uci_set("openhome_mesh.lan_mesh", "lan_mesh_cfg")
+    uci_set("openhome_mesh.lan_mesh.enabled", enabled and "1" or "0")
+    if target_ip ~= "" then uci_set("openhome_mesh.lan_mesh.main_ip", target_ip) end
+    uci_set("openhome_mesh.lan_mesh.announced_at", tostring(os.time()))
+    uci_commit("openhome_mesh")
 
     local lan_st = parse_ubus_json("ubus call network.interface.lan status 2>/dev/null") or {}
     local ip = (lan_st["ipv4-address"] and lan_st["ipv4-address"][1] and lan_st["ipv4-address"][1].address) or uci_get("network.lan.ipaddr"):match("^([^/]+)") or ""
@@ -1507,13 +1507,13 @@ local function mesh_probe_node()
     if params.save == true then
         ensure_mesh_cfg()
         local sec = "n_" .. ip:gsub("%.", "_")
-        uci_set("jiohome_mesh." .. sec, "node")
-        uci_set("jiohome_mesh." .. sec .. ".ip", ip)
-        if mac ~= "" then uci_set("jiohome_mesh." .. sec .. ".mac", mac) end
-        if hostname ~= "" then uci_set("jiohome_mesh." .. sec .. ".hostname", hostname) end
-        uci_set("jiohome_mesh." .. sec .. ".kind", kind)
-        if model ~= "" then uci_set("jiohome_mesh." .. sec .. ".model", model) end
-        uci_commit("jiohome_mesh")
+        uci_set("openhome_mesh." .. sec, "node")
+        uci_set("openhome_mesh." .. sec .. ".ip", ip)
+        if mac ~= "" then uci_set("openhome_mesh." .. sec .. ".mac", mac) end
+        if hostname ~= "" then uci_set("openhome_mesh." .. sec .. ".hostname", hostname) end
+        uci_set("openhome_mesh." .. sec .. ".kind", kind)
+        if model ~= "" then uci_set("openhome_mesh." .. sec .. ".model", model) end
+        uci_commit("openhome_mesh")
     end
 
     reply({
@@ -1539,8 +1539,8 @@ local function mesh_remove_node()
         return
     end
     local sec = "n_" .. ip:gsub("%.", "_")
-    uci_del("jiohome_mesh." .. sec)
-    uci_commit("jiohome_mesh")
+    uci_del("openhome_mesh." .. sec)
+    uci_commit("openhome_mesh")
     reply({ ok = true, ip = ip })
 end
 
@@ -1695,18 +1695,18 @@ local function mesh_sync_node()
     -- Mode A: Node settings update (allow toggle / regenerate 6-digit Pairing PIN)
     if params.allow ~= nil or params.regen_pin == true then
         ensure_mesh_cfg()
-        uci_set("jiohome_mesh.sync", "sync_cfg")
+        uci_set("openhome_mesh.sync", "sync_cfg")
         if params.allow ~= nil then
-            uci_set("jiohome_mesh.sync.allow", params.allow and "1" or "0")
+            uci_set("openhome_mesh.sync.allow", params.allow and "1" or "0")
         end
         local pin = ensure_sync_pin(params.regen_pin == true)
-        uci_commit("jiohome_mesh")
-        reply({ ok = true, allow = (uci_get("jiohome_mesh.sync.allow") ~= "0"), pin = pin })
+        uci_commit("openhome_mesh")
+        reply({ ok = true, allow = (uci_get("openhome_mesh.sync.allow") ~= "0"), pin = pin })
         return
     end
 
     -- Mode B: Main Router -> push Wi-Fi config by band (2g/5g) to paired Node(s)
-    local role = uci_get("jiohome_mesh.state.role")
+    local role = uci_get("openhome_mesh.state.role")
     if role == "node" then
         reply({ ok = false, error = "Switch this router to Main Router role to push Wi-Fi settings." })
         return
@@ -1726,7 +1726,7 @@ local function mesh_sync_node()
             return
         end
         local sec = "n_" .. one_ip:gsub("%.", "_")
-        local use_pin = (one_pin ~= "") and one_pin or uci_get("jiohome_mesh." .. sec .. ".pin")
+        local use_pin = (one_pin ~= "") and one_pin or uci_get("openhome_mesh." .. sec .. ".pin")
         if not use_pin:match("^%d%d%d%d%d%d$") then
             reply({ ok = false, error = "Enter the Node's 6-digit Pairing PIN (shown on the Node's True Mesh page)." })
             return
@@ -1734,7 +1734,7 @@ local function mesh_sync_node()
         targets[#targets + 1] = { ip = one_ip, pin = use_pin, save_pin = (one_pin ~= "") }
     else
         for _, n in ipairs(saved_mesh_nodes()) do
-            local pin = uci_get("jiohome_mesh." .. n.id .. ".pin")
+            local pin = uci_get("openhome_mesh." .. n.id .. ".pin")
             if pin:match("^%d%d%d%d%d%d$") then
                 targets[#targets + 1] = { ip = n.ip, pin = pin, save_pin = false }
             end
@@ -1750,7 +1750,7 @@ local function mesh_sync_node()
     local failed = {}
     for _, t in ipairs(targets) do
         local sec = "n_" .. t.ip:gsub("%.", "_")
-        local cur_mac = uci_get("jiohome_mesh." .. sec .. ".mac")
+        local cur_mac = uci_get("openhome_mesh." .. sec .. ".mac")
         local mac_conflict, conflict_with = detect_mac_conflict(t.ip, cur_mac)
         local mac_fixed = false
         local new_mac = ""
@@ -1763,10 +1763,10 @@ local function mesh_sync_node()
                 mac_fixed = true
                 new_mac = fix_res.mac:upper()
                 ensure_mesh_cfg()
-                uci_set("jiohome_mesh." .. sec, "node")
-                uci_set("jiohome_mesh." .. sec .. ".ip", t.ip)
-                uci_set("jiohome_mesh." .. sec .. ".mac", new_mac)
-                uci_commit("jiohome_mesh")
+                uci_set("openhome_mesh." .. sec, "node")
+                uci_set("openhome_mesh." .. sec .. ".ip", t.ip)
+                uci_set("openhome_mesh." .. sec .. ".mac", new_mac)
+                uci_commit("openhome_mesh")
                 os.execute("sleep 5; ip neigh del " .. shq(t.ip) .. " dev br-lan >/dev/null 2>&1; ping -c 1 -W 1 " .. shq(t.ip) .. " >/dev/null 2>&1")
             end
         end
@@ -1776,12 +1776,12 @@ local function mesh_sync_node()
         if okp and type(res) == "table" and res.ok then
             if t.save_pin then
                 ensure_mesh_cfg()
-                uci_set("jiohome_mesh." .. sec, "node")
-                uci_set("jiohome_mesh." .. sec .. ".ip", t.ip)
-                uci_set("jiohome_mesh." .. sec .. ".kind", "openhome")
-                uci_set("jiohome_mesh." .. sec .. ".pin", t.pin)
-                if new_mac ~= "" then uci_set("jiohome_mesh." .. sec .. ".mac", new_mac) end
-                uci_commit("jiohome_mesh")
+                uci_set("openhome_mesh." .. sec, "node")
+                uci_set("openhome_mesh." .. sec .. ".ip", t.ip)
+                uci_set("openhome_mesh." .. sec .. ".kind", "openhome")
+                uci_set("openhome_mesh." .. sec .. ".pin", t.pin)
+                if new_mac ~= "" then uci_set("openhome_mesh." .. sec .. ".mac", new_mac) end
+                uci_commit("openhome_mesh")
             end
             synced[#synced + 1] = {
                 ip = t.ip,
@@ -2003,8 +2003,8 @@ local function compat_report()
         if valid_token(fname) then crashes[#crashes + 1] = fname end
     end
 
-    local net_state = read_file("/tmp/jiohome-net.state") or ""
-    local outages_tail = cmd_out("tail -n 20 /tmp/jiohome-outages.log 2>/dev/null")
+    local net_state = read_file("/tmp/openhome-net.state") or ""
+    local outages_tail = cmd_out("tail -n 20 /tmp/openhome-outages.log 2>/dev/null")
     local log_tail = cmd_out("logread -l 35 2>/dev/null")
     local net_uci = cmd_out("uci -q show network 2>/dev/null")
     local wifi_uci = cmd_out("uci -q show wireless 2>/dev/null")

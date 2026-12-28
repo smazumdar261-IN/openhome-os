@@ -3,7 +3,7 @@
 Interactive OpenHome OS installer wrapper for OpenWrt routers.
 
 Discovers available functions and flags directly from:
-  github-jiohome-os/openhome-os-smazumdar261-IN.sh
+  github-openhome-os/openhome-os-smazumdar261-IN.sh
 
 Project: https://github.com/smazumdar261-IN/openhome-os
 
@@ -46,9 +46,9 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 _HERE = Path(__file__).resolve().parent
 INSTALLER_NAME = "openhome-os-smazumdar261-IN.sh"
-DEFAULT_BUNDLE = _HERE if (_HERE / INSTALLER_NAME).is_file() else (_HERE / "github-jiohome-os")
+DEFAULT_BUNDLE = _HERE if (_HERE / INSTALLER_NAME).is_file() else (_HERE / "github-openhome-os")
 REMOTE_TARBALL_URL = "https://github.com/smazumdar261-IN/openhome-os/archive/refs/heads/main.tar.gz"
-REMOTE_STAGE = "/tmp/jiohome-bundle"
+REMOTE_STAGE = "/tmp/openhome-bundle"
 GITHUB_PROFILE = "https://github.com/smazumdar261-IN"
 GITHUB_REPO = "https://github.com/smazumdar261-IN/openhome-os"
 
@@ -205,10 +205,10 @@ def _is_exec_bundle_file(rel: str, fpath: Path) -> bool:
     if rel.startswith("luci-backups/") and Path(rel).name in {
         "rogue-dhcp-guard", "15-rogue-dhcp-guard-iface", "15-rogue-dhcp-guard-net",
         "openhome-mesh-announce", "restore_luci_mods", "wifi-channel-optimizer",
-        "jiohome-check", "jiohome-netcheck", "openhome-led-sync", "98-openhome-led", "97-openhome-mesh-failover", "jiohome-qos", "jiohome-qos-apply",
-        "jiohome-sysopt", "jiohome-sysoptd", "jiohome-monitor.sh", "openhome-version-check",
+        "openhome-check", "openhome-netcheck", "openhome-led-sync", "98-openhome-led", "97-openhome-mesh-failover", "openhome-qos", "openhome-qos-apply",
+        "openhome-sysopt", "openhome-sysoptd", "openhome-monitor.sh", "openhome-version-check",
         "wg-dns-init", "wg-watchdog", "wg-watchdog.sh",
-        "40-jiohome-qos", "99-wg-dns-failover",
+        "40-openhome-qos", "99-wg-dns-failover",
         "10-clientmonitor-quarantine", "20-clientmonitor-vendor",
     }:
         return True
@@ -942,7 +942,7 @@ def apply_dns_on_router(session: RouterSession, dns_cfg: DnsConfig, log_fn: Call
         if rc != 0:
             log_fn(f"!! Could not write /etc/nextdns-overview.cred: {err.strip()}")
             return
-        rc2, out2, err2 = session.run("ubus call jiohome dns_apply '{\"preset\":\"nextdns\"}'", timeout=60)
+        rc2, out2, err2 = session.run("ubus call openhome dns_apply '{\"preset\":\"nextdns\"}'", timeout=60)
         ok2 = False
         try:
             ok2 = bool(json.loads(out2).get("ok"))
@@ -957,7 +957,7 @@ def apply_dns_on_router(session: RouterSession, dns_cfg: DnsConfig, log_fn: Call
     if dns_cfg.mode in ("adguard", "cloudflare", "quad9"):
         log_fn(f"Enabling {dns_cfg.mode} DNS + loop-free failover...")
         rc, out, err = session.run(
-            f"ubus call jiohome dns_apply {shlex.quote(json.dumps({'preset': dns_cfg.mode}))}",
+            f"ubus call openhome dns_apply {shlex.quote(json.dumps({'preset': dns_cfg.mode}))}",
             timeout=90,
         )
         ok_p = False
@@ -987,7 +987,7 @@ def apply_dns_on_router(session: RouterSession, dns_cfg: DnsConfig, log_fn: Call
         _irc, iout, _ierr = session.run(install_cmd, timeout=180)
         admin_url = f"http://{router_host}:3000" if router_host else "http://127.0.0.1:3000"
         save_arg = json.dumps({"mode": "local", "port": 5335, "admin_url": admin_url})
-        session.run(f"ubus call jiohome adguard_home_save {shlex.quote(save_arg)}", timeout=20)
+        session.run(f"ubus call openhome adguard_home_save {shlex.quote(save_arg)}", timeout=20)
         if "ADG_BIN_OK" in iout:
             log_fn("AdGuard Home installed on router!")
             _rdy_rc, rdy_out, _ = session.run(
@@ -997,7 +997,7 @@ def apply_dns_on_router(session: RouterSession, dns_cfg: DnsConfig, log_fn: Call
                 timeout=15,
             )
             if "ADG_5335_READY" in rdy_out:
-                rc2, out2, _ = session.run("ubus call jiohome dns_apply '{\"preset\":\"adguard-home\"}'", timeout=30)
+                rc2, out2, _ = session.run("ubus call openhome dns_apply '{\"preset\":\"adguard-home\"}'", timeout=30)
                 ok_l = False
                 try:
                     ok_l = bool(json.loads(out2).get("ok"))
@@ -1021,7 +1021,7 @@ def apply_dns_on_router(session: RouterSession, dns_cfg: DnsConfig, log_fn: Call
         if dns_cfg.vps_host:
             log_fn("Saving AdGuard Home (VPS / WireGuard DNS-only) settings...")
             save_arg = json.dumps({"mode": "vps", "host": dns_cfg.vps_host, "port": 53})
-            rc, out, err = session.run(f"ubus call jiohome adguard_home_save {shlex.quote(save_arg)}", timeout=20)
+            rc, out, err = session.run(f"ubus call openhome adguard_home_save {shlex.quote(save_arg)}", timeout=20)
             if rc == 0:
                 log_fn("VPS AdGuard host saved. Configure DNS-only wg_vps in VPN & Tailscale, then activate under Security -> DNS & Ad Blocking (Overview analytics load automatically!).")
             else:
@@ -2818,7 +2818,7 @@ def run_tkinter_wizard(features: List[Feature], bundle_dir: Path, prefill_host: 
                     env_parts.append(f"JIO_WG_IP={shlex.quote(d_cfg.vps_host)}")
                 head_sha = fetch_main_commit_sha()
                 if head_sha:
-                    env_parts.append(f"JIOHOME_TARGET_SHA={shlex.quote(head_sha)}")
+                    env_parts.append(f"OPENHOME_TARGET_SHA={shlex.quote(head_sha)}")
                 env_prefix = (" ".join(env_parts) + " ") if env_parts else ""
                 remote_exec = f"{env_prefix}sh {shlex.quote(REMOTE_STAGE + '/' + INSTALLER_NAME)} --profile {shlex.quote(sel_tier)} --features {shlex.quote(','.join(sel_ids))}"
                 log_q.put(("log", ">> Running installer on router (please wait)..."))
@@ -3192,7 +3192,7 @@ def prompt_optional_placeholders() -> Dict[str, str]:
 
 
 def verify_web_ui(host: str, session: RouterSession) -> Tuple[bool, str]:
-    """Check /openhomeos (and /jiohomeos alias), root / redirect, /cgi-bin/luci/ fallback, and ubus jiohome."""
+    """Check /openhomeos (and /jiohomeos alias), root / redirect, /cgi-bin/luci/ fallback, and ubus openhome."""
     ctx = ssl.create_default_context()
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE
@@ -3227,17 +3227,20 @@ def verify_web_ui(host: str, session: RouterSession) -> Tuple[bool, str]:
             luci_ok = lst in (200, 301, 302, 403)
             break
 
-    rc, out, _ = session.run("ubus -v list jiohome 2>/dev/null | head -n 5", timeout=10)
-    ubus_ok = rc == 0 and "jiohome" in out
+    rc, out, _ = session.run("ubus -v list openhome 2>/dev/null | head -n 5", timeout=10)
+    ubus_ok = rc == 0 and "openhome" in out
+    if not ubus_ok:
+        rc, out, _ = session.run("ubus -v list jiohome 2>/dev/null | head -n 5", timeout=10)
+        ubus_ok = rc == 0 and "jiohome" in out
     rc_s, out_s, _ = session.run("ubus -v list openwrt.services 2>/dev/null | head -n 5", timeout=10)
     svc_ok = rc_s == 0 and "openwrt.services" in out_s
 
     if jio_url and ubus_ok and svc_ok:
         root_note = f"{reachable_scheme}://{host}/ -> /openhomeos/" if root_ok else f"check root {reachable_scheme}://{host}/"
         luci_note = "LuCI fallback /cgi-bin/luci/ OK" if luci_ok else "LuCI fallback check inconclusive"
-        return True, f"Web UI reachable at {jio_url} ({root_note}; {luci_note}; ubus jiohome + openwrt.services OK)."
+        return True, f"Web UI reachable at {jio_url} ({root_note}; {luci_note}; ubus openhome + openwrt.services OK)."
     if jio_url:
-        missing = [n for n, ok_v in (("jiohome", ubus_ok), ("openwrt.services", svc_ok)) if not ok_v]
+        missing = [n for n, ok_v in (("openhome", ubus_ok), ("openwrt.services", svc_ok)) if not ok_v]
         return False, f"Web UI loaded at {jio_url}, but RPCD backend(s) failed to register: {', '.join(missing)} (check /usr/libexec/rpcd permissions and rpcd)."
     return False, "Could not reach /openhomeos over HTTP/HTTPS (check firewall/uhttpd or router LAN routing)."
 
@@ -3287,7 +3290,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--host", help="Target OpenWrt router IP/hostname (prompted if omitted)")
     parser.add_argument("--user", default="root", help="SSH username (default: root)")
     parser.add_argument("--port", type=int, default=22, help="SSH port (default: 22)")
-    parser.add_argument("--bundle", type=Path, default=DEFAULT_BUNDLE, help="Path to github-jiohome-os bundle")
+    parser.add_argument("--bundle", type=Path, default=DEFAULT_BUNDLE, help="Path to github-openhome-os bundle")
     parser.add_argument("--features", help="Comma-separated feature IDs (or 'all'), skips interactive menu")
     parser.add_argument("--profile", choices=["full", "core-node", "micro-node"], help="Hardware tier profile override (full, core-node, micro-node)")
     parser.add_argument("--list-features", action="store_true", help="Print discovered features from installer and exit")
@@ -3464,7 +3467,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             env_vars: Dict[str, str] = {}
             head_sha = fetch_main_commit_sha()
             if head_sha:
-                env_vars["JIOHOME_TARGET_SHA"] = head_sha
+                env_vars["OPENHOME_TARGET_SHA"] = head_sha
             if dns_cfg.mode == "adguard-vps" and dns_cfg.vps_host:
                 env_vars["JIO_WG_IP"] = dns_cfg.vps_host
             if not args.yes and sys.stdin.isatty():

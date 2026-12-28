@@ -22,5 +22,8 @@ sh openhome-os-smazumdar261-IN.sh --destdir /tmp/openhome-stage --no-packages
 
 Also keep `files/www/claudejioidu/` and `luci-backups/claudejioidu/` in sync so `restore_luci_mods` preserves your changes across reboots.
 
+## License
+By submitting a pull request or other contribution to **OpenHome OS**, you agree that your contribution is licensed under the repository's license: **`GPL-3.0-or-later`** (GNU General Public License v3.0 or later — inbound = outbound). See [`LICENSE`](./LICENSE) and [`NOTICE`](./NOTICE) for details and third-party component notices.
+
 ## Reporting Router Compatibility
 If you tested OpenHome OS on a new router model or OpenWrt release (`23.05`, `24.10`, `25.12`), please open an issue using the **Bug report / Router compatibility** template!

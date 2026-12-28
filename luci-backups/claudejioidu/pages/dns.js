@@ -62,7 +62,7 @@ export function registerDnsPages(register) {
   register('dns', async (el, ctx) => {
     let busy = false;
     const load = async () => {
-      const rawSt = await safeCall('jiohome', 'dns_status');
+      const rawSt = await safeCall('openhome', 'dns_status');
       if (!ctx.alive()) return;
       const st = rawSt && typeof rawSt === 'object' ? rawSt : {};
       const hasHelper = Boolean(rawSt && typeof rawSt === 'object');
@@ -239,7 +239,7 @@ export function registerDnsPages(register) {
         </div>`;
 
       el.innerHTML = `<div class="secwrap wf2 dnsx">${head('DNS & Ad Blocking', 'One-click ad blocking and private DNS. Switch providers anytime — works on any OpenWrt router.', 'Security')}
-        ${!hasHelper ? panel('DNS status fallback', '<p class="hint sx-inline">Live jiohome.dns_status helper was unavailable; showing current configuration state and controls.</p>') : ''}
+        ${!hasHelper ? panel('DNS status fallback', '<p class="hint sx-inline">Live openhome.dns_status helper was unavailable; showing current configuration state and controls.</p>') : ''}
         ${panel('Active DNS', statusSummary)}
         ${panel('Choose a DNS preset', `<div class="dx-list oh-dx-grid3">${presetRows}</div>`, bd('One-click switch', 'good'))}
         ${panel('AdGuard Home', adgBody, adgActive ? bd(`Active · ${hostKindLabel}`, 'good') : bd('Setup'), 'dx-half dx-adg')}
@@ -287,7 +287,7 @@ export function registerDnsPages(register) {
         const b = e.currentTarget;
         busyOn(b);
         try {
-          await ubusCall('jiohome', 'dns_pause_adguard', {});
+          await ubusCall('openhome', 'dns_pause_adguard', {});
           toast('AdGuard DNS watchdog paused');
           load();
         } catch (err) {
@@ -299,7 +299,7 @@ export function registerDnsPages(register) {
         const b = e.currentTarget;
         busyOn(b);
         try {
-          await ubusCall('jiohome', 'dns_resume_adguard', {});
+          await ubusCall('openhome', 'dns_resume_adguard', {});
           toast('AdGuard DNS watchdog restarted');
           load();
         } catch (err) {
@@ -311,7 +311,7 @@ export function registerDnsPages(register) {
         const b = e.currentTarget;
         busyOn(b);
         try {
-          const r = await ubusCall('jiohome', 'dns_apply', { preset: 'nextdns' });
+          const r = await ubusCall('openhome', 'dns_apply', { preset: 'nextdns' });
           if (!r?.ok) throw new Error(r?.error || 'Apply failed');
           toast(`NextDNS applied: ${r.active_label || r.profile || 'active account'}`);
           load();
@@ -324,7 +324,7 @@ export function registerDnsPages(register) {
         const b = e.currentTarget;
         busyOn(b);
         try {
-          const r = await ubusCall('jiohome', 'dns_disable', {});
+          const r = await ubusCall('openhome', 'dns_disable', {});
           if (!r?.ok) throw new Error(r?.error || 'Disable failed');
           toast('DNS disabled; ISP Default is active');
           load();
@@ -339,7 +339,7 @@ export function registerDnsPages(register) {
           if (!slot) return;
           r.disabled = true;
           try {
-            const res = await ubusCall('jiohome', 'nextdns_set_active', { slot });
+            const res = await ubusCall('openhome', 'nextdns_set_active', { slot });
             if (!res?.ok) throw new Error(res?.error || 'Could not set the active slot');
             toast(`Active NextDNS account: ${res.active_label || `Account ${slot}`}`);
             load();
@@ -363,7 +363,7 @@ export function registerDnsPages(register) {
           }
           busyOn(b);
           try {
-            const res = await ubusCall('jiohome', 'nextdns_save_account', {
+            const res = await ubusCall('openhome', 'nextdns_save_account', {
               slot,
               label: (field('label')?.value || '').trim(),
               profile,
@@ -384,7 +384,7 @@ export function registerDnsPages(register) {
         box.querySelector('[data-act="clear"]')?.addEventListener('click', () => {
           confirmModal(`Clear NextDNS account ${slot}?`, 'The saved Profile ID and API key for this slot are removed from the router. Other slots stay as they are.', 'Clear slot', true, async () => {
             try {
-              const res = await ubusCall('jiohome', 'nextdns_delete_account', { slot });
+              const res = await ubusCall('openhome', 'nextdns_delete_account', { slot });
               if (!res?.ok) throw new Error(res?.error || 'Clear failed');
               toast(`Account ${slot} cleared`);
               load();
@@ -406,7 +406,7 @@ export function registerDnsPages(register) {
         return { mode, host, local_host, port, admin_url: admin };
       };
       const adgSave = async () => {
-        const r = await ubusCall('jiohome', 'adguard_home_save', adgRead());
+        const r = await ubusCall('openhome', 'adguard_home_save', adgRead());
         if (!r?.ok) throw new Error(r?.error || 'Could not save the AdGuard Home setup');
         return r;
       };
@@ -437,7 +437,7 @@ export function registerDnsPages(register) {
           busyOn(b);
           try {
             await adgSave();
-            const r = await ubusCall('jiohome', 'dns_apply', { preset: 'adguard-home' });
+            const r = await ubusCall('openhome', 'dns_apply', { preset: 'adguard-home' });
             if (!r?.ok) throw new Error(r?.error || 'Apply failed');
             toast(r.mode === 'vps' ? 'Router DNS now uses AdGuard Home on the VPS' : 'Router DNS now uses local AdGuard Home');
             load();
@@ -467,7 +467,7 @@ export function registerDnsPages(register) {
           confirmModal(`Switch DNS to ${preset.name}? The current DNS provider will be stopped first, so only one DNS provider runs at a time.`, 'The router will use this preset for DNS. Devices on your AdGuard list are not touched.', 'Apply preset', false, async () => {
             busy = true;
             try {
-              const r = await ubusCall('jiohome', 'dns_apply', { preset: preset.id });
+              const r = await ubusCall('openhome', 'dns_apply', { preset: preset.id });
               if (!r?.ok) throw new Error(r?.error || 'Apply failed');
               toast(`DNS preset set to ${preset.name}`);
               busy = false;
@@ -488,7 +488,7 @@ export function registerDnsPages(register) {
           confirmModal(`Disable ${preset.name}?`, 'The router will stop the active provider and revert to ISP Default.', 'Disable', false, async () => {
             busy = true;
             try {
-              const r = await ubusCall('jiohome', 'dns_disable', {});
+              const r = await ubusCall('openhome', 'dns_disable', {});
               if (!r?.ok) throw new Error(r?.error || 'Disable failed');
               toast('DNS disabled; ISP Default is active');
               busy = false;

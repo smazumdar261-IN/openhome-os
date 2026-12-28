@@ -105,10 +105,10 @@ function parseCronLine(raw) {
 }
 
 const SVC_PURPOSE = {
-  'jiohome-sysopt': 'Low-CPU RAM, cache & thermal optimizer daemon',
-  'jiohome-monitor': 'Monitors router CPU & temperature every 30s',
-  'jiohome-perf': 'Applies kernel and network buffer tuning at boot',
-  'jiohome-qos': 'Applies per-device QoS bandwidth limits & DSCP priority',
+  'openhome-sysopt': 'Low-CPU RAM, cache & thermal optimizer daemon',
+  'openhome-monitor': 'Monitors router CPU & temperature every 30s',
+  'openhome-perf': 'Applies kernel and network buffer tuning at boot',
+  'openhome-qos': 'Applies per-device QoS bandwidth limits & DSCP priority',
   'restore_luci_mods': 'Preserves custom OpenHome OS UI, RPCD & ACL files across updates',
   'wifi_schedule': 'Turns Wi-Fi radios off and on according to your saved schedule',
   'wg-dns-init': 'Seeds /tmp/dnsmasq.servers early at boot for protected DNS',
