@@ -1,0 +1,78 @@
+name: Deploy Interactive Live Demo (GitHub Pages)
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build static demo site (_site)
+        run: |
+          rm -rf _site
+          mkdir -p _site
+          cp -r files/www/claudejioidu/* _site/
+          cp demo/demo-mock.js _site/demo-mock.js
+          cp demo/privacy.html _site/privacy.html
+          cp demo/google56fb041610c9d53c.html _site/google56fb041610c9d53c.html
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("_site/index.html")
+          html = p.read_text(encoding="utf-8")
+          head_meta = (
+              '  <meta name="google-site-verification" content="t00_IGA2wddYf-uZ0EQ-WQTdZxkWEW7Otj7rKxLIXtg" />\n'
+              '  <meta name="description" content="OpenHome OS — Consumer Router UI for OpenWrt and companion Android app for managing Wi-Fi, mesh nodes, parental controls, DNS ad-blocking, and optional encrypted remote relay." />\n'
+              '  <title>OpenHome OS — Consumer Router UI for OpenWrt</title>'
+          )
+          assert "<title>OpenHome OS</title>" in html, "Expected title tag not found"
+          html = html.replace("  <title>OpenHome OS</title>", head_meta, 1)
+          demo_script = (
+              '  <script src="./demo-mock.js"></script>\n'
+              '  <script type="module" src="./app.js'
+          )
+          assert '<script type="module" src="./app.js' in html, "Expected app.js script tag not found"
+          html = html.replace('  <script type="module" src="./app.js', demo_script, 1)
+          noscript = (
+              '  <noscript>\n'
+              '    <main style="max-width:720px;margin:48px auto;padding:24px;font-family:system-ui,sans-serif;line-height:1.6">\n'
+              '      <h1>OpenHome OS — Consumer Router UI for OpenWrt</h1>\n'
+              '      <p>OpenHome OS is an open-source router web interface and companion Android app for managing OpenWrt routers, Wi-Fi and mesh networks, connected devices, parental controls, DNS filtering, and QoS.</p>\n'
+              '      <p>Local home Wi-Fi management stays strictly on your own router. Optional Google Sign-In is used solely to identify your account email for optional encrypted remote relay access.</p>\n'
+              '      <p><a href="./privacy.html">Privacy Policy</a> &middot; <a href="https://github.com/smazumdar261-IN/openhome-os">Source on GitHub</a></p>\n'
+              '    </main>\n'
+              '  </noscript>\n'
+              '</body>'
+          )
+          html = html.replace("</body>", noscript, 1)
+          p.write_text(html, encoding="utf-8")
+          PY
+          touch _site/.nojekyll
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
